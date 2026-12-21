@@ -133,5 +133,5 @@ that, but then the machine needs the disk passphrase at every boot unless TPM un
 - Self-hosted search (SearXNG) for the local model
 - Search over your documents (synced with Syncthing, protected folders excluded)
 - Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
-- ESP32 companion running a small on-device AI model (project to be decided)
+- ESP32 (classic DevKit): Wi-Fi presence sensing. Collect Wi-Fi CSI on the ESP32, train a small model on the RTX 4060, run it on the ESP32, and tell Lulu (over MQTT) whether you are in the room
 <!-- Cups_Y1106 -->
