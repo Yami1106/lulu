@@ -30,9 +30,9 @@ def main() -> None:
     ap.add_argument("--max-len", type=int, default=1536)
     a = ap.parse_args()
 
+    from unsloth import FastLanguageModel, PatchDPOTrainer   # must be imported before trl/transformers
     from datasets import Dataset
     from trl import DPOConfig, DPOTrainer
-    from unsloth import FastLanguageModel, PatchDPOTrainer
     PatchDPOTrainer()
 
     base_id = (MODELS / "sft-adapter" / "base_model.txt").read_text().strip()
@@ -65,10 +65,10 @@ def main() -> None:
     model, tok = FastLanguageModel.from_pretrained(str(MODELS / "sft-adapter"), max_seq_length=a.max_len,
                                                    load_in_4bit=True)
     trainer = DPOTrainer(
-        model=model, ref_model=None, tokenizer=tok, train_dataset=Dataset.from_list(pairs),
+        model=model, ref_model=None, processing_class=tok, train_dataset=Dataset.from_list(pairs),
         args=DPOConfig(output_dir=str(MODELS / "dpo-run"), beta=a.beta, learning_rate=5e-6,
                        num_train_epochs=1, per_device_train_batch_size=1, gradient_accumulation_steps=8,
-                       max_length=a.max_len, max_prompt_length=256, logging_steps=10,
+                       max_length=a.max_len, logging_steps=10,
                        save_strategy="no", report_to="none", seed=7))
     trainer.train()
     out = MODELS / "dpo-adapter"

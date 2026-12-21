@@ -39,9 +39,9 @@ def main() -> None:
                     help="also mix in up to N reference passages as plain text (research vocabulary)")
     a = ap.parse_args()
 
+    from unsloth import FastLanguageModel   # must be imported before trl/transformers
     from datasets import Dataset
     from trl import SFTConfig, SFTTrainer
-    from unsloth import FastLanguageModel
 
     model, tok = FastLanguageModel.from_pretrained(a.model, max_seq_length=a.max_len, load_in_4bit=True)
     model = FastLanguageModel.get_peft_model(
@@ -65,9 +65,9 @@ def main() -> None:
     vds = Dataset.from_dict({"text": fmt(val)}) if val else None
 
     trainer = SFTTrainer(
-        model=model, tokenizer=tok, train_dataset=ds, eval_dataset=vds,
+        model=model, processing_class=tok, train_dataset=ds, eval_dataset=vds,
         args=SFTConfig(output_dir=str(OUT.parent / "sft-run"), dataset_text_field="text",
-                       max_seq_length=a.max_len, num_train_epochs=a.epochs, learning_rate=a.lr,
+                       max_length=a.max_len, num_train_epochs=a.epochs, learning_rate=a.lr,
                        per_device_train_batch_size=2, gradient_accumulation_steps=8,
                        eval_strategy="epoch" if vds else "no", logging_steps=10,
                        save_strategy="no", report_to="none", seed=7))
