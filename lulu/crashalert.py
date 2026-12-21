@@ -1,8 +1,10 @@
-"""Tells the owner's phone when Lulu's server crashes, and again when it's back.
+"""Tells the owner's phone when Lulu's server crashed.
 
 systemd runs `python -m lulu.crashalert` after every stop of lulu.service (ExecStopPost). Clean stops
-(restarts for updates) are ignored. Crash loops send at most one alert per 10 minutes, with a count.
-The server calls back_up() at start, which sends "back up" if the last run crashed.
+(restarts for updates) are ignored. A crash is only recorded there: the vault, which holds the ntfy
+topic, can't be opened once the service has stopped. When the server restarts, back_up() sends one
+message saying it crashed and is back. In a crash loop that's at most one message per 10 minutes, with
+a count. If it can't start at all, the app's offline banner shows it.
 """
 from __future__ import annotations
 
@@ -12,51 +14,48 @@ import time
 
 from .config import DATA
 
-STATE = DATA / "crash.json"
+STATE = DATA / "crash.json"       # crashes not yet reported
+SENT = DATA / "crash-sent.json"   # when the last report went out
 QUIET = 600
 
 
-def _load() -> dict:
+def _load(f) -> dict:
     try:
-        return json.loads(STATE.read_text())
+        return json.loads(f.read_text())
     except (OSError, ValueError):
         return {}
-
-
-def _notify(text: str, priority: str) -> None:
-    try:
-        from . import vault
-        vault.notify(text, title="Lulu server", priority=priority)
-    except Exception as e:          # no network or vault: the app's offline banner still shows it
-        print(f"[crashalert] couldn't notify: {e}")
 
 
 def on_stop() -> None:
     result = os.environ.get("SERVICE_RESULT", "success")
     if result == "success":
         return
-    how = f"{result}, {os.environ.get('EXIT_CODE', '?')} {os.environ.get('EXIT_STATUS', '')}".strip()
-    s = _load()
-    now = time.time()
+    s = _load(STATE)
     s["count"] = s.get("count", 0) + 1
-    s.setdefault("since", now)
-    if now - s.get("alerted", 0) > QUIET:
-        n = s["count"]
-        _notify(f"Lulu's server crashed ({how}). It restarts by itself in 5 s."
-                + (f" {n} crashes since {time.strftime('%H:%M', time.localtime(s['since']))}." if n > 1 else ""),
-                "high")
-        s["alerted"] = now
+    s.setdefault("since", time.time())
+    s["how"] = f"{result}, {os.environ.get('EXIT_CODE', '?')} {os.environ.get('EXIT_STATUS', '')}".strip()
     STATE.write_text(json.dumps(s))
 
 
 def back_up() -> None:
-    """Called when the server has started: report recovery once, then forget the crash."""
-    s = _load()
+    """Called once the server is running: report recorded crashes (rate-limited), then forget them."""
+    s = _load(STATE)
     if not s:
         return
+    now = time.time()
+    if now - _load(SENT).get("at", 0) < QUIET:
+        return                       # keep counting; the next report includes these
+    n, since = s["count"], time.strftime("%H:%M", time.localtime(s["since"]))
+    text = (f"Lulu's server crashed at {since} ({s['how']}) and restarted by itself. It's back up."
+            if n == 1 else f"Lulu's server crashed {n} times since {since} (last: {s['how']}). It's back up now.")
+    try:
+        from . import vault
+        vault.notify(text, title="Lulu server", priority="high")
+    except Exception as e:
+        print(f"[crashalert] couldn't notify: {e}")
+        return
+    SENT.write_text(json.dumps({"at": now}))
     STATE.unlink(missing_ok=True)
-    if s.get("alerted"):
-        _notify("Lulu is back up.", "default")
 
 
 if __name__ == "__main__":
