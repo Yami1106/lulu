@@ -51,7 +51,11 @@ def main() -> None:
         rejected.append(tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True).strip())
     del base
 
-    pairs = [{"prompt": r["instruction"], "chosen": r["output"], "rejected": rj} for r, rj in zip(rows, rejected)]
+    def pair(prompt: str, chosen: str, rej: str) -> dict:   # chat format, so TRL applies the model's template
+        return {"prompt": [{"role": "user", "content": prompt}],
+                "chosen": [{"role": "assistant", "content": chosen}],
+                "rejected": [{"role": "assistant", "content": rej}]}
+    pairs = [pair(r["instruction"], r["output"], rj) for r, rj in zip(rows, rejected)]
     ai_path = TRAIN / "ai_rejected.jsonl"
     if ai_path.exists():   # owner's own AI-written paragraphs, paired with an owner paragraph of the same kind
         docs = [r for r in rows if r["instruction"].startswith("Write a") and "paragraph" in r["instruction"]]
@@ -59,7 +63,7 @@ def main() -> None:
             if docs and l.strip():
                 ai = json.loads(l)
                 d = docs[j % len(docs)]
-                pairs.append({"prompt": d["instruction"], "chosen": d["output"], "rejected": ai["rejected"]})
+                pairs.append(pair(d["instruction"], d["output"], ai["rejected"]))
 
     # 2) DPO on top of the SFT adapter.
     model, tok = FastLanguageModel.from_pretrained(str(MODELS / "sft-adapter"), max_seq_length=a.max_len,
