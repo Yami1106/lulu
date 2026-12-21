@@ -134,6 +134,17 @@ def style_cmd(rest: list[str]) -> None:
     elif sub == "import-claude-history":
         print(json.dumps(style.extract_claude_history(), indent=2))
         print(json.dumps(style.import_prompts(), indent=2))
+    elif sub == "inventory-downloads":
+        from . import documents
+        print(json.dumps(documents.inventory(), indent=2))
+        print("Review/edit the CSV (label: mine|reference|ai|review|skip, include: yes|no), "
+              "then run: lulu style import-documents")
+    elif sub == "import-documents":
+        from . import documents
+        print(json.dumps(documents.import_documents(), indent=2))
+    elif sub == "import-claude-export" and pos:
+        print(json.dumps(style.import_claude_export(pos[0]), indent=2))
+        print(json.dumps(style.import_prompts(), indent=2))
     elif sub == "import-prompts":
         print(json.dumps(style.import_prompts(), indent=2))
     elif sub == "profile":
@@ -153,7 +164,10 @@ def style_cmd(rest: list[str]) -> None:
         print("lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
               "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
               "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"
+              "lulu style import-claude-export FILE.zip  (claude.ai data export: your typed prompts only)\n"
               "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"
+              "lulu style inventory-downloads     (sort Word/PDF/PowerPoint files; writes a CSV to review)\n"
+              "lulu style import-documents        (extract text from the CSV rows marked include=yes)\n"
               "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]")
 
 

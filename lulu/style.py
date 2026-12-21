@@ -395,10 +395,39 @@ _SKIP_START = ("<", "[", "Caveat:", "This session is being continued", "Base dir
                "Background (from the session that started this one)")
 
 
+_LOGLINE = re.compile(r"^\s*(\w+(Error|Exception|Warning):|\[|>>>|\$ |PS [A-Z]:|Traceback|File \"|at [\w.$]+\(|={3,}|-{3,}|\*{3,}|#include|"
+                      r"import |from \S+ import|def |class |return |\w+@\w+:|[A-Za-z]:\\\\)")
+_CODECH = re.compile(r"[=(){}\[\];<>_#|\\/]")
+_CODELINE = re.compile(r"^(%|//|/\*|\*/|end\b|else\b|elif\b|elseif\b|endif\b|end;|for\s+\w+\s*=|while\s|if\s.*[=<>]|"
+                       r"case\s|switch\s|function\s|\w+\s*=\s*[\w\[(\-\d.'\"]+.*;?$)")
+
+
+def typed_part(text: str) -> str:
+    """Keep only what a person typed: drop code blocks, logs, stack traces and pasted output lines."""
+    text = re.sub(r"(?s)```.*?```", "", text)
+    keep = []
+    for line in text.split("\n"):
+        s = line.strip()
+        if not s:
+            keep.append("")
+            continue
+        words = s.split()
+        if _LOGLINE.match(line) or (len(_CODECH.findall(s)) / max(1, len(words)) > 0.5 and len(words) > 2):
+            continue
+        if _CODELINE.match(s):                                        # MATLAB/C/Python statements, comments
+            continue
+        if sum(any(ch.isdigit() for ch in w) or "=" in w for w in words) / len(words) > 0.35:   # numbers/key=value logs
+            continue
+        if line.startswith(("    ", "\t")) and _CODECH.search(s):          # indented code
+            continue
+        keep.append(line.rstrip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+
+
 def _clean_prompt(text: str) -> str:
     text = re.sub(r"(?s)<system-reminder>.*?</system-reminder>", "", text)
     text = re.sub(r"(?s)<pasted_content[^>]*>.*?</pasted_content[^>]*>", "", text)   # pasted = not their writing
-    return text.strip()
+    return typed_part(text)
 
 
 def _custom_answers(result: dict) -> list[str]:
@@ -415,12 +444,7 @@ def _custom_answers(result: dict) -> list[str]:
 def extract_claude_history(projects_dir: Path | None = None) -> dict:
     """Collect what the owner typed to Claude Code on this machine into data/style/prompts.md."""
     projects_dir = projects_dir or Path.home() / ".claude" / "projects"
-    found, skipped = {}, Counter()
-    if PROMPTS_MD.exists():       # merge: keep prompts collected on other machines (e.g. from the vault)
-        for block in PROMPTS_MD.read_text(encoding="utf-8").split("\n### ")[1:]:
-            head, _, body = block.partition("\n")
-            if body.strip():
-                found[" ".join(body.strip().lower().split())] = (head.strip().replace(" ", "T"), body.strip())
+    found, skipped = _existing_prompts(), Counter()   # merge: keep prompts collected elsewhere
     for f in sorted(projects_dir.glob("*/*.jsonl")):
         if confidential.is_confidential(f.parent.name):
             skipped["protected project (not opened)"] += 1
@@ -455,17 +479,65 @@ def extract_claude_history(projects_dir: Path | None = None) -> dict:
                 key = " ".join(t.lower().split())
                 if key not in found:
                     found[key] = (o.get("timestamp", ""), t)
+    rows = _write_prompts(found)
+    return {"prompts": len(rows), "words": sum(len(t.split()) for _, t in rows),
+            "skipped": dict(skipped), "file": str(PROMPTS_MD)}
+
+
+def _existing_prompts() -> dict:
+    found = {}
+    if PROMPTS_MD.exists():
+        for block in PROMPTS_MD.read_text(encoding="utf-8").split("\n### ")[1:]:
+            head, _, body = block.partition("\n")
+            if body.strip():
+                found[" ".join(body.strip().lower().split())] = (head.strip().replace(" ", "T"), body.strip())
+    return found
+
+
+def _write_prompts(found: dict) -> list:
     rows = sorted(found.values())
     STYLE_DIR.mkdir(parents=True, exist_ok=True)
     md = ["# Prompts written by the owner", "",
-          "Everything the owner typed to Claude (Claude Code chats on this machine), oldest first.",
-          "Pasted text, system notes and protected material are left out. Lulu adds new prompts typed to",
-          "her in data/style/lulu_prompts.jsonl. Private: never commit this file.", ""]
+          "Everything the owner typed to Claude (Claude Code on this machine and claude.ai), oldest first.",
+          "Pasted text, code, logs, system notes and protected material are left out. Lulu adds new",
+          "prompts typed to her in data/style/lulu_prompts.jsonl. Private: never commit this file.", ""]
     for ts, t in rows:
         md += [f"### {ts[:16].replace('T', ' ')}", "", t, ""]
     PROMPTS_MD.write_text("\n".join(md), encoding="utf-8")
-    return {"prompts": len(rows), "words": sum(len(t.split()) for _, t in rows),
-            "skipped": dict(skipped), "file": str(PROMPTS_MD)}
+    return rows
+
+
+def import_claude_export(path: str | Path) -> dict:
+    """claude.ai data export (.zip or conversations.json): keep only what the owner typed."""
+    path = Path(path)
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as z:
+            name = next(n for n in z.namelist() if n.endswith("conversations.json"))
+            convs = json.loads(z.read(name))
+    else:
+        convs = json.loads(path.read_text(encoding="utf-8"))
+    found, skipped = _existing_prompts(), Counter()
+    before = len(found)
+    for c in convs:
+        if confidential.is_confidential(f"{c.get('name', '')} {c.get('summary', '')}"):
+            skipped["protected chat (not read)"] += 1
+            continue
+        for m in c.get("chat_messages", []):
+            if m.get("sender") != "human":
+                continue                     # Claude's replies are not the owner's writing (and not for training)
+            raw = m.get("text") or "\n".join(b.get("text", "") for b in m.get("content", []) if b.get("type") == "text")
+            t = _clean_prompt(raw)          # attachments/files are never used: they're pasted, not typed
+            if len(t.split()) < 3:
+                skipped["empty after removing pasted/code text"] += 1
+                continue
+            if confidential.is_confidential(t):
+                skipped["protected prompt"] += 1
+                continue
+            key = " ".join(t.lower().split())
+            found.setdefault(key, (m.get("created_at", ""), t))
+    rows = _write_prompts(found)
+    return {"chats": len(convs), "new_prompts": len(found) - before, "total_prompts": len(rows),
+            "skipped": dict(skipped)}
 
 
 def log_prompt(text: str, source: str = "lulu") -> None:

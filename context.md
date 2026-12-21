@@ -198,16 +198,21 @@ and used only by models running on the server.
 
 ### 0. Start with the owner's prompts (already collected)
 
-`data/style/prompts.md` holds everything the owner typed to Claude Code (about 790 prompts,
-~21k words; pasted text, system notes and protected material left out). It's in the vault.
+`data/style/prompts.md` holds everything the owner typed to Claude: Claude Code chats and the
+claude.ai export (~3,000 prompts, ~130k words; pasted text, code, logs, system notes, Claude's
+replies and protected material left out). It's in the vault.
+`data/style/corpus.jsonl` (locked separately in `vault/style.vault.json`) also has ~1,240 passages
+of the owner's documents (reports, statements, coursework, slides) and ~1,380 reference passages
+(papers, course material) from the laptop's Downloads, sorted by `lulu style inventory-downloads`.
+Never train on Claude's replies: Anthropic's terms don't allow using Claude outputs to train models.
 Lulu also logs every message the owner sends her to `data/style/lulu_prompts.jsonl`, so the
 data keeps growing on its own. On the server:
 
 ```bash
-lulu vault restore --force --only data/style/prompts.md data/private.yaml   # asks for the passphrase
+lulu vault restore --force --only data/style/prompts.md data/style/corpus.jsonl data/private.yaml   # asks for the passphrase
 lulu style import-claude-history   # merges the server's own Claude Code prompts in too
 lulu style import-prompts          # (re)builds prompt examples from prompts.md + Lulu's log
-python ml/style/prepare.py         # then train as in step 3
+python ml/style/prepare.py         # then train as in step 3 (add --with-domain 1500 for research vocabulary)
 ```
 
 Re-run `import-prompts` + `prepare.py` + training now and then (e.g. monthly) so Lulu keeps

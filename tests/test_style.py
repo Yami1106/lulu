@@ -130,6 +130,29 @@ def main():
     # 5 kept prompts + 1 logged; "check this" is under 3 words, so it isn't used for training
     assert style.import_prompts()["total_prompts"] == 5
 
+    # claude.ai export: only the owner's typed text; Claude's replies, pasted logs/code and protected chats dropped
+    export = [
+        {"name": "Planner bug", "summary": "", "chat_messages": [
+            {"sender": "human", "created_at": "2026-11-01T09:00:00Z",
+             "text": "why does it fail after step 2?\n[Step 1] Extracting predicates...\n=====\n"
+                     "Traceback (most recent call last):\n  File \"p.py\", line 4\nValueError: bad state\n"
+                     "i already reset the env, any ideas"},
+            {"sender": "assistant", "text": "Here is the fix from Claude, which must not be used."},
+            {"sender": "human", "text": "% your code here\nfor i = 1:n\n  J(:,i) = t;\nend"},
+            {"sender": "human", "text": "make it twice as fast but keep the plots the same"}]},
+        {"name": "SecretClient website", "summary": "", "chat_messages": [
+            {"sender": "human", "text": "this chat must never be read at all"}]},
+    ]
+    (tmp / "conversations.json").write_text(json.dumps(export))
+    r = style.import_claude_export(tmp / "conversations.json")
+    md = style.PROMPTS_MD.read_text()
+    assert "why does it fail after step 2?\ni already reset the env, any ideas" in md
+    assert "make it twice as fast" in md
+    for drop in ("Extracting predicates", "Traceback", "ValueError", "from Claude", "J(:,i)", "never be read"):
+        assert drop not in md, drop
+    assert r["skipped"]["protected chat (not read)"] == 1 and r["skipped"]["empty after removing pasted/code text"] == 1, r
+    assert "make the planner faster pls" in md          # earlier prompts kept (merge, not overwrite)
+
     print("style ok: sent-only, quotes/signatures stripped, protected left out, local-only kept from prompts, "
           "LaTeX cleaned, labels enforced, AI markers learned, lint, training data built")
 

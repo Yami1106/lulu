@@ -34,6 +34,8 @@ VAULT = VAULT_DIR / "lulu.vault.json"
 PUBKEY = VAULT_DIR / "inbox.pub.json"
 INBOX = VAULT_DIR / "inbox"
 SEEN = VAULT_DIR / "seen.json"
+STYLE_VAULT = VAULT_DIR / "style.vault.json"   # Lulu's writing-style training data, locked separately
+STYLE_FILES = ["data/style/corpus.jsonl"]
 QUEUE = DATA / "queue"
 AAD = b"lulu-vault-v1"
 ITERATIONS = 600_000
@@ -237,12 +239,32 @@ def push() -> None:
     VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
     write_seen(payload)
     print(f"Vault updated: {len(payload['files'])} files locked.")
+    push_style(p)
+
+
+def push_style(p: str) -> None:
+    """Lock the style training data into its own file, only when it changed (keeps git small)."""
+    files = {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in STYLE_FILES if (ROOT / rel).exists()}
+    if not files:
+        return
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    if STYLE_VAULT.exists():
+        try:
+            if unseal(json.loads(STYLE_VAULT.read_text()), p).get("digest") == digest:
+                print("Style data unchanged.")
+                return
+        except Exception:
+            pass
+    STYLE_VAULT.write_text(json.dumps(seal({"digest": digest, "files": files}, p)), encoding="utf-8")
+    print(f"Style data locked: {sum(len(v) for v in files.values()) // 1024} KB.")
 
 
 def restore(force: bool = False, only: list[str] | None = None) -> None:
     """Write the vault's files back onto this machine (used when setting up the server).
     Existing files are kept unless force=True; `only` limits it to those paths (e.g. data/private.yaml)."""
     payload = open_vault()
+    if STYLE_VAULT.exists():                   # the separately locked style training data
+        payload["files"].update(unseal(json.loads(STYLE_VAULT.read_text()), passphrase())["files"])
     wrote = 0
     for rel, text in payload["files"].items():
         if only and rel not in only:

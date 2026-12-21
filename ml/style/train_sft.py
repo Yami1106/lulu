@@ -35,6 +35,8 @@ def main() -> None:
     ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--rank", type=int, default=16)
+    ap.add_argument("--with-domain", type=int, default=0, metavar="N",
+                    help="also mix in up to N reference passages as plain text (research vocabulary)")
     a = ap.parse_args()
 
     from datasets import Dataset
@@ -54,7 +56,12 @@ def main() -> None:
     train, val = load("sft_train"), load("sft_val")
     if not train:
         raise SystemExit("Run ml/style/prepare.py first.")
-    ds = Dataset.from_dict({"text": fmt(train)})
+    texts = fmt(train)
+    if a.with_domain:   # plain continuation text: teaches vocabulary, not the owner's voice
+        dom = load("domain")[: a.with_domain]
+        texts += [d["text"] + tok.eos_token for d in dom]
+        print(f"Mixed in {len(dom)} reference passages.")
+    ds = Dataset.from_dict({"text": texts})
     vds = Dataset.from_dict({"text": fmt(val)}) if val else None
 
     trainer = SFTTrainer(

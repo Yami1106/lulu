@@ -26,6 +26,8 @@ def instruction(item: dict) -> str:
     size = "short" if item["words"] < 80 else "medium-length" if item["words"] < 250 else "long"
     if item["kind"] == "prompt":
         return f"Write a {size} message to your AI assistant."
+    if item["kind"] == "slides":
+        return f"Write the text for one presentation slide titled \"{item['subject']}\"."
     if item["kind"] == "email":
         who = {"professor": "a professor", "recruiter": "a recruiter or hiring manager",
                "academic": "someone at a university"}.get(item["audience"], "someone")
@@ -39,6 +41,7 @@ def main(seed: int = 7, corpus: Path = CORPUS, out: Path = OUT) -> None:
     items = [json.loads(l) for l in corpus.read_text(encoding="utf-8").splitlines() if l.strip()]
     mine = [i for i in items if i["label"] == "mine"]
     ai = [i for i in items if i["label"] == "ai"]
+    reference = [i for i in items if i["label"] == "reference"]
     rows = [{"instruction": instruction(i), "output": i["text"], "source": i["source"], "id": i["id"]}
             for i in mine]
     random.Random(seed).shuffle(rows)
@@ -50,7 +53,11 @@ def main(seed: int = 7, corpus: Path = CORPUS, out: Path = OUT) -> None:
     (out / "ai_rejected.jsonl").write_text(
         "".join(json.dumps({"instruction": instruction(i), "rejected": i["text"]}, ensure_ascii=False) + "\n"
                 for i in ai), encoding="utf-8")
-    print(f"SFT: {len(rows) - n_val} train / {n_val} val examples; AI-written examples: {len(ai)}. "
+    # Research vocabulary: plain text only, never formatted as the owner's voice.
+    (out / "domain.jsonl").write_text("".join(json.dumps({"text": i["text"]}, ensure_ascii=False) + "\n"
+                                              for i in reference), encoding="utf-8")
+    print(f"SFT: {len(rows) - n_val} train / {n_val} val examples; AI-written examples: {len(ai)}; "
+          f"reference passages: {len(reference)}. "
           f"Saved in {out}")
     if len(rows) < 150:
         print("Tip: fewer than ~150 examples. Style training works best with a few hundred or more.")
