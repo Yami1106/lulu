@@ -187,7 +187,7 @@ def interactive_update(sync_github: bool = True) -> str:
         return "No resume changes (none approved)."
     apply(plan, idx)
     pdf, pages = render_pdf()
-    ui.say(f"Saved **{pdf.name}** in Downloads\\Resumes ({pages} page{'s' if pages != 1 else ''}). "
+    ui.say(f"Saved **{pdf.name}** in {RESUMES} ({pages} page{'s' if pages != 1 else ''}). "
            "The previous PDF was kept as a dated backup.")
     if pages > 1:
         ui.say("⚠ The resume is now longer than one page. Ask Lulu to trim it.")

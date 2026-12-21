@@ -1,0 +1,15 @@
+# Lulu's daily read-only run: grades, GitHub, job radar, research digest, phone export.
+[Unit]
+Description=Lulu daily scans
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__VENV__/bin/python -m lulu daily
+LoadCredential=vault_passphrase:/etc/lulu/vault_passphrase
+NoNewPrivileges=true
+PrivateTmp=true
+# Cups_Y1106

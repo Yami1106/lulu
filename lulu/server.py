@@ -14,6 +14,7 @@ import hashlib
 import itertools
 import json
 import mimetypes
+import os
 import secrets
 import shutil
 import subprocess
@@ -35,6 +36,7 @@ WEB = Path(__file__).with_name("webdist")      # built React app (npm run build 
 LOG = DATA / "lulu_window.log"
 DEVICES = DATA / "devices.json"
 TOKEN = secrets.token_urlsafe(24)
+TOKEN_FILE = DATA / ".runtime_token"   # lets `lulu pair` talk to this server; owner-only file
 LOCAL_HOSTS = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 TAILSCALE = Path(r"C:\Program Files\Tailscale\tailscale.exe")
 
@@ -420,6 +422,11 @@ def main():
         return
     SESSION = Session()
     ui.use_window(SESSION)
+    TOKEN_FILE.write_text(TOKEN, encoding="utf-8")
+    try:
+        os.chmod(TOKEN_FILE, 0o600)
+    except OSError:
+        pass
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     if "--no-window" not in sys.argv:

@@ -1,0 +1,22 @@
+# Lulu's always-on server (installed by server/setup_ubuntu.sh; __X__ placeholders are filled in).
+[Unit]
+Description=Lulu personal agent
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__VENV__/bin/python -m lulu.server --no-window
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+# The vault passphrase is handed to Lulu privately; no other user or service can read it.
+LoadCredential=vault_passphrase:/etc/lulu/vault_passphrase
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+# Cups_Y1106

@@ -35,10 +35,25 @@ def _key_from_windows_user_settings() -> None:
         pass
 
 
+def _key_from_vault() -> None:
+    """On the always-on server the key lives only inside the encrypted vault."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return
+    try:
+        from . import vault
+        if vault.VAULT.exists():
+            key = vault.open_vault()["secrets"].get("anthropic_api_key", "")
+            if key:
+                os.environ["ANTHROPIC_API_KEY"] = key
+    except Exception:
+        pass
+
+
 def client() -> anthropic.Anthropic:
     global _client
     if _client is None:
         _key_from_windows_user_settings()
+        _key_from_vault()
         _client = anthropic.Anthropic()
     return _client
 

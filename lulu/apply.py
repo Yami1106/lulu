@@ -20,7 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from . import confidential, llm, store, ui
-from .config import BROWSER_PROFILE, EDGE, RESUMES
+from .config import BROWSER_PROFILE, EDGE, PLAYWRIGHT_CHANNEL, RESUMES
 
 FIELDS_JS = """
 () => {
@@ -222,12 +222,16 @@ def _submit(page) -> bool:
 
 def run(url: str) -> str:
     """Returns a one-line outcome for the chat."""
+    import os
     from playwright.sync_api import sync_playwright
+    if os.name != "nt" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return ("This machine has no screen for the application browser (it's the always-on server). "
+                "Prepare the cover letter and answers here, then submit from Lulu on the laptop.")
 
     resume_pdf = Path(store.profile()["documents"]["resume_pdf"]).expanduser()
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            str(BROWSER_PROFILE), channel="msedge", headless=False, viewport=None)
+            str(BROWSER_PROFILE), channel=PLAYWRIGHT_CHANNEL, headless=False, viewport=None)
         try:
             return _run(ctx, url, resume_pdf)
         finally:

@@ -1,0 +1,12 @@
+# Runs lulu-daily.service every morning; catches up if the machine was off at that time.
+[Unit]
+Description=Run Lulu's daily scans every morning
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+# Cups_Y1106

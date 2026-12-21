@@ -105,11 +105,21 @@ def post_to_inbox(kind: str, message: dict) -> Path:
 
 # ---------------------------------------------------------------- passphrase handling
 def passphrase(ask: bool = False) -> str:
-    import keyring
+    """Where the passphrase comes from, in order:
+    1. systemd's protected credential (the always-on Linux server: readable only by Lulu's service),
+    2. the OS keychain (Windows Credential Manager on the laptop),
+    3. typing it in."""
     if not ask:
-        saved = keyring.get_password(*KEYRING)
-        if saved:
-            return saved
+        cred_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+        if cred_dir and (Path(cred_dir) / "vault_passphrase").exists():
+            return (Path(cred_dir) / "vault_passphrase").read_text(encoding="utf-8").strip()
+        try:
+            import keyring
+            saved = keyring.get_password(*KEYRING)
+            if saved:
+                return saved
+        except Exception:
+            pass        # no keychain on a headless server
     return getpass.getpass("Lulu vault passphrase: ")
 
 
@@ -210,6 +220,20 @@ def push() -> None:
     VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
     write_seen(payload)
     print(f"Vault updated: {len(payload['files'])} files locked.")
+
+
+def restore(force: bool = False) -> None:
+    """Write the vault's files back onto this machine (used when setting up the server)."""
+    payload = open_vault(passphrase(ask=True) if force else None)
+    wrote = 0
+    for rel, text in payload["files"].items():
+        dest = JOB_TRACKER if rel == "tracker.csv" else ROOT / rel
+        if dest.exists() and not force:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+        wrote += 1
+    print(f"Restored {wrote} file(s) from the vault ({len(payload['files']) - wrote} already present).")
 
 
 def set_secret(name: str) -> None:

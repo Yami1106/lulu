@@ -20,7 +20,22 @@ PHD_TRACKER = DOWNLOADS / "PhD_Applications_Tracker.xlsx"
 # Lulu never reads these, even though they are in Downloads.
 BLOCKED_PATTERNS = ("ssn", "passport", "visa", "funds statement", "irs_", "student statement")
 
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+def _find_browser() -> Path:
+    """Edge on Windows; Chromium or Chrome on Linux (used to print PDFs and open the window)."""
+    import os
+    import shutil
+    candidates = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                  r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"] if os.name == "nt" else []
+    # Playwright's own Chromium first on Linux: Ubuntu's snap Chromium can't write to normal folders.
+    candidates += sorted((str(p) for p in Path.home().glob(".cache/ms-playwright/chromium-*/chrome-linux*/chrome")),
+                         reverse=True)
+    candidates += [shutil.which(n) or "" for n in
+                   ("google-chrome", "google-chrome-stable", "microsoft-edge", "chromium", "chromium-browser")]
+    return next((Path(c) for c in candidates if c and Path(c).exists()), Path("browser-not-found"))
+
+
+EDGE = _find_browser()          # kept under this name: it is Edge on Windows
+PLAYWRIGHT_CHANNEL = "msedge" if EDGE.name.lower().startswith("msedge") else None
 
 MODEL = "claude-opus-5-5"
 TIMEZONE = "America/New_York"

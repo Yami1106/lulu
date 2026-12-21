@@ -11,6 +11,7 @@
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
+  lulu pair                 show a QR + code to pair a phone
   lulu vault init           create the encrypted vault (asks for a passphrase)
   lulu vault push / pull    lock the latest memory into the vault / unlock inbox messages
   lulu model                show which Claude model each task uses
@@ -77,6 +78,8 @@ def main(argv: list[str]) -> None:
               "(replace the old ones).")
     elif cmd == "daily":
         daily()
+    elif cmd == "pair":
+        pair_phone()
     elif cmd == "vault":
         from . import vault
         sub = rest[0] if rest else "help"
@@ -84,13 +87,15 @@ def main(argv: list[str]) -> None:
             vault.init()
         elif sub == "push":
             vault.push()
+        elif sub == "restore":
+            vault.restore(force="--force" in rest)
         elif sub == "pull":
             got = vault.pull_inbox()
             print(f"{len(got)} message(s) from the inbox." if got else "Inbox empty.")
         elif sub == "set" and len(rest) == 2 and rest[1] in ("github_token", "anthropic_api_key", "ntfy_topic"):
             vault.set_secret(rest[1])
         else:
-            print("lulu vault init | push | pull | set github_token")
+            print("lulu vault init | push | pull | restore [--force] | set github_token")
     elif cmd == "model":
         from . import models
         if len(rest) == 2:
@@ -104,6 +109,34 @@ def main(argv: list[str]) -> None:
     else:
         print(__doc__)
         sys.exit(f"Unknown command: {cmd}")
+
+
+def pair_phone() -> None:
+    """Show a pairing code and QR for a new phone (works on a server with no screen)."""
+    import json
+    import urllib.request
+    from .server import PORT, TOKEN_FILE
+    if not TOKEN_FILE.exists():
+        sys.exit("Lulu's server isn't running on this machine.")
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/pair/start", data=b"{}", method="POST",
+                                 headers={"X-Lulu-Token": TOKEN_FILE.read_text().strip(),
+                                          "Content-Type": "application/json"})
+    try:
+        p = json.loads(urllib.request.urlopen(req, timeout=10).read())
+    except Exception as e:
+        sys.exit(f"Couldn't reach Lulu's server: {e}")
+    if p.get("url"):
+        try:
+            import qrcode
+            q = qrcode.QRCode(border=1)
+            q.add_data(p["url"])
+            q.print_ascii(invert=True)
+        except ImportError:
+            pass
+        print(f"Open on your phone: {p['url']}")
+    else:
+        print("Tailscale HTTPS isn't set up on this machine yet (run the setup script's phone step).")
+    print(f"Pairing code: {p['code'][:3]} {p['code'][3:]}   (10 minutes, one use)")
 
 
 def daily() -> None:
