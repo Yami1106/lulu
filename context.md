@@ -254,10 +254,10 @@ template the adapter was trained with) and runs `ollama create lulu-style`. Then
 Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
 Ollama and the default model are present).
 
-**Owner steps left (2026-12-21):** Ollama isn't installed yet, so the live checks haven't run.
-After the current training run frees the GPU: `bash server/setup_ollama.sh`, then
-`~/.venvs/lulu/bin/python -m tests.test_llm_backends` (should print `live ollama ok`), then add
-`llm.local` to `data/private.yaml`. The two scripts (`setup_ollama.sh`, `export_gguf.py`) are untested.
+**Status (2026-12-21):** Ollama installed with `setup_ollama.sh`; live checks pass with
+`qwen3:4b-instruct-2507-q4_K_M` (tool call, `.tex` attachment, protected prompt kept local).
+Left for the owner: add `llm.local` to `data/private.yaml` (+ `lulu vault push`, restart lulu) to turn
+the privacy route on; build `lulu-style` with `export_gguf.py` (not run yet) once training is done.
 
 ## Writing style: Lulu learns how the owner writes
 
