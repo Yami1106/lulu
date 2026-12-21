@@ -1,10 +1,12 @@
 """Lulu's app server: the desktop window and the iPhone app both talk to this.
 
-It listens on 127.0.0.1 only. The iPhone reaches it through Tailscale (`tailscale serve`),
-which adds HTTPS and only lets your own devices in. On top of that:
-  - the desktop window gets a fresh secret token on every start (other websites can't read it);
-  - a phone must be paired with a 6-digit code shown on the desktop (10 minutes, 5 tries),
-    then sends its own device key, which you can revoke any time.
+It listens on 127.0.0.1 only. The phone reaches it through Tailscale Funnel, which gives it a
+public HTTPS address (no VPN needed on the phone). Lulu's own login protects it:
+  - the desktop window gets a fresh secret token on every start; it's only handed to requests made
+    on this machine directly, never to anything that came through a proxy;
+  - a phone must be paired with a 6-digit code shown on the desktop (10 minutes, 5 tries, and at
+    most 10 pairing attempts a minute overall), then sends its own device key, revocable any time;
+  - request bodies are size-limited, idle connections time out, and connections are capped.
 
 Start it from the Lulu icon, or:  python -m lulu.server
 """
@@ -73,9 +75,21 @@ def phone_host() -> str | None:
 
 
 class Pairing:
+    MAX_PER_MINUTE = 10            # all pairing attempts together, from anywhere
+
     def __init__(self):
         self.code, self.expires, self.tries = None, 0.0, 0
         self.lock = threading.Lock()
+        self.recent: list[float] = []
+
+    def throttled(self) -> bool:
+        with self.lock:
+            now = time.time()
+            self.recent = [t for t in self.recent if now - t < 60]
+            if len(self.recent) >= self.MAX_PER_MINUTE:
+                return True
+            self.recent.append(now)
+            return False
 
     def start(self) -> dict:
         with self.lock:
@@ -92,6 +106,9 @@ class Pairing:
             self.tries += 1
             if self.tries > 5:
                 self.code = None          # too many guesses: this code is dead
+                threading.Thread(target=_alert, daemon=True, args=(
+                    "Someone entered 5 wrong Lulu pairing codes. The code was cancelled; "
+                    "run 'lulu pair' again if that was you.",)).start()
                 return None
             if not secrets.compare_digest(str(code).strip(), self.code):
                 return None
@@ -102,6 +119,14 @@ class Pairing:
                              "hash": _h(key), "paired": store.today(), "last_seen": store.today()})
         _save_devices(d)
         return key
+
+
+def _alert(text: str) -> None:
+    try:
+        from . import vault
+        vault.notify(text, priority="high")
+    except Exception:
+        pass
 
 
 def device_ok(key: str) -> bool:
@@ -271,8 +296,17 @@ def digests() -> dict:
 
 
 # ---------------------------------------------------------------- HTTP
+MAX_BODY = 1 << 20           # 1 MB for paired devices / the desktop
+MAX_BODY_UNAUTHED = 4096     # the pairing request
+
+
+class TooLarge(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 60                 # idle/slow connections are dropped (the event long-poll waits 25 s)
 
     def log_message(self, *a):
         pass
@@ -313,9 +347,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def body(self) -> dict:
-        n = int(self.headers.get("Content-Length", 0) or 0)
-        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+    def body(self, limit: int = MAX_BODY) -> dict:
+        try:
+            n = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            n = 0
+        if n > limit:
+            raise TooLarge()
+        self._body_read = True
+        try:
+            return json.loads(self.rfile.read(n) or b"{}") if n > 0 else {}
+        except ValueError:
+            return {}
 
     # static files + index.html with the desktop token
     def static(self, path: str):
@@ -364,11 +407,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
+        self._body_read = False
+        try:
+            self._post()
+        except TooLarge:
+            self.send(413, {"error": "too large"})
+        finally:
+            # A body we didn't read would be taken for the next request on this (proxied,
+            # kept-alive) connection, so close it instead.
+            if not self._body_read and self.headers.get("Content-Length", "0") not in ("", "0"):
+                self.close_connection = True
+
+    def _post(self):
         path = urlparse(self.path).path
         if not (self.is_local() or self.is_phone_host()):
             return self.send(403, {"error": "forbidden"})
         if path == "/api/pair" and self.is_phone_host():      # the one unauthenticated call
-            b = self.body()
+            if PAIRING.throttled():
+                return self.send(429, {"error": "too many attempts, wait a minute"})
+            b = self.body(MAX_BODY_UNAUTHED)
             key = PAIRING.redeem(str(b.get("code", "")), str(b.get("name", "")))
             return self.send(200 if key else 403, {"key": key} if key else {"error": "wrong or expired code"})
         if not self.authed():
@@ -410,6 +467,31 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
         self.send(404, {"error": "not found"})
+
+
+class CappedServer(ThreadingHTTPServer):
+    """At most MAX_CONN connections at once; extra ones are closed straight away."""
+    MAX_CONN = 64
+
+    def __init__(self, *a, **kw):
+        self.slots = threading.BoundedSemaphore(self.MAX_CONN)
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 def open_window():
@@ -458,7 +540,7 @@ def main():
         os.chmod(TOKEN_FILE, 0o600)
     except OSError:
         pass
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = CappedServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     if "--no-window" not in sys.argv:
         open_window()

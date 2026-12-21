@@ -75,7 +75,7 @@ What the script does (each step is safe to rerun):
 8. Asks for your **vault passphrase**. Stores it in `/etc/lulu/vault_passphrase` (root-only,
    handed privately to Lulu's service), then restores your data into `data/`.
 9. Installs and starts `lulu.service` (always on, restarts itself) and `lulu-daily.timer`
-   (7:30 every morning), and shares Lulu over Tailscale HTTPS.
+   (7:30 every morning), and gives Lulu a public HTTPS address with Tailscale Funnel.
 
 Then:
 
@@ -106,8 +106,14 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 `setup_ubuntu.sh` ran end to end, the vault unlocked into `data/`, `lulu.service` is running,
 `lulu-daily.timer` is enabled, and the iPhone is paired.
 
-- **Reachable from anywhere** over Tailscale (phone on mobile data works). Shared with `tailscale serve`,
-  tailnet only. Don't use Tailscale Funnel or open ports: that would put Lulu on the public internet.
+- **Reachable from anywhere, no VPN on the phone** (since 2026-12-21): Tailscale Funnel publishes
+  `https://<server>.<tailnet>.ts.net` on the internet; Tailscale only runs on the server. Lulu's own
+  login protects it: paired device keys, a 6-digit pairing code (10 min, 5 tries, 10 attempts/min
+  overall; 5 wrong tries alert the phone), body-size limits, timeouts, a connection cap. The desktop
+  token is never given to proxied requests (proxies pass Host through, so Host alone isn't trusted).
+  Still never open router ports. To go back to tailnet-only: `tailscale funnel --https=443 off` then
+  `tailscale serve --bg --https=443 http://127.0.0.1:8765`. Moving off Tailscale entirely needs a
+  domain (Cloudflare Tunnel + Access); see the 2026-12-21 discussion in git history.
 - Wi-Fi is saved system-wide, so the server reconnects after a reboot without a login.
 - **Open items for the owner:**
   - Disable key expiry for the server in the Tailscale admin console (otherwise it drops off the tailnet when the key expires).
@@ -173,7 +179,7 @@ update timer and the restart permission.
 - **Phone says "reconnecting":** server off or asleep, or Tailscale off on the phone.
   On the server, check `systemctl status lulu` and `tailscale status`.
 - **"Couldn't unlock the vault":** wrong passphrase. Run `sudo rm /etc/lulu/vault_passphrase` and rerun the script.
-- **`tailscale serve` asks to enable HTTPS:** open the printed link, click Enable, rerun the script.
+- **`tailscale funnel` asks to enable HTTPS/Funnel:** open the printed link, click Enable, rerun the script.
 - **`lulu: command not found`:** open a new terminal, or run `~/.local/bin/lulu`.
 
 ## Planned next
