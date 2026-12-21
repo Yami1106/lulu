@@ -13,8 +13,8 @@ A personal career and research agent:
 - sends a daily research digest (newest arXiv papers + project ideas)
 - adds calendar events you describe
 
-It runs Claude through the Anthropic API by default, and can run any task on a local open-source
-model (Ollama) instead; see *Local models* below. The interface is one React app used on desktop and phone.
+It runs on a local open-source model (Ollama, Qwen3-4B) by default, with Claude one click away in
+the chat box's model picker; see *Local models* below. The interface is one React app used on desktop and phone.
 
 ## Privacy model (important)
 
@@ -202,10 +202,16 @@ Step 1 (done 2026-12-21): a backend layer. `lulu/llm.py` sends every request thr
 `AnthropicBackend` (unchanged default) or `OllamaBackend` (`lulu/ollama.py`, Ollama's native
 `/api/chat` on 127.0.0.1:11434). `lulu/models.py` picks backend + model per task.
 
+**Choosing models:** the chat box has a model picker (local models first, Claude Opus, then
+*More models* for Sonnet/Haiku/Fable); Settings has one per task; or `lulu model <task|all> <name>`.
+Defaults: every task on the local model except the job radar (`jobs`, needs web search → Opus).
+A task already saved in `data/settings.yaml` keeps its saved model. `llm: {local: false}` in
+`data/private.yaml` turns the local backend off (everything on Claude, as before).
+
 **Install** (server, once): `bash server/setup_ollama.sh` (add `--vision` for a local image model,
 `--style` for the style model). It installs Ollama, limits it to 127.0.0.1, sets it up for 6 GB
 (one model loaded, flash attention, 8-bit KV cache, 8k context, unloads after 10 min) and pulls
-the default model. Then add to `data/private.yaml` and `lulu vault push`:
+the default model. Optional settings in `data/private.yaml` (these are the defaults; then `lulu vault push`):
 
 ```yaml
 llm:
@@ -213,7 +219,7 @@ llm:
     url: http://127.0.0.1:11434
     model: qwen3:4b-instruct-2507-q4_K_M
     vision_model: qwen2.5vl:3b        # optional
-    num_ctx: 8192
+    num_ctx: 16384
   tasks:                              # optional; others keep their settings.yaml model
     writing: {backend: local, model: lulu-style}
     calendar: {backend: local}
@@ -231,7 +237,7 @@ llm:
 
 The GPU is shared: stop Ollama (`sudo systemctl stop ollama`) or wait for it to unload before training.
 
-**Privacy route (enforced in `llm.py`):** once `llm.local` is set, a request containing protected
+**Privacy route (enforced in `llm.py`):** while the local backend is on (the default), a request containing protected
 work (`confidential.is_confidential`, including attached PDFs and tool results) or the style
 corpus (`style.draft`) goes **only** to the local backend, whatever the task is set to. If the local
 server is down, the request fails; it never falls back to Claude. Style drafting can then also use
@@ -256,8 +262,7 @@ Ollama and the default model are present).
 
 **Status (2026-12-21):** Ollama installed with `setup_ollama.sh`; live checks pass with
 `qwen3:4b-instruct-2507-q4_K_M` (tool call, `.tex` attachment, protected prompt kept local).
-Left for the owner: add `llm.local` to `data/private.yaml` (+ `lulu vault push`, restart lulu) to turn
-the privacy route on; build `lulu-style` with `export_gguf.py` (not run yet) once training is done.
+Left: build `lulu-style` with `export_gguf.py` (not run yet) once training is done.
 
 ## Writing style: Lulu learns how the owner writes
 

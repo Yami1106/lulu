@@ -41,7 +41,7 @@ Environment="OLLAMA_NUM_PARALLEL=1"
 # Smaller KV cache: flash attention + 8-bit cache roughly halve context memory.
 Environment="OLLAMA_FLASH_ATTENTION=1"
 Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
-Environment="OLLAMA_CONTEXT_LENGTH=8192"
+Environment="OLLAMA_CONTEXT_LENGTH=16384"
 # Free the GPU 10 minutes after the last request (training jobs need it too).
 Environment="OLLAMA_KEEP_ALIVE=10m"
 EOF
@@ -72,18 +72,18 @@ nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader | sed 's/^
 
 cat <<EOF
 
-Done. To let Lulu use it, add this to data/private.yaml (then: lulu vault push, restart lulu):
+Done. Lulu uses it by default. Optional settings for data/private.yaml (then: lulu vault push, restart lulu):
 
   llm:
     local:
       url: http://127.0.0.1:11434
       model: $MODEL
 $( [ "$WANT_VISION" = 1 ] && echo "      vision_model: $VISION" )
-      num_ctx: 8192
+      num_ctx: 16384
     tasks:                      # optional; tasks not listed keep their Claude model
 $( [ "$WANT_STYLE" = 1 ] && echo "      writing: {backend: local, model: lulu-style}" || echo "      writing: {backend: local}" )
 
-From then on protected work and the style corpus only go to the local model.
+Protected work and the style corpus only go to the local model.
 Or move a single task:  lulu model calendar local
 EOF
 # Cups_Y1106

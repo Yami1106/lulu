@@ -120,15 +120,64 @@ def _tool_calls(fake: FakeOllama) -> list[str]:
 def test_default_is_claude_unchanged():
     claude = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
         create=mock.Mock(return_value=_claude_reply(ollama.Block(type="text", text="hi"))))))
-    with Config(None, claude) as c:
+    with Config({"local": False}, claude) as c:
         assert models.route("chat") == models.Route("anthropic", "claude-opus-5-5")
-        assert llm.ask("chat", f"about {SECRET}") == "hi"     # no local backend: Claude, as before
+        assert llm.ask("chat", f"about {SECRET}") == "hi"     # local turned off: Claude, as before
         kw = c.create.call_args.kwargs
         assert kw["model"] == "claude-opus-5-5" and kw["betas"] == llm.BETAS and kw["fallbacks"] == "default"
         models.set_model("calendar", "haiku")
         llm.ask("calendar", "x")
         assert "betas" not in c.create.call_args.kwargs
-    print("claude default ok")
+        models.set_model("chat", "opus")               # picking Claude sends the same request as before
+        llm.ask("chat", "x")
+        assert c.create.call_args.kwargs["model"] == "claude-opus-5-5"
+        try:
+            models.set_model("chat", "local")
+            raise AssertionError("local accepted while turned off")
+        except ValueError:
+            pass
+    print("claude path (local off / chosen) ok")
+
+
+def test_defaults_local():
+    with Config(None):                                  # nothing in private.yaml
+        assert models.route("chat") == models.Route("local", models.DEFAULT_LOCAL_MODEL)
+        assert models.route("writing").backend == "local"
+        assert models.route("jobs") == models.Route("anthropic", "claude-opus-5-5")   # needs web search
+        models.set_model("chat", "opus")
+        assert models.route("chat") == models.Route("anthropic", "claude-opus-5-5")
+        models.set_model("chat", "local:llama3.1:8b")
+        assert models.route("chat") == models.Route("local", "llama3.1:8b")
+        for bad in ("gpt-9", "local:", "local:a b"):
+            try:
+                models.set_model("chat", bad)
+                raise AssertionError(f"accepted {bad}")
+            except ValueError:
+                pass
+        assert models.pretty("qwen3:4b-instruct-2507-q4_K_M") == "Qwen3 4B"
+        assert models.pretty("llama3.1:8b", {"parameter_size": "8.0B"}) == "Llama3.1 8B"
+    print("local default + picker values ok")
+
+
+def test_choices():
+    tags = {"models": [{"name": "qwen3:4b-instruct-2507-q4_K_M", "details": {"parameter_size": "4.0B"}},
+                       {"name": "llama3.1:8b", "details": {"parameter_size": "8.0B", "family": "llama"}},
+                       {"name": "nomic-embed-text:latest", "details": {"family": "nomic-bert"}}]}
+    with Config({"local": {}}), \
+            mock.patch.object(models, "_cache", {"at": 0.0, "models": None}), \
+            mock.patch("urllib.request.urlopen") as op:
+        op.return_value.__enter__.return_value.read.return_value = json.dumps(tags).encode()
+        ch = models.choices()
+        assert ch["local"]["label"] == "Qwen3 4B" and ch["local"]["ok"] and ch["local"]["group"] == "main"
+        assert ch["local:llama3.1:8b"]["label"] == "Llama3.1 8B"
+        assert not any("embed" in k for k in ch)
+        assert ch["opus"]["group"] == "main" and ch["fable"]["group"] == "more"
+    with Config({"local": {"url": "http://127.0.0.1:9"}}), \
+            mock.patch.object(models, "_cache", {"at": 0.0, "models": None}):
+        assert models.choices()["local"]["ok"] is False
+    with Config({"local": False}):
+        assert "local" not in models.choices()
+    print("model choices ok")
 
 
 def test_routing():
@@ -138,9 +187,9 @@ def test_routing():
         assert models.route("writing") == models.Route("local", "lulu-style")
         assert models.route("chat") == models.Route("local", "qwen3:4b")
         assert models.route("jobs") == models.Route("anthropic", "claude-sonnet-5-5")
-        assert models.route("research") == models.Route("anthropic", "claude-opus-5-5")
-        models.set_model("research", "local")
         assert models.route("research") == models.Route("local", "qwen3:4b")
+        models.set_model("research", "haiku")
+        assert models.route("research") == models.Route("anthropic", "claude-haiku-5-5")
         assert models.local_route("writing").model == "lulu-style"
         assert models.local_route("jobs").model == "qwen3:4b"
         assert models.local_settings()["url"] == "http://127.0.0.1:11434"
@@ -260,7 +309,7 @@ def test_local_json():
 def test_confidential_never_reaches_claude():
     fake = FakeOllama()
     try:
-        with Config({"local": {"url": fake.url, "model": "fake"}}) as c:   # chat stays on Claude
+        with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"chat": "opus", "research": "opus", "writing": "opus"}}) as c:   # tasks set to Claude
             assert models.route("chat").backend == "anthropic"
             # 1. a protected prompt goes local
             h = Hooks()
@@ -288,7 +337,7 @@ def test_mid_conversation_switch():
         _claude_reply(ollama.Block(type="tool_use", id="toolu_1", name="get_resume", input={}), stop="tool_use"),
         AssertionError("the protected tool result reached the Anthropic client")]))))
     try:
-        with Config({"local": {"url": fake.url, "model": "fake"}}, claude) as c, \
+        with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"chat": "opus", "research": "opus", "writing": "opus"}}, claude) as c, \
                 mock.patch.object(chat, "_run_tool", lambda n, a: f"Resume: led the {SECRET} project"):
             fake.script = [{"content": "Done."}]
             h = Hooks()
@@ -302,7 +351,7 @@ def test_mid_conversation_switch():
 
 
 def test_local_down_fails_closed():
-    with Config({"local": {"url": "http://127.0.0.1:9", "model": "fake"}}) as c:
+    with Config({"local": {"url": "http://127.0.0.1:9", "model": "fake"}, "tasks": {"chat": "opus", "research": "opus", "writing": "opus"}}) as c:
         try:
             llm.ask("chat", f"{SECRET} details")
             raise AssertionError("should have failed")
@@ -344,7 +393,7 @@ def test_live():
         print("  live .tex turn:", reply[:160])
         assert "Sparse Voxel Odometry" in reply and "0.42" in reply
         c.create.assert_not_called()
-    with Config({"local": {"url": LIVE_URL, "model": LIVE_MODEL, "temperature": 0}}) as c:
+    with Config({"local": {"url": LIVE_URL, "model": LIVE_MODEL, "temperature": 0}, "tasks": {"chat": "opus", "research": "opus", "writing": "opus"}}) as c:
         out = llm.ask("chat", f"In one sentence: what could the {SECRET} project be?", max_tokens=200)
         print("  live protected prompt (task on Claude, routed local):", out[:120])
         assert out
@@ -353,7 +402,7 @@ def test_live():
 
 
 if __name__ == "__main__":
-    test_default_is_claude_unchanged(); test_routing(); test_conversion(); test_pdf_text()
+    test_default_is_claude_unchanged(); test_defaults_local(); test_choices(); test_routing(); test_conversion(); test_pdf_text()
     test_local_chat_tool_call(); test_local_tex_attachment(); test_local_image_and_vision(); test_local_json()
     test_confidential_never_reaches_claude(); test_mid_conversation_switch(); test_local_down_fails_closed()
     test_live()

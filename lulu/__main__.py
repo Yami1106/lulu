@@ -16,8 +16,8 @@
   lulu presence setup [wifi-address] | watch | status | on | off   home Wi-Fi: is your phone at home
   lulu vault init           create the encrypted vault (asks for a passphrase)
   lulu vault push / pull    lock the latest memory into the vault / unlock inbox messages
-  lulu model                show which Claude model each task uses
-  lulu model <task|all> <opus|sonnet|haiku|fable|local>  change it, e.g. lulu model jobs sonnet
+  lulu model                show which model each task uses
+  lulu model <task|all> <local|local:TAG|opus|sonnet|haiku|fable>  change it, e.g. lulu model chat opus
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def main(argv: list[str]) -> None:
             except ValueError as e:
                 sys.exit(str(e))
         elif rest:
-            sys.exit("Usage: lulu model <task|all> <opus|sonnet|haiku|fable|local>")
+            sys.exit("Usage: lulu model <task|all> <local|local:TAG|opus|sonnet|haiku|fable>")
         print(models.describe())
     else:
         print(__doc__)

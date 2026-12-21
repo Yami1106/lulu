@@ -278,9 +278,7 @@ def _mtime(p: Path):
 def status() -> dict:
     g = store.load("grades") or {}
     return {"gpa": g.get("gpa"), "models": models.load(),
-            "available": {k: {"id": v["id"], "price": v["price"], "note": v["note"]}
-                          for k, v in models.MODELS.items()},
-            "tasks": models.TASKS}
+            "available": models.choices(), "tasks": models.TASKS}
 
 
 def state() -> dict:

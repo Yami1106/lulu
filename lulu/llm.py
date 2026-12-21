@@ -1,10 +1,10 @@
 """Every model call in Lulu goes through here: one request format, two backends.
 
-- AnthropicBackend: Claude through the Anthropic API (the default for every task).
-- OllamaBackend (lulu/ollama.py): an open-source model on this machine, for privacy.
+- OllamaBackend (lulu/ollama.py): an open-source model on this machine (the default).
+- AnthropicBackend: Claude through the Anthropic API (picker, Settings, or `lulu model`).
 
-models.route(task) picks the backend and model per task. Privacy route: once a local
-backend is configured (llm.local in data/private.yaml), a request that contains protected
+models.route(task) picks the backend and model per task. Privacy route: while the local
+backend is on (the default; `llm: {local: false}` turns it off), a request that contains protected
 work (confidential.is_confidential) or the owner's style corpus (private=True) goes to the
 local backend only, never to Claude, whatever the task is set to.
 """
@@ -90,8 +90,8 @@ def backend(name: str) -> Backend:
         from .ollama import OllamaBackend
         settings = models.local_settings()
         if settings is None:
-            raise RuntimeError("This task is set to the local model, but no local backend is "
-                               "configured. Add llm.local to data/private.yaml (see context.md).")
+            raise RuntimeError("This task is set to the local model, but the local backend is "
+                               "turned off (llm.local: false in data/private.yaml).")
         return OllamaBackend(settings)
     return AnthropicBackend()
 

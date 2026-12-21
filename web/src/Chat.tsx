@@ -3,6 +3,7 @@ import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, StopIcon } from '@hugeic
 import { upload, type Upload } from './api'
 import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
+import ModelPicker from './ModelPicker'
 import ThoughtLine from './rb/ThoughtLine'
 import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
 import { fmtDuration, useElapsed, type ChatItem, type Lulu, type ToolItem } from './useLulu'
@@ -234,7 +235,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             {uploading > 0 && <span className="text-[12px] text-faint">Uploading…</span>}
             {upErr && <span className="text-[12px] text-bad">{upErr}</span>}
           </div>)}
-        <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150"
+        <div className="relative flex items-end gap-2 max-md:gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150"
           onDragOver={e => e.preventDefault()}
           onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); attach(e.dataTransfer.files) } }}>
           <input ref={picker} type="file" multiple hidden
@@ -251,6 +252,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
               else if (e.key === 'ArrowUp' && !text && lulu.lastPrompt) { e.preventDefault(); setText(lulu.lastPrompt) }
               else if (e.key === 'Escape' && lulu.busy) { e.preventDefault(); lulu.abort() }
             }} />
+          <ModelPicker disabled={lulu.busy} />
           {lulu.busy
             ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
                 className="size-8 max-md:size-9 grid place-items-center rounded-md bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">

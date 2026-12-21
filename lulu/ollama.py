@@ -106,7 +106,7 @@ def _image_text(block, settings: dict) -> str:
             "messages": [{"role": "user", "images": [data],
                           "content": "Describe this image fully for someone who can't see it. "
                                      "Transcribe all text, equations and table contents exactly."}],
-            "options": {"num_ctx": int(settings.get("num_ctx", 8192))}},
+            "options": {"num_ctx": int(settings.get("num_ctx", 16384))}},
             float(settings.get("timeout", 600)))
         _captions[key] = (r.get("message") or {}).get("content", "").strip()
     return f"[Attached image, described by a local vision model:]\n{_captions[key]}"
@@ -209,7 +209,7 @@ class OllamaBackend:
         otools, dropped = convert_tools(tools)
         body = {"model": model, "stream": False,
                 "messages": convert_messages(messages, system, s, NO_WEB if dropped else ""),
-                "options": {"num_ctx": int(s.get("num_ctx", 8192)),
+                "options": {"num_ctx": int(s.get("num_ctx", 16384)),
                             "num_predict": int(min(max_tokens, s.get("max_tokens", max_tokens)))},
                 "keep_alive": s.get("keep_alive", "10m")}
         if "temperature" in s:

@@ -288,7 +288,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
                   <select value={status.models[task]}
                     onChange={async e => onStatus(await api<Status>('/api/models', { task, model: e.target.value }))}
                     className="h-7 max-md:h-9 bg-surface border border-line rounded-md px-2 text-[12.5px] max-md:text-[15px] outline-none focus:border-accent">
-                    {Object.entries(status.available).map(([k, v]) => <option key={k} value={k}>{k} · {v.price.split(' / ')[0]}</option>)}
+                    {Object.entries(status.available).map(([k, v]) => <option key={k} value={k} disabled={!v.ok}>{v.label} · {v.price.split(' / ')[0]}</option>)}
                   </select>
                 </div>
               ))}

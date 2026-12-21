@@ -71,10 +71,14 @@ export type LuluEvent =
 
 export type AskEvent = Extract<LuluEvent, { type: 'ask' }>
 
+export interface ModelChoice {
+  id: string; label: string; price: string; note: string
+  backend: 'local' | 'anthropic'; group: 'main' | 'more'; ok: boolean; default?: boolean
+}
 export interface Status {
   gpa: number | null
   models: Record<string, string>
-  available: Record<string, { id: string; price: string; note: string }>
+  available: Record<string, ModelChoice>
   tasks: Record<string, string>
 }
 // Cups_Y1106
