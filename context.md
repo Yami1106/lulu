@@ -32,7 +32,8 @@ It runs Claude through the Anthropic API. The interface is one React app used on
 lulu/            Python agent + server
   server.py      app server (127.0.0.1:8765). Desktop token, phone pairing, event stream
   chat.py        Claude tool loop (approvals pause it)
-  vault.py       encrypted vault, inbox, notifications (ntfy)
+  vault.py       encrypted vault, inbox, phone notifications (push.py)
+  push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
   persona.py     reads data/private.yaml (owner details; nothing personal in code)
   confidential.py   protected-work rules
   jobs.py research.py resume.py grades.py apply.py calendar_tool.py github_sync.py
@@ -292,7 +293,7 @@ hardware. A small neural network trained on the server's RTX 4050 (6 GB) runs **
 ESP32 reports `present` / `away` (plus confidence) to Lulu over USB serial.
 
 **What Lulu does with it:** when the owner is away, non-urgent items wait and urgent ones go
-to the phone (ntfy). When the owner comes back, Lulu prepares a short briefing (new jobs, papers,
+to the phone (Lulu's own push notifications). When the owner comes back, Lulu prepares a short briefing (new jobs, papers,
 approvals waiting). Presence is never sent off the server and isn't stored long-term.
 
 ### Hardware and placement
@@ -374,7 +375,7 @@ Protocol:
   away only after 2 min of low p, so short trips don't flip it).
 - Exposes the state to the app (`/api/state` gains `presence`) and to the chat agent.
 - **Away → present:** post a short briefing in the chat stream (only counts and titles).
-- **Away:** urgent items go to the phone via ntfy; everything else waits.
+- **Away:** urgent items go to the phone as Lulu's own push notifications; everything else waits.
 - Add a Settings toggle to turn presence features off. Never log raw CSI outside `data/csi/`.
 
 ### Status (2026-12-21)
@@ -391,7 +392,7 @@ Protocol:
   P(present) or softmax over `[away, present]`. Defined in `ml/presence/common.py` and `main/model.cc`.
 
 - **Presence: paused (2026-12-21).** Owner decided it isn't needed; notifications reach the phone
-  anywhere via ntfy regardless. CSI presence on the ESP32 was dropped (no data recorded); Bluetooth
+  anywhere via Lulu's push notifications regardless. CSI presence on the ESP32 was dropped (no data recorded); Bluetooth
   presence was tried and dropped (iPhone rotates its BLE address and the classic-only pairing gave no
   IRK, so it couldn't be tracked). `lulu/presence.py` now does home-Wi-Fi detection (Tailscale LAN path
   or the phone's Wi-Fi address) and is turned off (`lulu presence off`). The ESP32 firmware stays as is;

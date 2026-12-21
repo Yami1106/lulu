@@ -507,13 +507,6 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     return self.send(502, {"error": f"{type(e).__name__}: {e}"})
                 return self.send(200, {"ok": True})
-            if path == "/api/notify/topic":      # `lulu notify setup [--new]`
-                from . import vault
-                if b.get("new"):
-                    topic = vault.new_ntfy_topic()
-                else:
-                    topic = vault.open_vault()["secrets"].get("ntfy_topic", "")
-                return self.send(200, {"topic": topic})
             if path == "/api/pair/start":
                 return self.send(200, PAIRING.start())
             if path == "/api/devices/revoke":

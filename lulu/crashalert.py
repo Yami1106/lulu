@@ -1,8 +1,8 @@
 """Tells the owner's phone when Lulu's server crashed.
 
 systemd runs `python -m lulu.crashalert` after every stop of lulu.service (ExecStopPost). Clean stops
-(restarts for updates) are ignored. A crash is only recorded there: the vault, which holds the ntfy
-topic, can't be opened once the service has stopped. When the server restarts, back_up() sends one
+(restarts for updates) are ignored. A crash is only recorded there: the vault, which holds the push
+keys, can't be opened once the service has stopped. When the server restarts, back_up() sends one
 message saying it crashed and is back. In a crash loop that's at most one message per 10 minutes, with
 a count. If it can't start at all, the app's offline banner shows it.
 """

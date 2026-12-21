@@ -215,7 +215,6 @@ def init() -> None:
     priv, pub = new_inbox_keys()
     payload = {"files": collect(), "inbox_private_key": priv,
                "secrets": {"anthropic_api_key": _api_key_from_this_pc(),
-                           "ntfy_topic": "lulu-" + secrets.token_urlsafe(18),
                            "github_token": ""}}
     VAULT_DIR.mkdir(exist_ok=True); INBOX.mkdir(exist_ok=True)
     PUBKEY.write_text(json.dumps({"alg": "RSA-OAEP-256", "spki": pub}), encoding="utf-8")
@@ -308,21 +307,6 @@ def commit_vault(message: str) -> None:
         print(f"[vault] couldn't commit the vault: {e}")
 
 
-def new_ntfy_topic() -> str:
-    """Replace the ntfy topic with a short one: lulu- plus 6 random letters/digits (no look-alikes).
-
-    ntfy topics are public names, so the random part is what keeps alerts private. 31^6 is about
-    900 million names, and alerts never carry personal details."""
-    alphabet = "abcdefghijkmnpqrstuvwxyz23456789"
-    topic = "lulu-" + "".join(secrets.choice(alphabet) for _ in range(6))
-    p = passphrase()
-    payload = open_vault(p)
-    payload["secrets"]["ntfy_topic"] = topic
-    VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
-    commit_vault("Vault: new ntfy topic")
-    return topic
-
-
 def pull_inbox() -> list[dict]:
     """Unlock messages from the cloud / phone and file them; returns what arrived."""
     if not INBOX.exists():
@@ -344,18 +328,8 @@ def pull_inbox() -> list[dict]:
 
 
 def notify(text: str, title: str = "Lulu", priority: str = "default") -> None:
-    """Alert the owner's phone: Lulu's own push first, then ntfy as a backup if it reached no phone."""
-    try:
-        from . import push
-        if push.send(text, title=title, priority=priority):
-            return
-    except Exception as e:
-        print(f"[notify] push failed: {e}")
-    import urllib.request
-    topic = open_vault()["secrets"].get("ntfy_topic")
-    if not topic:
-        return
-    req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=text.encode(), method="POST",
-                                 headers={"Title": title, "Priority": priority, "Tags": "crescent_moon"})
-    urllib.request.urlopen(req, timeout=15).read()
+    """Alert the owner's phone through Lulu's own push notifications (see push.py). No third party."""
+    from . import push
+    if not push.send(text, title=title, priority=priority):
+        print(f"[notify] no phone got this alert (turn on notifications in the app): {title}")
 # Cups_Y1106

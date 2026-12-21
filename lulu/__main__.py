@@ -83,18 +83,12 @@ def main(argv: list[str]) -> None:
     elif cmd == "style":
         style_cmd(rest)
     elif cmd == "notify" and rest[:1] == ["setup"]:
-        r = _server_call("/api/notify/topic", {"new": "--new" in rest})
-        print("Phone alerts come through the free ntfy app. On your phone:\n"
-              "  1. Install 'ntfy' from the App Store.\n"
-              "  2. Tap +, and enter this topic (server: ntfy.sh):\n\n"
-              f"       {r['topic']}\n\n"
-              "  3. Allow notifications when it asks.\n"
-              "Keep the topic private: anyone who knows it can read Lulu's alerts.\n"
-              "Test it:  lulu notify      Shorter/new topic:  lulu notify setup --new")
+        print("Phone alerts are Lulu's own notifications. On your phone, open Lulu from the home screen,\n"
+              "tap 'Turn on notifications', then Allow. Test it:  lulu notify")
     elif cmd == "notify":
         _server_call("/api/notify/test", {"text": rest[0] if rest else "Test notification from Lulu",
                                           "priority": rest[1] if len(rest) > 1 else "default"})
-        print("Sent. If it doesn't show on your phone, check the topic in the ntfy app.")
+        print("Sent. If nothing arrives, tap 'Turn on notifications' in Lulu on your phone.")
     elif cmd == "pair":
         pair_phone()
     elif cmd == "presence":
@@ -113,7 +107,7 @@ def main(argv: list[str]) -> None:
         elif sub == "pull":
             got = vault.pull_inbox()
             print(f"{len(got)} message(s) from the inbox." if got else "Inbox empty.")
-        elif sub == "set" and len(rest) == 2 and rest[1] in ("github_token", "anthropic_api_key", "ntfy_topic"):
+        elif sub == "set" and len(rest) == 2 and rest[1] in ("github_token", "anthropic_api_key"):
             vault.set_secret(rest[1])
         else:
             print("lulu vault init | push | pull | restore [--force] [--only PATH ...] | set github_token")
