@@ -89,11 +89,12 @@ def due() -> tuple[bool, str]:
         return True, "no lulu-style model in Ollama yet (export only)"
     new = prompt_count() - s.get("prompts_at_last_train", 0)
     days = (time.time() - s.get("last_train", 0)) / 86400
+    since = f"{days:.0f} days since the last training" if s.get("last_train") else "never trained by this script"
     if new >= MIN_NEW_PROMPTS and days >= MIN_DAYS:
-        return True, f"{new} new messages, {days:.0f} days since the last training"
+        return True, f"{new} new messages, {since}"
     if new > 0 and days >= MAX_DAYS:
-        return True, f"{new} new messages and {days:.0f} days since the last training"
-    return False, f"{new} new messages, {days:.0f} days since the last training (needs {MIN_NEW_PROMPTS} and {MIN_DAYS} days)"
+        return True, f"{new} new messages, {since}"
+    return False, f"{new} new messages, {since} (needs {MIN_NEW_PROMPTS} and {MIN_DAYS} days)"
 
 
 def run(*cmd, timeout: float | None = None) -> None:
