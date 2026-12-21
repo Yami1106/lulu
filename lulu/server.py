@@ -281,8 +281,15 @@ class Handler(BaseHTTPRequestHandler):
     def host(self) -> str:
         return self.headers.get("Host", "").lower()
 
+    def proxied(self) -> bool:
+        """Came through a reverse proxy (tailscale serve/funnel, cloudflared...). Those pass the
+        client's Host header through unchanged, so Host alone can't prove a request is local;
+        they always add forwarding headers, which a client can't remove."""
+        return any(k.lower().startswith(("x-forwarded-", "tailscale-", "cf-")) or k.lower() == "forwarded"
+                   for k in self.headers.keys())
+
     def is_local(self) -> bool:
-        return self.host in LOCAL_HOSTS
+        return self.host in LOCAL_HOSTS and not self.proxied()
 
     def is_phone_host(self) -> bool:
         # Tailscale serve forwards https://<pc>.<tailnet>.ts.net to us with that Host.
