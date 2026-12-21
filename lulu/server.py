@@ -571,6 +571,8 @@ def main():
         pass
     server = CappedServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
+    from . import crashalert                  # "back up" if the last run crashed
+    threading.Thread(target=crashalert.back_up, daemon=True).start()
     if "--no-window" not in sys.argv:
         open_window()
     server.serve_forever()

@@ -84,6 +84,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
               className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[12.5px] transition-colors duration-150">
               <Icon icon={PlusSignIcon} size={14} />New</button>
           </>} />
+          {!lulu.online && <OfflineBanner />}
           <ChatStream lulu={lulu} />
           <Composer ref={composer} lulu={lulu} compact={!isDesktop} />
         </div>
@@ -183,6 +184,19 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       </nav>
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
+    </div>
+  )
+}
+/** Shown while the server can't be reached: the app's offline copy still opens, so this always shows. */
+function OfflineBanner() {
+  const [long, setLong] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setLong(true), 8000); return () => clearTimeout(t) }, [])
+  if (!long) return null
+  return (
+    <div role="alert" className="border-b border-bad/40 bg-bad/10 px-5 max-md:px-4 py-2.5 text-[13px] max-md:text-[14px] text-ink">
+      <span className="font-medium text-bad">Can't reach Lulu's server.</span>{' '}
+      If Lulu crashed it restarts by itself within seconds. If this stays, the laptop is probably off,
+      asleep, or offline. Check its power and Wi-Fi. This page keeps retrying.
     </div>
   )
 }

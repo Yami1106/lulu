@@ -10,6 +10,8 @@ WorkingDirectory=__DIR__
 ExecStart=__VENV__/bin/python -m lulu.server --no-window
 Restart=always
 RestartSec=5
+# On a crash (not on a clean restart for updates), tell the owner's phone.
+ExecStopPost=__VENV__/bin/python -m lulu.crashalert
 Environment=PYTHONUNBUFFERED=1
 # The vault passphrase is handed to Lulu privately; no other user or service can read it.
 LoadCredential=vault_passphrase:/etc/lulu/vault_passphrase
