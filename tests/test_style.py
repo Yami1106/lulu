@@ -90,6 +90,46 @@ def main():
     sft = [json.loads(l) for l in (tmp / "train" / "sft_train.jsonl").read_text().splitlines()]
     assert sft and all(r["instruction"].startswith("Write a") for r in sft)
     assert (tmp / "train" / "ai_rejected.jsonl").read_text().strip()
+    # Claude Code history: typed prompts, typed answers and mid-turn messages kept; the rest dropped.
+    proj = tmp / "projects"
+    (proj / "normal-project").mkdir(parents=True)
+    (proj / "SecretClient-app").mkdir()
+    lines = [
+        {"type": "user", "timestamp": "2026-12-01T10:00:00Z", "message": {"content": "make the planner faster pls"}},
+        {"type": "user", "timestamp": "2026-12-01T10:01:00Z", "message": {"content": [
+            {"type": "text", "text": "<system-reminder>internal</system-reminder>"},
+            {"type": "text", "text": "why does joint 3 never converge"}]}},
+        {"type": "user", "isMeta": True, "message": {"content": "meta stuff"}},
+        {"type": "user", "message": {"content": "<command-name>/clear</command-name>"}},
+        {"type": "user", "message": {"content": "This session is being continued from a previous conversation..."}},
+        {"type": "user", "message": {"content": "check this <pasted_content id=\"1\">PASTED TEXT</pasted_content id=\"1\">"}},
+        {"type": "user", "message": {"content": "notes for the SecretClient report"}},
+        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]},
+         "toolUseResult": {"questions": [{"options": [{"label": "Yes"}, {"label": "No"}]}],
+                           "answers": {"q1": "Yes", "q2": "only if it's free, i can't pay"}}},
+        {"type": "attachment", "timestamp": "2026-12-01T10:05:00Z",
+         "attachment": {"type": "queued_command", "prompt": "also make it pink", "origin": {"kind": "human"}}},
+        {"type": "user", "message": {"content": "Task (from the session that started this one): build X"}},
+    ]
+    (proj / "normal-project" / "s.jsonl").write_text("\n".join(json.dumps(l) for l in lines))
+    (proj / "SecretClient-app" / "s.jsonl").write_text(json.dumps(
+        {"type": "user", "message": {"content": "client work that must never be read"}}))
+    style.PROMPTS_MD, style.LULU_LOG = tmp / "prompts.md", tmp / "lulu_prompts.jsonl"
+    r = style.extract_claude_history(proj)
+    md = style.PROMPTS_MD.read_text()
+    for keep in ("make the planner faster pls", "why does joint 3 never converge", "check this",
+                 "only if it's free", "also make it pink"):
+        assert keep in md, keep
+    for drop in ("internal", "meta stuff", "/clear", "being continued", "PASTED TEXT", "SecretClient",
+                 "must never be read", "Task (from", "\nYes\n"):
+        assert drop not in md, drop
+    assert r["skipped"] == {"protected project (not opened)": 1, "protected prompt": 1}, r
+    style.log_prompt("find me SLAM internships near Boston")
+    style.log_prompt("SecretClient numbers please")                     # protected: never logged
+    assert "SecretClient" not in style.LULU_LOG.read_text()
+    # 5 kept prompts + 1 logged; "check this" is under 3 words, so it isn't used for training
+    assert style.import_prompts()["total_prompts"] == 5
+
     print("style ok: sent-only, quotes/signatures stripped, protected left out, local-only kept from prompts, "
           "LaTeX cleaned, labels enforced, AI markers learned, lint, training data built")
 

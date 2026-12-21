@@ -196,6 +196,23 @@ owner says yes twice (`--include-protected`); sources in `style.local_only_sourc
 mail, e.g. `uni`) are **never sent to an outside AI service**. They're excluded from Claude prompts
 and used only by models running on the server.
 
+### 0. Start with the owner's prompts (already collected)
+
+`data/style/prompts.md` holds everything the owner typed to Claude Code (about 790 prompts,
+~21k words; pasted text, system notes and protected material left out). It's in the vault.
+Lulu also logs every message the owner sends her to `data/style/lulu_prompts.jsonl`, so the
+data keeps growing on its own. On the server:
+
+```bash
+lulu vault restore --force --only data/style/prompts.md data/private.yaml   # asks for the passphrase
+lulu style import-claude-history   # merges the server's own Claude Code prompts in too
+lulu style import-prompts          # (re)builds prompt examples from prompts.md + Lulu's log
+python ml/style/prepare.py         # then train as in step 3
+```
+
+Re-run `import-prompts` + `prepare.py` + training now and then (e.g. monthly) so Lulu keeps
+learning from how the owner writes to her. Mail and Overleaf (below) are optional extras.
+
 ### 1. Export the writing (owner)
 
 - **Gmail:** takeout.google.com → only *Mail* → export → download the `.mbox`.

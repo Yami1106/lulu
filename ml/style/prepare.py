@@ -24,6 +24,8 @@ OUT = ROOT / "data" / "style" / "train"
 
 def instruction(item: dict) -> str:
     size = "short" if item["words"] < 80 else "medium-length" if item["words"] < 250 else "long"
+    if item["kind"] == "prompt":
+        return f"Write a {size} message to your AI assistant."
     if item["kind"] == "email":
         who = {"professor": "a professor", "recruiter": "a recruiter or hiring manager",
                "academic": "someone at a university"}.get(item["audience"], "someone")

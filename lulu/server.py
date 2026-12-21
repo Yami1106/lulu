@@ -181,6 +181,11 @@ class Session:
             self.busy = True
         self.stop.clear()
         self.task = {"title": text[:120], "started": time.time()}
+        try:                                  # Lulu learns from how the owner writes to her
+            from . import style
+            style.log_prompt(text, source="lulu")
+        except Exception:
+            pass
         self.emit({"type": "user", "text": text})
         threading.Thread(target=self._turn, args=(text,), daemon=True).start()
         return True

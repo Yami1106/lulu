@@ -386,6 +386,118 @@ def draft(request: str, kind: str = "email") -> dict:
     return {"text": text, "issues_left": issues, "examples_used": [e["subject"] for e in examples]}
 
 
+# ---------------------------------------------------------------- the owner's prompts (to Claude and to Lulu)
+PROMPTS_MD = STYLE_DIR / "prompts.md"           # everything the owner typed to Claude Code (readable, small)
+LULU_LOG = STYLE_DIR / "lulu_prompts.jsonl"     # what the owner types to Lulu from now on
+_SKIP_START = ("<", "[", "Caveat:", "This session is being continued", "Base directory for this skill",
+               "Tool loaded.", "Continue from where you left off",
+               "Task (from the session that started this one)",          # briefs Claude wrote for new sessions
+               "Background (from the session that started this one)")
+
+
+def _clean_prompt(text: str) -> str:
+    text = re.sub(r"(?s)<system-reminder>.*?</system-reminder>", "", text)
+    text = re.sub(r"(?s)<pasted_content[^>]*>.*?</pasted_content[^>]*>", "", text)   # pasted = not their writing
+    return text.strip()
+
+
+def _custom_answers(result: dict) -> list[str]:
+    """Answers the owner typed to Claude's questions (not the option buttons they clicked)."""
+    labels = {o.get("label", "") for q in result.get("questions", []) for o in q.get("options", [])}
+    out = []
+    for ans in (result.get("answers") or {}).values():
+        ans = str(ans).strip()
+        if ans and not all(part.strip() in labels for part in ans.split(",")):
+            out.append(ans)
+    return out
+
+
+def extract_claude_history(projects_dir: Path | None = None) -> dict:
+    """Collect what the owner typed to Claude Code on this machine into data/style/prompts.md."""
+    projects_dir = projects_dir or Path.home() / ".claude" / "projects"
+    found, skipped = {}, Counter()
+    if PROMPTS_MD.exists():       # merge: keep prompts collected on other machines (e.g. from the vault)
+        for block in PROMPTS_MD.read_text(encoding="utf-8").split("\n### ")[1:]:
+            head, _, body = block.partition("\n")
+            if body.strip():
+                found[" ".join(body.strip().lower().split())] = (head.strip().replace(" ", "T"), body.strip())
+    for f in sorted(projects_dir.glob("*/*.jsonl")):
+        if confidential.is_confidential(f.parent.name):
+            skipped["protected project (not opened)"] += 1
+            continue
+        for line in f.open(encoding="utf-8", errors="replace"):
+            if '"user"' not in line and "queued_command" not in line:
+                continue
+            try:
+                o = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            texts = []
+            if o.get("type") == "user" and not o.get("isMeta") and not o.get("isSidechain"):
+                c = o.get("message", {}).get("content")
+                if isinstance(c, str):
+                    texts.append(c)
+                elif isinstance(c, list):
+                    texts += [b.get("text", "") for b in c if b.get("type") == "text"]
+                if isinstance(o.get("toolUseResult"), dict) and "answers" in o["toolUseResult"]:
+                    texts += _custom_answers(o["toolUseResult"])
+            elif o.get("type") == "attachment":
+                a = o.get("attachment") or {}
+                if a.get("type") == "queued_command" and (a.get("origin") or {}).get("kind") == "human":
+                    texts.append(str(a.get("prompt", "")))
+            for t in texts:
+                t = _clean_prompt(t)
+                if not t or t.startswith(_SKIP_START):
+                    continue
+                if confidential.is_confidential(t):
+                    skipped["protected prompt"] += 1
+                    continue
+                key = " ".join(t.lower().split())
+                if key not in found:
+                    found[key] = (o.get("timestamp", ""), t)
+    rows = sorted(found.values())
+    STYLE_DIR.mkdir(parents=True, exist_ok=True)
+    md = ["# Prompts written by the owner", "",
+          "Everything the owner typed to Claude (Claude Code chats on this machine), oldest first.",
+          "Pasted text, system notes and protected material are left out. Lulu adds new prompts typed to",
+          "her in data/style/lulu_prompts.jsonl. Private: never commit this file.", ""]
+    for ts, t in rows:
+        md += [f"### {ts[:16].replace('T', ' ')}", "", t, ""]
+    PROMPTS_MD.write_text("\n".join(md), encoding="utf-8")
+    return {"prompts": len(rows), "words": sum(len(t.split()) for _, t in rows),
+            "skipped": dict(skipped), "file": str(PROMPTS_MD)}
+
+
+def log_prompt(text: str, source: str = "lulu") -> None:
+    """Called for every message the owner sends Lulu, so she keeps learning how they write."""
+    t = text.strip()
+    if not t or confidential.is_confidential(t):
+        return
+    STYLE_DIR.mkdir(parents=True, exist_ok=True)
+    with LULU_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": store.today(), "source": source, "text": t}, ensure_ascii=False) + "\n")
+
+
+def import_prompts() -> dict:
+    """Add prompts.md + Lulu's prompt log to the style corpus (kind "prompt")."""
+    texts = []
+    if PROMPTS_MD.exists():
+        for block in PROMPTS_MD.read_text(encoding="utf-8").split("\n### ")[1:]:
+            body = block.split("\n", 1)[1].strip() if "\n" in block else ""
+            if body:
+                texts.append(body)
+    if LULU_LOG.exists():
+        texts += [json.loads(l)["text"] for l in LULU_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
+    new = [{"id": hashlib.sha256(t.encode()).hexdigest()[:16], "source": "prompts", "kind": "prompt",
+            "label": "mine", "local_only": False, "audience": "assistant", "subject": "message to an AI assistant",
+            "date": "", "words": len(t.split()), "text": t}
+           for t in texts if len(t.split()) >= 3 and not confidential.is_confidential(t)]
+    items = [i for i in _load_corpus() if i["kind"] != "prompt"]   # prompts are rebuilt from the sources each time
+    _add(items, new)
+    _save_corpus(items)
+    return {"total_prompts": len({n["id"] for n in new})}
+
+
 def stats() -> dict:
     items = _load_corpus()
     c = Counter((i["source"], i["label"]) for i in items)

@@ -131,6 +131,11 @@ def style_cmd(rest: list[str]) -> None:
     elif sub == "import-overleaf" and pos:
         for z in pos:
             print(z, json.dumps(style.import_overleaf(z, opt("--label"), flag("--include-protected"))))
+    elif sub == "import-claude-history":
+        print(json.dumps(style.extract_claude_history(), indent=2))
+        print(json.dumps(style.import_prompts(), indent=2))
+    elif sub == "import-prompts":
+        print(json.dumps(style.import_prompts(), indent=2))
     elif sub == "profile":
         print(json.dumps(style.build_profile(), indent=2))
     elif sub == "stats":
@@ -147,6 +152,8 @@ def style_cmd(rest: list[str]) -> None:
     else:
         print("lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
               "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
+              "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"
+              "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"
               "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]")
 
 

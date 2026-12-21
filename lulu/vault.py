@@ -154,6 +154,9 @@ def collect() -> dict:
             files[p.relative_to(ROOT).as_posix()] = t
     for p in sorted(MEMORY.glob("*.json")):
         files[p.relative_to(ROOT).as_posix()] = p.read_text(encoding="utf-8")
+    for p in [DATA / "style" / "prompts.md", DATA / "style" / "lulu_prompts.jsonl"]:   # your prompts
+        if (t := _read(p)) is not None:
+            files[p.relative_to(ROOT).as_posix()] = t
     for p in sorted(DIGESTS.glob("*_latest.md")):
         files[p.relative_to(ROOT).as_posix()] = p.read_text(encoding="utf-8")
     if (t := _read(JOB_TRACKER)) is not None:
