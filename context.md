@@ -133,5 +133,123 @@ that, but then the machine needs the disk passphrase at every boot unless TPM un
 - Self-hosted search (SearXNG) for the local model
 - Search over your documents (synced with Syncthing, protected folders excluded)
 - Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
-- ESP32 (classic DevKit): Wi-Fi presence sensing. Collect Wi-Fi CSI on the ESP32, train a small model on the RTX 4060, run it on the ESP32, and tell Lulu (over MQTT) whether you are in the room
+- ESP32 Wi-Fi presence sensing: full build spec below
+
+## Rules for anyone (or any AI agent) working in this repo
+
+1. **Never commit personal data.** `data/`, `export/`, Wi-Fi passwords, CSI recordings, API keys,
+   and tokens stay out of git. Personal data goes only into the encrypted vault (`lulu vault push`).
+   Run `git status` and check before every push.
+2. **Protected work:** anything matching the keywords in `data/private.yaml` → `protected` needs
+   the owner's "yes" and then "are you sure?" "yes" before it's read. Never put it in
+   applications, cover letters, or the resume. Never copy those keywords into code or docs.
+3. **Approvals:** Lulu never submits an application, adds calendar events, or edits the resume
+   without the owner approving in the app.
+4. **Code convention:** every new source file ends with a one-line comment containing only
+   `Cups_Y1106` in that language's comment syntax (skip formats with no comments, like JSON).
+5. **Commits** end with `Co-Authored-By:` lines for any AI that helped. Keep the repo public, with
+   no open-source license (see `LICENSE`).
+
+## ESP32 build: Wi-Fi presence sensing (CSI)
+
+**Goal:** a classic **ESP32 DevKit** (ESP32-WROOM, CP210x USB), plugged into the server by USB,
+senses whether the owner is in the room from Wi-Fi **Channel State Information (CSI)**: how the
+Wi-Fi signal between the ESP32 and the router is disturbed by a body. No camera, no extra
+hardware. A small neural network trained on the server's RTX 4060 runs **on the ESP32**. The
+ESP32 reports `present` / `away` (plus confidence) to Lulu over USB serial.
+
+**What Lulu does with it:** when the owner is away, non-urgent items wait and urgent ones go
+to the phone (ntfy). When the owner comes back, Lulu prepares a short briefing (new jobs, papers,
+approvals waiting). Presence is never sent off the server and isn't stored long-term.
+
+### Hardware and placement
+
+- The ESP32 is connected to the server by USB (power + serial). The server and ESP32 both sit
+  in the room to be sensed. The ESP32 joins the home **2.4 GHz** Wi-Fi.
+- Best signal: the router and the ESP32 on opposite sides of where the owner usually sits, so
+  the body crosses the radio path. Keep it fixed; moving it means recalibrating.
+- Linux needs serial access: `sudo usermod -aG dialout $USER`, then log out and in. The board
+  shows up as `/dev/ttyUSB0`; use a udev rule for a stable `/dev/lulu-esp32` name.
+
+### Toolchain
+
+- **ESP-IDF v5.x** (Espressif's official SDK, needed for the CSI APIs):
+  `git clone -b v5.3 --recursive https://github.com/espressif/esp-idf ~/esp/esp-idf && ~/esp/esp-idf/install.sh esp32`,
+  then `. ~/esp/esp-idf/export.sh` in each shell. Use the newest stable 5.x if 5.3 is gone.
+- Reference code: Espressif's **esp-csi** repo (`https://github.com/espressif/esp-csi`),
+  especially `examples/get-started/csi_recv_router` (ESP32 connected to a router, CSI from
+  the router's replies). Start from it; don't copy large chunks without keeping its license.
+- On-device inference: Espressif's **esp-tflite-micro** component (TensorFlow Lite Micro for
+  ESP32), added to the project's `idf_component.yml`.
+- Training on the server: Python venv in `ml/` with PyTorch (CUDA) or TensorFlow, numpy, pyserial.
+  Export int8 TFLite (`ai-edge-litert` / TF converter) → C array (`xxd -i`) → firmware.
+
+### Repo layout to create
+
+```
+esp32/presence/          ESP-IDF project (firmware)
+  main/                  wifi.c (STA join + ping at ~100 Hz), csi.c (callback -> ring buffer),
+                         model.cc (TFLM inference), serial.c (line protocol), main.c
+  main/secrets.h.example WIFI_SSID / WIFI_PASS placeholders. Real secrets.h is git-ignored.
+ml/                      data collection, training, export
+  collect.py             reads serial, saves labeled CSI windows to data/csi/ (git-ignored)
+  train.py               trains on GPU, reports held-out accuracy, exports int8 model
+  export.py              .tflite -> esp32/presence/main/model_data.cc
+lulu/presence.py         reads predictions from serial, smooths them, tells Lulu
+```
+
+Add `esp32/**/build/`, `esp32/**/sdkconfig`, `esp32/**/secrets.h` and `data/csi/` to `.gitignore`.
+
+### Firmware behavior
+
+1. Join Wi-Fi as a station (credentials from `secrets.h`, compiled in, never committed).
+2. Ping the router (gateway IP) about 100 times a second to generate steady traffic.
+3. Enable CSI: `esp_wifi_set_csi_config(...)` (LLTF on), `esp_wifi_set_csi_rx_cb(cb, NULL)`,
+   `esp_wifi_set_csi(true)`. In the callback, keep only frames from the router's MAC; take
+   **amplitudes** of the 52 useful HT20 subcarriers (drop guard/DC/null bins) plus RSSI.
+4. Two modes over serial (921600 baud, one line per message):
+   - `RAW` (collection): `CSI,<ms>,<rssi>,<a0>,...,<a51>`
+   - `RUN` (default): run the model on a sliding window, print `PRES,<ms>,<p_present>` about twice
+     a second. Switch modes by sending `MODE RAW` / `MODE RUN`.
+5. If the model file is missing or Wi-Fi drops, print `STATUS,<text>`, keep retrying, never crash-loop.
+
+### Data collection (owner in the loop)
+
+`python ml/collect.py --label present|away|moving --minutes 3` records labeled windows.
+Protocol:
+- At least **30–60 minutes total**, spread over **at least 3 different days**, morning and evening.
+- `present`: sitting at the desk, normal work. `moving`: walking around the room.
+  `away`: nobody in the room (door both open and closed).
+- Note anything unusual (others in the room, router moved) in `data/csi/notes.md`.
+
+### Model and training
+
+- Input: windows of **1.5 s** (~150 frames × 52 subcarriers), hop 0.5 s. Per-session amplitude
+  normalization; optional per-subcarrier variance features.
+- Model: a small 1-D CNN over time (depthwise-separable convs, ~10–30k params) → 2 classes
+  (`present` = present + moving, `away`). Must fit easily in the classic ESP32's RAM:
+  int8, <100 KB model, inference well under 100 ms.
+- **Test on a held-out day** (never split windows from the same session across train/test,
+  which leaks). Report accuracy, false "away" rate, and confusion matrix. Target ≥ 95% on the
+  held-out day before wiring it into Lulu.
+- Keep the float model too, for comparing on-device vs server accuracy.
+
+### Lulu integration
+
+- `lulu/presence.py` (a thread started by `lulu/server.py`, enabled only when the serial
+  device exists): reads `PRES` lines and smooths them (e.g. present if mean p > 0.6 over 10 s;
+  away only after 2 min of low p, so short trips don't flip it).
+- Exposes the state to the app (`/api/state` gains `presence`) and to the chat agent.
+- **Away → present:** post a short briefing in the chat stream (only counts and titles).
+- **Away:** urgent items go to the phone via ntfy; everything else waits.
+- Add a Settings toggle to turn presence features off. Never log raw CSI outside `data/csi/`.
+
+### Milestones (do in order, check each with the owner)
+
+1. Firmware streams `RAW` CSI over serial; `collect.py` saves it. Plot amplitude heatmaps for
+   present vs away to confirm there's signal.
+2. Collect data with the owner (protocol above).
+3. Train on GPU; reach the held-out-day target; export int8.
+4. On-device inference in `RUN` mode; compare on-device vs server predictions.
+5. `lulu/presence.py` + app/state + briefing + notification gating; owner tests a full day.
 <!-- Cups_Y1106 -->

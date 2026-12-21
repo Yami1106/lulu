@@ -11,4 +11,12 @@ web/dist/
 __pycache__/
 *.pyc
 .venv/
+# ESP32 presence sensing: Wi-Fi password, build output and recordings stay local
+esp32/**/build/
+esp32/**/sdkconfig
+esp32/**/sdkconfig.old
+esp32/**/managed_components/
+esp32/**/secrets.h
+ml/.venv/
+*.tflite
 # Cups_Y1106
