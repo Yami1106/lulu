@@ -1,6 +1,7 @@
 # Lulu: a personal career and research agent
 
-Lulu runs on your laptop (Python + Claude Opus 5.5) and exports its memory to a Claude
+Lulu runs on your laptop or server (Python + a local open-source model through Ollama by default,
+Claude one click away in the app's model picker) and exports its memory to a Claude
 Project, so you can use it from the Claude app on your iPhone.
 
 **Easiest: double-click the Lulu icon on your desktop** (or search "Lulu" in Start).
@@ -32,7 +33,7 @@ Components in `web/src/rb/` are from React Bits (MIT + Commons Clause, see the l
 | Remember | `lulu.cmd remember "fact"` | Saves a fact to Lulu's long-term notes |
 | iPhone | `lulu.cmd export` | Refreshes `export\claude_project\` |
 | Daily | `lulu.cmd daily` | Grades + GitHub + jobs + research + export (read-only) |
-| Models | `lulu.cmd model` / `lulu.cmd model jobs sonnet` | Show or change which Claude model (opus, sonnet, haiku, fable) each task uses; `all` changes every task |
+| Models | `lulu.cmd model` / `lulu.cmd model jobs sonnet` | Show or change which model (local, opus, sonnet, haiku, fable) each task uses; `all` changes every task |
 
 ## Setup (once)
 

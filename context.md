@@ -32,7 +32,7 @@ the chat box's model picker; see *Local models* below. The interface is one Reac
 ```
 lulu/            Python agent + server
   server.py      app server (127.0.0.1:8765). Desktop token, phone pairing, event stream
-  chat.py        Claude tool loop (approvals pause it)
+  chat.py        chat tool loop, Claude or the local model (approvals pause it)
   llm.py         every model call: backend interface, Anthropic + local, privacy route
   models.py      backend + model per task (settings.yaml, private.yaml `llm:`)
   ollama.py      local backend (Ollama native API, Claude-only content -> text)
@@ -76,7 +76,7 @@ What the script does (each step is safe to rerun):
 4. Tailscale. Sign in with the **same account** as your phone and laptop.
 5. Firewall: blocks everything except your Tailscale devices
 6. Python environment, Lulu's packages, Playwright Chromium, and a `lulu` command
-7. Node.js 22 + builds the app
+7. Node.js 22 + builds the app (an nvm Node 22 counts; auto-update then uses it, see below)
 8. Asks for your **vault passphrase**. Stores it in `/etc/lulu/vault_passphrase` (root-only,
    handed privately to Lulu's service), then restores your data into `data/`.
 9. Installs and starts `lulu.service` (always on, restarts itself) and `lulu-daily.timer`
@@ -126,6 +126,10 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
   - BIOS "power on when AC is restored": not found in this laptop's BIOS; skipped. After a power cut
     longer than the battery lasts, someone has to press the power button.
 - Web build needs TypeScript 7 typings: WebCrypto inputs must be `Uint8Array<ArrayBuffer>` (see `web/src/vault.ts`).
+- Web build needs Node 20+. The system Node is Ubuntu's 18; Node 22 comes from nvm
+  (`~/.nvm/versions/node/`). `update.sh` switches to nvm's Node when the system one is too old.
+- Ollama (`ollama.service`, 127.0.0.1:11434) runs the local model `qwen3:4b-instruct-2507-q4_K_M`;
+  see *Local models*.
 
 ## Everyday commands (on the server)
 
@@ -154,7 +158,11 @@ picks them up by itself: `lulu-update.timer` runs `server/update.sh` every 5 min
    `web/` changed, and checks that Lulu imports and the vault tests pass;
 4. restarts `lulu.service` and checks it came back up;
 5. on any failure, **rolls back** to the version that was running, restarts it, and sends a
-   high-priority phone alert. That broken commit is never retried; push a fix instead;
+   high-priority phone alert. That broken commit is never retried; push a fix instead.
+   A fix to `update.sh` itself only takes effect on the run *after* the one that pulls it (the
+   running copy is the old one), so if `update.sh` was the problem, deploy that once by hand:
+   `cd ~/lulu && git merge --ff-only origin/main`, rebuild `web/` with Node 22, run the checks,
+   `sudo systemctl restart lulu` (done this way for f02706b on 2026-12-21);
 6. sends a low-priority alert on success.
 
 Rules that keep it working:
@@ -198,9 +206,11 @@ update timer and the restart permission.
 ## Local models (Ollama): moving off Claude
 
 Goal: depend on Claude less and less, then run on open-source models on the server for privacy.
-Step 1 (done 2026-12-21): a backend layer. `lulu/llm.py` sends every request through a backend:
-`AnthropicBackend` (unchanged default) or `OllamaBackend` (`lulu/ollama.py`, Ollama's native
-`/api/chat` on 127.0.0.1:11434). `lulu/models.py` picks backend + model per task.
+Done 2026-12-21: a backend layer. `lulu/llm.py` sends every request through a backend:
+`OllamaBackend` (`lulu/ollama.py`, Ollama's native `/api/chat` on 127.0.0.1:11434; the default)
+or `AnthropicBackend` (Claude, same request as before). `lulu/models.py` picks backend + model
+per task (`route()`) and lists the choices for the app (`choices()`: the Ollama server's models
+plus Claude's). The app's model picker is `web/src/ModelPicker.tsx`.
 
 **Choosing models:** the chat box has a model picker (local models first, Claude Opus, then
 *More models* for Sonnet/Haiku/Fable); Settings has one per task; or `lulu model <task|all> <name>`.
@@ -210,7 +220,7 @@ A task already saved in `data/settings.yaml` keeps its saved model. `llm: {local
 
 **Install** (server, once): `bash server/setup_ollama.sh` (add `--vision` for a local image model,
 `--style` for the style model). It installs Ollama, limits it to 127.0.0.1, sets it up for 6 GB
-(one model loaded, flash attention, 8-bit KV cache, 8k context, unloads after 10 min) and pulls
+(one model loaded, flash attention, 8-bit KV cache, 16k context, unloads after 10 min) and pulls
 the default model. Optional settings in `data/private.yaml` (these are the defaults; then `lulu vault push`):
 
 ```yaml
@@ -241,7 +251,8 @@ The GPU is shared: stop Ollama (`sudo systemctl stop ollama`) or wait for it to 
 work (`confidential.is_confidential`, including attached PDFs and tool results) or the style
 corpus (`style.draft`) goes **only** to the local backend, whatever the task is set to. If the local
 server is down, the request fails; it never falls back to Claude. Style drafting can then also use
-local-only examples (university mail). Without `llm.local`, everything behaves as before.
+local-only examples (university mail). With `llm: {local: false}` there is no privacy route
+(everything goes to Claude, as before 2026-12-21).
 
 **What the local backend does with Claude-only features:** text and Word/PowerPoint/LaTeX documents
 become text; PDFs are extracted locally (`uploads.text_of`, no figures); images are described by
@@ -260,9 +271,16 @@ template the adapter was trained with) and runs `ollama create lulu-style`. Then
 Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
 Ollama and the default model are present).
 
-**Status (2026-12-21):** Ollama installed with `setup_ollama.sh`; live checks pass with
-`qwen3:4b-instruct-2507-q4_K_M` (tool call, `.tex` attachment, protected prompt kept local).
-Left: build `lulu-style` with `export_gguf.py` (not run yet) once training is done.
+**Status (2026-12-21):** deployed (f02706b). Ollama is installed and enabled on the server with
+`qwen3:4b-instruct-2507-q4_K_M`; live checks pass (tool call, `.tex` attachment, protected prompt
+kept local). The owner ran `lulu model all local`, so **every task is on the local model, the job
+radar included**; with no web search it finds nothing new. Put it back with `lulu model jobs opus`.
+Left:
+- `lulu-style`: run `export_gguf.py` (not run yet) after the DPO training finishes, then
+  route `writing` to it.
+- Web search for local models (SearXNG), so the job radar can go local too.
+- A 4B model is weaker than Claude at long applications and form filling; move `apply` back to
+  Claude if its drafts are poor.
 
 ## Writing style: Lulu learns how the owner writes
 
@@ -338,9 +356,9 @@ python ml/style/compare.py    # blind test: can the owner tell their writing fro
 
 Aim for a few hundred or more examples. Unsloth/TRL arguments change between versions; adjust
 the scripts to the installed version, keeping the data paths and privacy rules.
-**Next after training:** serve the adapter locally (Ollama or llama.cpp) and add a "local" model
-option so `writing` can use it, which also lets local-only (university) examples be used as
-drafting examples.
+**Next after training:** serve the adapter in Ollama with `ml/style/export_gguf.py --create` and
+route `writing` to `lulu-style` (see *Local models*). The "local" option and the local-only
+examples already work: while the local backend is on, `style.draft` stays local and can use them.
 
 ## Rules for anyone (or any AI agent) working in this repo
 
