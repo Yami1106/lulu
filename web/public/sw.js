@@ -1,6 +1,6 @@
 // Lulu's offline shell: caches the app's own files so it opens instantly on the phone.
 // Never caches /api/ (your data always comes live from the laptop).
-const CACHE = 'lulu-shell-v1'
+const CACHE = 'lulu-shell-v2'
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])))
@@ -24,5 +24,19 @@ self.addEventListener('fetch', e => {
       })
       .catch(() => caches.match(e.request).then(r => r || caches.match('/')))
   )
+})
+// Lulu's own notifications: the server encrypts each alert for this phone; show it, open Lulu on tap.
+self.addEventListener('push', e => {
+  let d = { title: 'Lulu', body: '' }
+  try { d = { ...d, ...e.data.json() } } catch { if (e.data) d.body = e.data.text() }
+  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: '/icon-192.png', badge: '/icon-192.png' }))
+})
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close()
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if ('focus' in c) return c.focus()
+    return self.clients.openWindow('/')
+  }))
 })
 // Cups_Y1106

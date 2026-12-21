@@ -287,6 +287,27 @@ def set_secret(name: str) -> None:
     print(f"Saved {name} in the vault.")
 
 
+def set_secret_value(name: str, value: str) -> None:
+    """Store a secret the server made itself (no prompt), and commit the re-locked vault."""
+    p = passphrase()
+    payload = open_vault(p)
+    payload["secrets"][name] = value
+    VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
+    commit_vault(f"Vault: {name}")
+
+
+def commit_vault(message: str) -> None:
+    """The encrypted vault is tracked in git; commit it so auto-update isn't paused by the change."""
+    import subprocess
+    run = lambda *c: subprocess.run(["git", *c], cwd=ROOT, capture_output=True, timeout=60, check=True)
+    try:
+        run("add", "vault/lulu.vault.json")
+        run("commit", "-m", message + "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+        run("push", "-q", "origin", "HEAD:main")
+    except Exception as e:
+        print(f"[vault] couldn't commit the vault: {e}")
+
+
 def new_ntfy_topic() -> str:
     """Replace the ntfy topic with a short one: lulu- plus 6 random letters/digits (no look-alikes).
 
@@ -298,6 +319,7 @@ def new_ntfy_topic() -> str:
     payload = open_vault(p)
     payload["secrets"]["ntfy_topic"] = topic
     VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
+    commit_vault("Vault: new ntfy topic")
     return topic
 
 
@@ -322,7 +344,13 @@ def pull_inbox() -> list[dict]:
 
 
 def notify(text: str, title: str = "Lulu", priority: str = "default") -> None:
-    """Push a short, non-identifying notification via ntfy to the owner's phone."""
+    """Alert the owner's phone: Lulu's own push first, then ntfy as a backup if it reached no phone."""
+    try:
+        from . import push
+        if push.send(text, title=title, priority=priority):
+            return
+    except Exception as e:
+        print(f"[notify] push failed: {e}")
     import urllib.request
     topic = open_vault()["secrets"].get("ntfy_topic")
     if not topic:

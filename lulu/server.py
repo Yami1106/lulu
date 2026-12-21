@@ -459,6 +459,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": str(e)})
             return self.send(200, meta)
         b = self.body()
+        if path == "/api/push/key":
+            from . import push
+            return self.send(200, {"key": push.public_key()})
+        if path == "/api/push/subscribe":
+            from . import push
+            try:
+                push.subscribe(b.get("subscription"), self.host.split(":")[0] if self.is_phone_host()
+                               else "localhost", _h(self.headers.get("X-Lulu-Device", "") or "desktop"))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, {"ok": True})
+        if path == "/api/push/test":
+            from . import push
+            n = push.send("Notifications from Lulu are on.", title="Lulu")
+            return self.send(200, {"sent": n})
         if path == "/api/chat":
             text = str(b.get("text", "")).strip()
             files = [str(f) for f in (b.get("files") or [])][:10]
@@ -496,11 +511,6 @@ class Handler(BaseHTTPRequestHandler):
                 from . import vault
                 if b.get("new"):
                     topic = vault.new_ntfy_topic()
-                    try:
-                        _commit_vault("Vault: new ntfy topic")
-                    except Exception as e:
-                        with LOG.open("a", encoding="utf-8") as f:
-                            f.write(f"vault commit: {e}\n")
                 else:
                     topic = vault.open_vault()["secrets"].get("ntfy_topic", "")
                 return self.send(200, {"topic": topic})
@@ -508,6 +518,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, PAIRING.start())
             if path == "/api/devices/revoke":
                 d = _devices()
+                from . import push                 # an unpaired phone stops getting alerts too
+                for x in d["devices"]:
+                    if x["id"] == b.get("id"):
+                        push.unsubscribe_device(x["hash"])
                 d["devices"] = [x for x in d["devices"] if x["id"] != b.get("id")]
                 _save_devices(d)
                 return self.send(200, {"ok": True})
@@ -574,15 +588,6 @@ def _start_presence() -> None:
         with LOG.open("a", encoding="utf-8") as f:
             f.write("presence: " + traceback.format_exc() + "\n")
         PRESENCE = None
-
-
-def _commit_vault(message: str) -> None:
-    """The encrypted vault is tracked in git; commit it so auto-update isn't paused by the change."""
-    from .config import ROOT
-    run = lambda *c: subprocess.run(["git", *c], cwd=ROOT, check=True, capture_output=True, timeout=60)
-    run("add", "vault/lulu.vault.json")
-    run("commit", "-m", message + "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
-    run("push", "-q", "origin", "HEAD:main")
 
 
 def main():

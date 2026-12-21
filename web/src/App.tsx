@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { enablePush, pushState, syncPush } from './push'
 import { Briefcase01Icon, CheckListIcon, Database01Icon, Message01Icon, News01Icon, PlusSignIcon,
   Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import CountUp from './rb/CountUp'
@@ -80,6 +81,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
         <div className="flex-1 min-w-0 flex flex-col">
           <PanelHeader title="Chat" right={<>
             {!lulu.online && <span className="text-warn text-[12px]">reconnecting…</span>}
+            <PushButton />
             <button disabled={lulu.busy} onClick={() => lulu.newChat()}
               className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[12.5px] transition-colors duration-150">
               <Icon icon={PlusSignIcon} size={14} />New</button>
@@ -198,6 +200,24 @@ function OfflineBanner() {
       If Lulu crashed it restarts by itself within seconds. If this stays, the laptop is probably off,
       asleep, or offline. Check its power and Wi-Fi. This page keeps retrying.
     </div>
+  )
+}
+/** "Turn on notifications": shown until this device gets Lulu's own push alerts. */
+function PushButton() {
+  const [state, setState] = useState(pushState())
+  const [err, setErr] = useState('')
+  useEffect(() => { if (state === 'on') syncPush().catch(() => {}) }, [state])   // keep the server's copy fresh
+  if (state === 'on' || state === 'unsupported') return null
+  if (state === 'blocked') return <span className="text-faint text-[12px]" title="Settings → Notifications → Lulu">notifications blocked</span>
+  return (
+    <button onClick={async () => {
+        setErr('')
+        try { setState((await enablePush()) ? 'on' : pushState()) }
+        catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+      }}
+      title={err || "Get Lulu's alerts on this device"}
+      className="h-7 px-2 rounded-md text-accent hover:bg-raised text-[12.5px] transition-colors duration-150">
+      {err ? 'Retry notifications' : 'Turn on notifications'}</button>
   )
 }
 // Cups_Y1106
