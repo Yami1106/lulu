@@ -3,6 +3,9 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { Copy01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
@@ -60,7 +63,8 @@ export function Markdown({ text }: { text: string }) {
   return (
     <div className="prose-lulu">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
+        rehypePlugins={[rehypeKatex]}
         components={{
           a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
           pre: ({ children }) => <>{children}</>,
@@ -75,6 +79,19 @@ export function Markdown({ text }: { text: string }) {
         {text}
       </ReactMarkdown>
     </div>
+  )
+}
+
+/** Copies a whole message (its Markdown/LaTeX source, not the rendered view). */
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      onClick={() => { navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
+      className="text-faint hover:text-ink transition-colors duration-150 inline-flex items-center gap-1 text-[11px] max-md:text-[12.5px] py-1"
+      aria-label="Copy message">
+      <Icon icon={copied ? Tick02Icon : Copy01Icon} size={13} />{copied ? 'Copied' : label}
+    </button>
   )
 }
 

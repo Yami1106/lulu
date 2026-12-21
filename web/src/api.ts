@@ -32,6 +32,22 @@ export async function api<T = unknown>(path: string, body?: unknown, signal?: Ab
   return data as T
 }
 
+export type Upload = { id: string; name: string; size: number; kind: string }
+
+/** Sends one file's bytes to the server; returns its id to attach to the next message. */
+export async function upload(file: File): Promise<Upload> {
+  const headers: Record<string, string> = { 'X-Filename': encodeURIComponent(file.name),
+                                            'Content-Type': 'application/octet-stream' }
+  if (token) headers['X-Lulu-Token'] = token
+  else headers['X-Lulu-Device'] = deviceKey()
+  const res = await fetch('/api/upload', { method: 'POST', headers, body: file })
+  if (res.status === 401) throw new NotPaired()
+  if (res.status === 413) throw new Error(`${file.name} is too big (20 MB max).`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? res.statusText)
+  return data as Upload
+}
+
 export async function pair(code: string): Promise<boolean> {
   const res = await fetch('/api/pair', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -45,7 +61,7 @@ export async function pair(code: string): Promise<boolean> {
 
 // ---- types shared by the panels
 export type LuluEvent =
-  | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string }
+  | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string; files?: string[] }
   | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
   | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
   | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue';

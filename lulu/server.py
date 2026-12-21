@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import confidential, models, store, ui
+from . import confidential, models, store, ui, uploads
 from .config import DATA, DIGESTS, EDGE
 
 PORT = 8765
@@ -199,7 +199,7 @@ class Session:
         for qid, slot in list(self.pending.items()):   # a stop counts as "no" to every open question
             self.answer(qid, _declined(slot["kind"]))
 
-    def start_turn(self, text: str) -> bool:
+    def start_turn(self, text: str, files: list[str] | None = None) -> bool:
         with self.cond:
             if self.busy:
                 return False
@@ -211,11 +211,17 @@ class Session:
             style.log_prompt(text, source="lulu")
         except Exception:
             pass
-        self.emit({"type": "user", "text": text})
-        threading.Thread(target=self._turn, args=(text,), daemon=True).start()
+        names = []
+        for uid in files or []:
+            try:
+                names.append(uploads.get(uid)[0]["name"])
+            except uploads.UploadError:
+                pass
+        self.emit({"type": "user", "text": text, **({"files": names} if names else {})})
+        threading.Thread(target=self._turn, args=(text, files or []), daemon=True).start()
         return True
 
-    def _turn(self, text: str):
+    def _turn(self, text: str, files: list[str] | None = None):
         s = self
 
         class WindowHooks:
@@ -227,7 +233,14 @@ class Session:
             def stopped(self): return s.stop.is_set()
 
         try:
-            self.lulu.turn(text, WindowHooks())
+            attachments = []
+            if files:
+                attachments, notes = uploads.blocks(files, confidential.allow_read)
+                for n in notes:
+                    self.emit({"type": "info", "text": n})
+                if not attachments and not text.strip():
+                    return
+            self.lulu.turn(text or "Please look at the attached file(s).", WindowHooks(), attachments)
             if self.stop.is_set():
                 self.emit({"type": "aborted"})
         except Exception as e:
@@ -430,12 +443,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if key else 403, {"key": key} if key else {"error": "wrong or expired code"})
         if not self.authed():
             return self.send(401, {"error": "not paired"})
+        if path == "/api/upload":                       # raw file bytes; name in X-Filename
+            from urllib.parse import unquote
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                n = 0
+            if n > uploads.MAX_FILE:
+                raise TooLarge()
+            self._body_read = True
+            data = self.rfile.read(n) if n > 0 else b""
+            try:
+                meta = uploads.save(unquote(self.headers.get("X-Filename", "")), data)
+            except uploads.UploadError as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, meta)
         b = self.body()
         if path == "/api/chat":
             text = str(b.get("text", "")).strip()
-            if not text:
+            files = [str(f) for f in (b.get("files") or [])][:10]
+            if not text and not files:
                 return self.send(400, {"error": "empty"})
-            ok = SESSION.start_turn(text)
+            ok = SESSION.start_turn(text, files)
             return self.send(200 if ok else 409, {"ok": ok})
         if path == "/api/answer":
             return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})

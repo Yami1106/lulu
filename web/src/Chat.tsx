@@ -1,9 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp02Icon, StopIcon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, StopIcon } from '@hugeicons/core-free-icons'
+import { upload, type Upload } from './api'
 import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ThoughtLine from './rb/ThoughtLine'
-import { Button, Icon, Kbd, Markdown, MOD } from './ui'
+import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
 import { fmtDuration, useElapsed, type ChatItem, type Lulu, type ToolItem } from './useLulu'
 
 const EXPECTED: Record<string, number> = {
@@ -156,8 +157,17 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
         {lulu.items.map(it => {
           switch (it.kind) {
             case 'user': return (
-              <div key={it.key} className="self-end max-w-[85%] rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[14px] max-md:text-[15px]">{it.text}</div>)
-            case 'assistant': return <div key={it.key}><Markdown text={it.text} /></div>
+              <div key={it.key} className="self-end max-w-[85%] flex flex-col items-end gap-1">
+                {it.files?.map(f => (
+                  <span key={f} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[12px] text-ink-2">
+                    <Icon icon={Attachment01Icon} size={13} />{f}</span>))}
+                {it.text && <div className="rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[14px] max-md:text-[15px]">{it.text}</div>}
+              </div>)
+            case 'assistant': return (
+              <div key={it.key} className="group">
+                <Markdown text={it.text} />
+                <div className="opacity-0 group-hover:opacity-100 max-md:opacity-100 transition-opacity duration-150"><CopyButton text={it.text} /></div>
+              </div>)
             case 'info': return (
               <div key={it.key} className="border-l-2 border-line-strong pl-3 text-ink-2 text-[13px]"><Markdown text={it.text} /></div>)
             case 'error': return (
@@ -177,7 +187,20 @@ export type ComposerHandle = { fill: (text: string) => void; focus: () => void }
 
 export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boolean }>(function Composer({ lulu, compact }, ref) {
   const [text, setText] = useState('')
+  const [files, setFiles] = useState<Upload[]>([])
+  const [uploading, setUploading] = useState(0)
+  const [upErr, setUpErr] = useState('')
+  const picker = useRef<HTMLInputElement>(null)
   const ta = useRef<HTMLTextAreaElement>(null)
+  const attach = async (list: FileList | File[]) => {
+    setUpErr('')
+    for (const f of Array.from(list)) {
+      setUploading(n => n + 1)
+      try { const u = await upload(f); setFiles(fs => [...fs, u]) }
+      catch (e) { setUpErr(e instanceof Error ? e.message : String(e)) }
+      finally { setUploading(n => n - 1) }
+    }
+  }
   useImperativeHandle(ref, () => ({
     fill: (t: string) => { setText(t); requestAnimationFrame(() => { ta.current?.focus(); ta.current?.setSelectionRange(t.length, t.length) }) },
     focus: () => ta.current?.focus(),
@@ -191,15 +214,35 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
 
   const submit = async () => {
     const t = text.trim()
-    if (!t || lulu.busy) return
-    setText('')
-    await lulu.send(t)
+    if ((!t && !files.length) || lulu.busy || uploading) return
+    const ids = files.map(f => f.id)
+    setText(''); setFiles([]); setUpErr('')
+    await lulu.send(t, ids)
   }
 
   return (
     <div className="border-t border-line bg-canvas safe-b">
       <div className="mx-auto max-w-[760px] px-5 max-md:px-3 pt-3 pb-2">
-        <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150">
+        {(files.length > 0 || uploading > 0 || upErr) && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-2">
+            {files.map(f => (
+              <span key={f.id} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface pl-2 pr-1 py-1 text-[12px] text-ink-2">
+                <Icon icon={Attachment01Icon} size={13} />{f.name}
+                <button onClick={() => setFiles(fs => fs.filter(x => x.id !== f.id))} aria-label={`Remove ${f.name}`}
+                  className="text-faint hover:text-ink p-0.5"><Icon icon={Cancel01Icon} size={12} /></button>
+              </span>))}
+            {uploading > 0 && <span className="text-[12px] text-faint">Uploading…</span>}
+            {upErr && <span className="text-[12px] text-bad">{upErr}</span>}
+          </div>)}
+        <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150"
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); attach(e.dataTransfer.files) } }}>
+          <input ref={picker} type="file" multiple hidden
+            accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.tex,.bib,.csv,.json,.py,.ipynb"
+            onChange={e => { if (e.target.files) attach(e.target.files); e.target.value = '' }} />
+          <button onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file"
+            className="size-8 max-md:size-9 grid place-items-center rounded-md text-faint hover:text-ink hover:bg-raised transition-colors duration-150">
+            <Icon icon={Attachment01Icon} size={16} /></button>
           <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
             placeholder={lulu.busy ? 'Lulu is working…' : 'Ask Lulu to find jobs, apply, update your resume…'}
             className="flex-1 resize-none bg-transparent outline-none text-[14px] max-md:text-[16px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
@@ -212,7 +255,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
                 className="size-8 max-md:size-9 grid place-items-center rounded-md bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">
                 <Icon icon={StopIcon} size={15} /></button>
-            : <button onClick={submit} disabled={!text.trim()} aria-label="Send"
+            : <button onClick={submit} disabled={(!text.trim() && !files.length) || uploading > 0} aria-label="Send"
                 className="size-8 max-md:size-9 grid place-items-center rounded-md bg-accent text-accent-ink hover:bg-accent-hover disabled:bg-raised disabled:text-faint transition-colors duration-150">
                 <Icon icon={ArrowUp02Icon} size={16} /></button>}
         </div>

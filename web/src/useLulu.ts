@@ -6,7 +6,7 @@ export type ToolItem = {
   started: number; ended?: number; ok?: boolean; output?: string
 }
 export type ChatItem =
-  | { kind: 'user' | 'assistant' | 'info' | 'error'; key: string; text: string; at: number }
+  | { kind: 'user' | 'assistant' | 'info' | 'error'; key: string; text: string; at: number; files?: string[] }
   | (ToolItem & { key: string })
   | { kind: 'ask'; key: string; ask: AskEvent; answer?: unknown }
   | { kind: 'aborted'; key: string }
@@ -58,7 +58,7 @@ export function useLulu(onUnpaired: () => void) {
     let turnStart: number | null = null
     for (const e of events) {
       switch (e.type) {
-        case 'user': turnStart = e.at; items.push({ kind: 'user', key: `e${e.seq}`, text: e.text, at: e.at }); break
+        case 'user': turnStart = e.at; items.push({ kind: 'user', key: `e${e.seq}`, text: e.text, at: e.at, files: e.files }); break
         case 'assistant': case 'info': case 'error':
           items.push({ kind: e.type, key: `e${e.seq}`, text: e.text, at: e.at }); break
         case 'tool_start': {
@@ -83,10 +83,10 @@ export function useLulu(onUnpaired: () => void) {
     return { items, pending, steps, turnStart, lastPrompt: lastPrompt?.text ?? '', title }
   }, [events])
 
-  const send = useCallback(async (text: string) => {
-    if (!text.trim()) return false
+  const send = useCallback(async (text: string, files: string[] = []) => {
+    if (!text.trim() && !files.length) return false
     setBusy(true)
-    const r = await api<{ ok: boolean }>('/api/chat', { text })
+    const r = await api<{ ok: boolean }>('/api/chat', { text, files })
     if (!r.ok) setBusy(false)
     return r.ok
   }, [])

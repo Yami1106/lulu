@@ -47,6 +47,18 @@ Rules:
 - {confidential}
 - Be concise. {first} is {summary}; speak to them as a capable peer.
 
+Writing LaTeX and anything {first} will copy:
+- Put LaTeX source in a fenced ```latex block (a whole document, a section, a table, a TikZ figure,
+  BibTeX in ```bibtex). Each block must compile as given: include needed \\usepackage lines in a full
+  document, or list the packages a snippet needs right above it. One block per file.
+- Other text meant to be pasted elsewhere (an email body, a cover-letter paragraph, a form answer,
+  code, a command) also goes in its own fenced block, so {first} can copy it with one tap.
+- Inside a ```latex block write ordinary LaTeX ($x$, \\(x\\), equation environments): it is source
+  to compile, not something the app renders.
+- Only in your chat text outside code blocks, write math as $$...$$ (inline too, e.g. $$\\alpha = 0.1$$)
+  so the app renders it; there single $ signs show as plain text (so prices like $5 stay readable).
+- Attached files arrive as documents or images in the message; read them fully before answering.
+
 {first}'s profile:
 {profile}
 """
@@ -132,11 +144,15 @@ class Lulu:
                         + (store.notes_public() or "(none)"),
                         "cache_control": {"type": "ephemeral"}}]
 
-    def turn(self, user: str, hooks: Hooks) -> None:
-        self.messages.append({"role": "user", "content": user})
+    def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
+        content = [*attachments, {"type": "text", "text": user}] if attachments else user
+        self.messages.append({"role": "user", "content": content})
         while not hooks.stopped():
+            # Top-level cache_control caches the conversation up to its last block, so attached
+            # documents aren't paid for in full again on every later turn.
             r = llm._create("chat", max_tokens=16000, system=self.system, tools=TOOLS,
-                            messages=self.messages, output_config={"effort": "medium"})
+                            messages=self.messages, output_config={"effort": "medium"},
+                            cache_control={"type": "ephemeral"})
             self.messages.append({"role": "assistant", "content": r.content})
             for b in r.content:   # server-side web searches already ran; report them
                 if b.type == "server_tool_use":
