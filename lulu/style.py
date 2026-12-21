@@ -364,7 +364,10 @@ def draft(request: str, kind: str = "email") -> dict:
     """Write something the way the owner would. Never sends anything."""
     from . import llm
     prof = profile()
-    examples = similar(request, k=4, allow_local_only=False, kind=kind if kind in ("email", "document") else None)
+    # Corpus examples go only to a local model once one is configured (llm.py privacy route);
+    # then local-only sources (university mail) can be used as examples too.
+    local = llm.local_configured()
+    examples = similar(request, k=4, allow_local_only=local, kind=kind if kind in ("email", "document") else None)
     shots = "\n\n".join(f"<example subject=\"{e['subject']}\" audience=\"{e['audience']}\">\n{e['text'][:1500]}\n</example>"
                         for e in examples)
     avoid = ", ".join(prof.get("ai_markers_from_your_ai_docs", [])[:20])
@@ -375,12 +378,12 @@ def draft(request: str, kind: str = "email") -> dict:
     prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
               f"them): {avoid or 'n/a'}\n\nThings they actually wrote:\n{shots or '(none matched)'}\n\n"
               f"Write this {kind}: {request}\nReturn only the {kind} text.")
-    text = llm.ask("writing", prompt, system=system, effort="medium")
+    text = llm.ask("writing", prompt, system=system, effort="medium", private=True)
     issues = lint(text)
     if issues:
         text = llm.ask("writing", f"Revise this {kind} to fix these issues while keeping the same voice "
                        f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
-                       + f"\n\n{text}", system=system, effort="low")
+                       + f"\n\n{text}", system=system, effort="low", private=True)
         issues = lint(text)
     confidential.assert_clean(text, "The draft")
     return {"text": text, "issues_left": issues, "examples_used": [e["subject"] for e in examples]}

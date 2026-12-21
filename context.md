@@ -13,7 +13,8 @@ A personal career and research agent:
 - sends a daily research digest (newest arXiv papers + project ideas)
 - adds calendar events you describe
 
-It runs Claude through the Anthropic API. The interface is one React app used on desktop and phone.
+It runs Claude through the Anthropic API by default, and can run any task on a local open-source
+model (Ollama) instead; see *Local models* below. The interface is one React app used on desktop and phone.
 
 ## Privacy model (important)
 
@@ -32,6 +33,9 @@ It runs Claude through the Anthropic API. The interface is one React app used on
 lulu/            Python agent + server
   server.py      app server (127.0.0.1:8765). Desktop token, phone pairing, event stream
   chat.py        Claude tool loop (approvals pause it)
+  llm.py         every model call: backend interface, Anthropic + local, privacy route
+  models.py      backend + model per task (settings.yaml, private.yaml `llm:`)
+  ollama.py      local backend (Ollama native API, Claude-only content -> text)
   vault.py       encrypted vault, inbox, phone notifications (push.py)
   push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
   persona.py     reads data/private.yaml (owner details; nothing personal in code)
@@ -136,7 +140,8 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 | `cd ~/lulu && git pull && bash server/setup_ubuntu.sh` | Manual update (also needed after setup/systemd files change) |
 | `lulu notify "test"` | Send a test alert to your phone |
 | `lulu vault push` | Lock this machine's latest memory into the vault (then commit + push `vault/`) |
-| `lulu model jobs haiku` | Change which Claude model a task uses |
+| `lulu model jobs haiku` | Change which model a task uses (`local` = the Ollama model) |
+| `bash server/setup_ollama.sh` | Install/update Ollama and the local models |
 
 ## Auto-update (keeps the server in step with GitHub)
 
@@ -185,11 +190,69 @@ update timer and the restart permission.
 
 ## Planned next
 
-- Local open-source model (Ollama) on the RTX 4050 (6 GB), routed per task alongside Claude
 - Self-hosted search (SearXNG) for the local model
 - Search over your documents (synced with Syncthing, protected folders excluded)
 - Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
 - ESP32 Wi-Fi presence sensing: full build spec below
+
+## Local models (Ollama): moving off Claude
+
+Goal: depend on Claude less and less, then run on open-source models on the server for privacy.
+Step 1 (done 2026-12-21): a backend layer. `lulu/llm.py` sends every request through a backend:
+`AnthropicBackend` (unchanged default) or `OllamaBackend` (`lulu/ollama.py`, Ollama's native
+`/api/chat` on 127.0.0.1:11434). `lulu/models.py` picks backend + model per task.
+
+**Install** (server, once): `bash server/setup_ollama.sh` (add `--vision` for a local image model,
+`--style` for the style model). It installs Ollama, limits it to 127.0.0.1, sets it up for 6 GB
+(one model loaded, flash attention, 8-bit KV cache, 8k context, unloads after 10 min) and pulls
+the default model. Then add to `data/private.yaml` and `lulu vault push`:
+
+```yaml
+llm:
+  local:
+    url: http://127.0.0.1:11434
+    model: qwen3:4b-instruct-2507-q4_K_M
+    vision_model: qwen2.5vl:3b        # optional
+    num_ctx: 8192
+  tasks:                              # optional; others keep their settings.yaml model
+    writing: {backend: local, model: lulu-style}
+    calendar: {backend: local}
+```
+
+**Models that fit the RTX 4050 (6 GB), Q4_K_M:**
+
+| Model | Size | Use |
+|---|---|---|
+| `qwen3:4b-instruct-2507-q4_K_M` | ~2.5 GB | default: tools, JSON, long context; leaves room for 8–16k context |
+| `qwen3:8b` (Q4_K_M) | ~5.2 GB | better reasoning; 4k–8k context only, nothing else on the GPU |
+| `llama3.1:8b` (Q4_K_M) | ~4.9 GB | solid tool calling, English writing |
+| `qwen2.5vl:3b` / `gemma3:4b` | ~3.2 / 3.3 GB | vision: describes attached images as text |
+| `lulu-style` | ~2.5 GB | Qwen3-4B + the owner's style adapter (below) |
+
+The GPU is shared: stop Ollama (`sudo systemctl stop ollama`) or wait for it to unload before training.
+
+**Privacy route (enforced in `llm.py`):** once `llm.local` is set, a request containing protected
+work (`confidential.is_confidential`, including attached PDFs and tool results) or the style
+corpus (`style.draft`) goes **only** to the local backend, whatever the task is set to. If the local
+server is down, the request fails; it never falls back to Claude. Style drafting can then also use
+local-only examples (university mail). Without `llm.local`, everything behaves as before.
+
+**What the local backend does with Claude-only features:** text and Word/PowerPoint/LaTeX documents
+become text; PDFs are extracted locally (`uploads.text_of`, no figures); images are described by
+`vision_model` or replaced by a placeholder; `web_search`/`web_fetch` are left out (the model is
+told it can't browse; job radar needs Claude or SearXNG later); server-side `fallbacks`, betas,
+caching and effort are dropped; client tools map to Ollama function tools; structured outputs use
+Ollama's `format` schema.
+
+**Serving the style adapter** (`data/style/models/dpo-adapter`, or `sft-adapter`):
+`ml/.venv/bin/python ml/style/export_gguf.py --create` merges the LoRA into the 16-bit
+`Qwen/Qwen3-4B-Instruct-2507` on the CPU, converts it with llama.cpp to GGUF and quantizes to
+Q4_K_M, writes a Modelfile (chat template copied from Ollama's `qwen3:4b-instruct-2507`, the
+template the adapter was trained with) and runs `ollama create lulu-style`. Then route
+`writing` to it as above. Everything stays in `data/style/models/gguf/`.
+
+Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
+Ollama and the default model are present).
 
 ## Writing style: Lulu learns how the owner writes
 

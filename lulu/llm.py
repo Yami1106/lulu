@@ -1,14 +1,23 @@
-"""Thin wrapper around the Claude API used by every Lulu module."""
+"""Every model call in Lulu goes through here: one request format, two backends.
+
+- AnthropicBackend: Claude through the Anthropic API (the default for every task).
+- OllamaBackend (lulu/ollama.py): an open-source model on this machine, for privacy.
+
+models.route(task) picks the backend and model per task. Privacy route: once a local
+backend is configured (llm.local in data/private.yaml), a request that contains protected
+work (confidential.is_confidential) or the owner's style corpus (private=True) goes to the
+local backend only, never to Claude, whatever the task is set to.
+"""
 from __future__ import annotations
 
 import json
 import os
-from typing import Type, TypeVar
+from typing import Protocol, Type, TypeVar
 
 import anthropic
 from pydantic import BaseModel
 
-from .models import model_for
+from . import models
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -58,13 +67,84 @@ def client() -> anthropic.Anthropic:
     return _client
 
 
-def _create(task: str = "chat", **kw):
-    """Send a request with the model chosen for this task (see models.py)."""
-    model = model_for(task)
-    if model.startswith("claude-haiku"):
-        # Haiku has no server-side refusal fallback; send a plain request.
-        return client().beta.messages.create(model=model, **kw)
-    return client().beta.messages.create(model=model, betas=BETAS, fallbacks="default", **kw)
+class Backend(Protocol):
+    """Takes Claude's Messages API keywords; returns a response with .content blocks
+    (each with .type) and .stop_reason, as Claude's does."""
+    name: str
+
+    def create(self, *, model: str, **kw): ...
+
+
+class AnthropicBackend:
+    name = "anthropic"
+
+    def create(self, *, model: str, **kw):
+        if model.startswith("claude-haiku"):
+            # Haiku has no server-side refusal fallback; send a plain request.
+            return client().beta.messages.create(model=model, **kw)
+        return client().beta.messages.create(model=model, betas=BETAS, fallbacks="default", **kw)
+
+
+def backend(name: str) -> Backend:
+    if name == "local":
+        from .ollama import OllamaBackend
+        settings = models.local_settings()
+        if settings is None:
+            raise RuntimeError("This task is set to the local model, but no local backend is "
+                               "configured. Add llm.local to data/private.yaml (see context.md).")
+        return OllamaBackend(settings)
+    return AnthropicBackend()
+
+
+def _texts(x):
+    """Every piece of readable text in a request (PDFs extracted, images skipped)."""
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        kind = x.get("type")
+        if kind == "image":
+            return
+        if kind == "document":
+            from .ollama import document_text
+            yield str(x.get("title") or "")
+            yield document_text(x)
+            return
+        for v in x.values():
+            yield from _texts(v)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            yield from _texts(v)
+    elif hasattr(x, "model_dump"):            # Anthropic SDK blocks from earlier turns
+        yield from _texts(x.model_dump(exclude_none=True))
+
+
+def is_private(kw: dict) -> bool:
+    """Does this request contain protected work?"""
+    from . import confidential
+    return any(confidential.is_confidential(t)
+               for t in _texts([kw.get("system"), kw.get("messages")]) if t)
+
+
+def route_for(task: str, kw: dict, private: bool = False) -> models.Route:
+    """The task's route, unless the request is private and a local backend exists."""
+    r = models.route(task)
+    if r.backend != "local":
+        loc = models.local_route(task)
+        if loc is not None and (private or is_private(kw)):
+            return loc
+    return r
+
+
+def local_configured() -> bool:
+    return models.local_settings() is not None
+
+
+def _create(task: str = "chat", *, private: bool = False, **kw):
+    """Send a request with the backend and model chosen for this task (see models.py).
+
+    private=True marks content that must stay on this machine (the style corpus)."""
+    r = route_for(task, kw, private)
+    return backend(r.backend).create(model=r.model, **kw)
 
 
 def text_of(response) -> str:
@@ -72,7 +152,7 @@ def text_of(response) -> str:
 
 
 def ask(task: str, prompt, *, system: str | None = None, effort: str = "medium",
-        tools: list | None = None, max_tokens: int = 16000) -> str:
+        tools: list | None = None, max_tokens: int = 16000, private: bool = False) -> str:
     """One request (plus pause_turn continuations for server tools). Returns text."""
     messages = [{"role": "user", "content": prompt}]
     kw = {"max_tokens": max_tokens, "output_config": {"effort": effort}}
@@ -81,7 +161,7 @@ def ask(task: str, prompt, *, system: str | None = None, effort: str = "medium",
     if tools:
         kw["tools"] = tools
     for _ in range(8):
-        r = _create(task, messages=messages, **kw)
+        r = _create(task, messages=messages, private=private, **kw)
         if r.stop_reason == "refusal":
             raise RuntimeError("Claude declined this request.")
         if r.stop_reason == "pause_turn":
@@ -115,7 +195,7 @@ def _inline(schema: dict) -> dict:
 
 
 def ask_json(task: str, prompt, model: Type[T], *, system: str | None = None,
-             effort: str = "medium", max_tokens: int = 16000) -> T:
+             effort: str = "medium", max_tokens: int = 16000, private: bool = False) -> T:
     """Ask for output that matches a Pydantic model, validated on return."""
     schema = _inline(model.model_json_schema())
     kw = {"max_tokens": max_tokens,
@@ -123,7 +203,7 @@ def ask_json(task: str, prompt, model: Type[T], *, system: str | None = None,
                             "format": {"type": "json_schema", "schema": schema}}}
     if system:
         kw["system"] = system
-    r = _create(task, messages=[{"role": "user", "content": prompt}], **kw)
+    r = _create(task, messages=[{"role": "user", "content": prompt}], private=private, **kw)
     if r.stop_reason == "refusal":
         raise RuntimeError("Claude declined this request.")
     if r.stop_reason == "max_tokens":

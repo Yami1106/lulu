@@ -279,7 +279,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
         <div className="max-w-[720px] mx-auto px-5 max-md:px-4 py-5 flex flex-col gap-8">
           <section>
             <h2 className="text-[13px] font-semibold pb-1">Models</h2>
-            <p className="text-mute text-[12.5px] pb-3">Which Claude model each task uses. Cheaper models cost less per run.</p>
+            <p className="text-mute text-[12.5px] pb-3">Which model each task uses. Cheaper models cost less per run; local runs on the server.</p>
             <div className="border border-line rounded-md divide-y divide-line">
               {status && Object.entries(status.tasks).map(([task, label]) => (
                 <div key={task} className="flex items-center gap-3 px-3 h-11">

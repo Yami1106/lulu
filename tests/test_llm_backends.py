@@ -1,0 +1,361 @@
+"""Backend layer checks: Claude (mocked, never called for real) and the local Ollama backend.
+
+Offline part: a fake Ollama server on a random port. Live part: a real Ollama on
+127.0.0.1:11434 if it's running (skipped otherwise). Made-up data only.
+Run: python -m tests.test_llm_backends
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from lulu import chat, confidential, llm, models, ollama, persona, uploads
+
+SECRET = "zorblax"                       # a made-up protected keyword
+LIVE_URL = os.environ.get("LULU_TEST_OLLAMA_URL", "http://127.0.0.1:11434")
+LIVE_MODEL = os.environ.get("LULU_TEST_OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+TEX = r"""\documentclass{article}
+\title{Sparse Voxel Odometry for Quadrupeds}
+\begin{document}\maketitle
+\section{Results} Our method reaches 0.42 m drift over 1 km.
+\end{document}
+"""
+
+
+# ---------------------------------------------------------------- fixtures
+class FakeOllama:
+    """Records every /api/chat body; answers from a script (or a plain text reply)."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.script: list[dict] = []
+        fake = self
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append(body)
+                reply = fake.script.pop(0) if fake.script else {"content": "ok"}
+                out = json.dumps({"model": body["model"], "done": True, "done_reason": "stop",
+                                  "message": {"role": "assistant", **reply},
+                                  "prompt_eval_count": 10, "eval_count": 5}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+
+
+class Config:
+    """Swap in a private.yaml `llm:` block, a protected keyword, empty settings.yaml and a
+    Claude client that fails the test if anything reaches it."""
+
+    def __init__(self, llm_cfg: dict | None, claude=None):
+        self.cfg = {"llm": llm_cfg} if llm_cfg is not None else {}
+        self.claude = claude or SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+            create=mock.Mock(side_effect=AssertionError("request reached the Anthropic client")))))
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def __enter__(self):
+        self.patches = [
+            mock.patch.object(persona, "_load", lambda: self.cfg),
+            mock.patch.object(confidential, "_RE", re.compile(SECRET, re.I)),
+            mock.patch.object(models, "SETTINGS", Path(self.tmp.name) / "settings.yaml"),
+            mock.patch.object(uploads, "UPLOADS", Path(self.tmp.name) / "uploads"),
+            mock.patch.object(llm, "_client", self.claude),
+            mock.patch.object(chat.store, "profile_text", lambda: "name: Test Person"),
+            mock.patch.object(chat.store, "notes_public", lambda: ""),
+        ]
+        for p in self.patches:
+            p.start()
+        return self
+
+    def __exit__(self, *a):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    @property
+    def create(self):
+        return self.claude.beta.messages.create
+
+
+class Hooks(chat.Hooks):
+    def __init__(self):
+        self.texts, self.tools = [], []
+
+    def text(self, text):
+        self.texts.append(text)
+
+    def tool_start(self, tid, name, label, detail):
+        self.tools.append((name, detail))
+
+
+def _claude_reply(*blocks, stop="end_turn"):
+    return SimpleNamespace(content=list(blocks), stop_reason=stop)
+
+
+def _tool_calls(fake: FakeOllama) -> list[str]:
+    return [t["function"]["name"] for t in fake.requests[-1].get("tools", [])]
+
+
+# ---------------------------------------------------------------- Claude path (default)
+def test_default_is_claude_unchanged():
+    claude = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
+        create=mock.Mock(return_value=_claude_reply(ollama.Block(type="text", text="hi"))))))
+    with Config(None, claude) as c:
+        assert models.route("chat") == models.Route("anthropic", "claude-opus-5-5")
+        assert llm.ask("chat", f"about {SECRET}") == "hi"     # no local backend: Claude, as before
+        kw = c.create.call_args.kwargs
+        assert kw["model"] == "claude-opus-5-5" and kw["betas"] == llm.BETAS and kw["fallbacks"] == "default"
+        models.set_model("calendar", "haiku")
+        llm.ask("calendar", "x")
+        assert "betas" not in c.create.call_args.kwargs
+    print("claude default ok")
+
+
+def test_routing():
+    with Config({"local": {"model": "qwen3:4b"},
+                 "tasks": {"writing": {"backend": "local", "model": "lulu-style"},
+                           "chat": {"backend": "local"}, "jobs": "sonnet"}}):
+        assert models.route("writing") == models.Route("local", "lulu-style")
+        assert models.route("chat") == models.Route("local", "qwen3:4b")
+        assert models.route("jobs") == models.Route("anthropic", "claude-sonnet-5-5")
+        assert models.route("research") == models.Route("anthropic", "claude-opus-5-5")
+        models.set_model("research", "local")
+        assert models.route("research") == models.Route("local", "qwen3:4b")
+        assert models.local_route("writing").model == "lulu-style"
+        assert models.local_route("jobs").model == "qwen3:4b"
+        assert models.local_settings()["url"] == "http://127.0.0.1:11434"
+        assert "lulu-style" in models.describe()
+    print("routing ok")
+
+
+# ---------------------------------------------------------------- conversion (no server)
+def test_conversion():
+    tools, dropped = ollama.convert_tools(chat.TOOLS)
+    assert dropped and all(t["type"] == "function" for t in tools)
+    assert "web_search" not in [t["function"]["name"] for t in tools]
+    assert {t["function"]["name"] for t in tools} == {t["name"] for t in chat.TOOLS if "input_schema" in t}
+    msgs = [
+        {"role": "user", "content": [{"type": "document", "title": "a.tex",
+                                      "source": {"type": "text", "media_type": "text/plain", "data": TEX}},
+                                     {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}},
+                                     {"type": "text", "text": "What is the title?"}]},
+        {"role": "assistant", "content": [ollama.Block(type="text", text="Let me check."),
+                                          ollama.Block(type="tool_use", id="t1", name="get_resume", input={})]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "RESUME"}]},
+    ]
+    out = ollama.convert_messages(msgs, [{"type": "text", "text": "SYS", "cache_control": {"type": "ephemeral"}}],
+                                  {"url": "x"}, ollama.NO_WEB)
+    assert out[0]["role"] == "system" and out[0]["content"].startswith("SYS") and "web" in out[0]["content"]
+    assert "Sparse Voxel Odometry" in out[1]["content"] and 'name="a.tex"' in out[1]["content"]
+    assert "can't see images" in out[1]["content"]
+    assert out[2]["tool_calls"] == [{"function": {"name": "get_resume", "arguments": {}}}]
+    assert out[3] == {"role": "tool", "tool_name": "get_resume", "content": "RESUME"}
+    print("conversion ok")
+
+
+def test_pdf_text():
+    try:
+        from pypdf import PdfWriter
+    except ImportError:
+        print("pdf text skipped (no pypdf)")
+        return
+    import base64, io
+    w = PdfWriter()
+    w.add_blank_page(100, 100)
+    buf = io.BytesIO()
+    w.write(buf)
+    b = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                        "data": base64.standard_b64encode(buf.getvalue()).decode()}}
+    assert ollama.document_text(b) == ""          # blank page: extracted locally, no crash
+    print("pdf text ok")
+
+
+# ---------------------------------------------------------------- local backend (fake server)
+def test_local_chat_tool_call():
+    fake = FakeOllama()
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"chat": {"backend": "local"}}}) as c, \
+                mock.patch.object(chat, "_run_tool", lambda n, a: f"GPA 3.9 ({n})"):
+            fake.script = [{"content": "", "tool_calls": [{"function": {"name": "get_grades", "arguments": {}}}]},
+                           {"content": "Your GPA is 3.9."}]
+            lulu, h = chat.Lulu(), Hooks()
+            lulu.turn("What's my GPA?", h)
+            assert h.tools == [("get_grades", "")] and h.texts == ["Your GPA is 3.9."]
+            assert "get_grades" in _tool_calls(fake) and "web_search" not in _tool_calls(fake)
+            second = fake.requests[1]["messages"]
+            assert second[-1] == {"role": "tool", "tool_name": "get_grades", "content": "GPA 3.9 (get_grades)"}
+            assert second[-2]["tool_calls"][0]["function"]["name"] == "get_grades"
+            assert "cache_control" not in json.dumps(fake.requests)   # Claude-only fields dropped
+            c.create.assert_not_called()
+    finally:
+        fake.close()
+    print("local chat + tool call ok")
+
+
+def test_local_tex_attachment():
+    fake = FakeOllama()
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"chat": {"backend": "local"}}}) as c:
+            meta = uploads.save("paper.tex", TEX.encode())
+            blocks, notes = uploads.blocks([meta["id"]], lambda what: False)
+            assert not notes and blocks[0]["type"] == "document"
+            chat.Lulu().turn("What's the title of my paper?", Hooks(), attachments=blocks)
+            user = fake.requests[0]["messages"][-1]["content"]
+            assert "Sparse Voxel Odometry" in user and "paper.tex" in user and "title of my paper" in user
+            c.create.assert_not_called()
+    finally:
+        fake.close()
+    print("local .tex attachment ok")
+
+
+def test_local_image_and_vision():
+    fake = FakeOllama()
+    img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}}
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake", "vision_model": "vision"},
+                     "tasks": {"chat": {"backend": "local"}}}):
+            fake.script = [{"content": "A plot of drift vs distance."}, {"content": "Nice plot."}]
+            llm.ask("chat", [img, {"type": "text", "text": "What's this?"}])
+            assert fake.requests[0]["model"] == "vision" and fake.requests[0]["messages"][0]["images"] == ["iVBORw0K"]
+            assert "drift vs distance" in fake.requests[1]["messages"][-1]["content"]
+    finally:
+        fake.close()
+    print("local image -> vision caption ok")
+
+
+def test_local_json():
+    from lulu.calendar_tool import Events
+    fake = FakeOllama()
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"calendar": "local"}}):
+            fake.script = [{"content": json.dumps({"events": []})}]
+            assert llm.ask_json("calendar", "nothing", Events).events == []
+            assert fake.requests[0]["format"]["type"] == "object"
+    finally:
+        fake.close()
+    print("local structured output ok")
+
+
+# ---------------------------------------------------------------- privacy route
+def test_confidential_never_reaches_claude():
+    fake = FakeOllama()
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}}) as c:   # chat stays on Claude
+            assert models.route("chat").backend == "anthropic"
+            # 1. a protected prompt goes local
+            h = Hooks()
+            chat.Lulu().turn(f"Summarize my {SECRET.upper()} notes", h)
+            c.create.assert_not_called()
+            assert SECRET.upper() in fake.requests[-1]["messages"][-1]["content"]
+            # 2. an attached protected file goes local
+            meta = uploads.save("notes.tex", f"\\section{{{SECRET} plan}}".encode())
+            blocks, _ = uploads.blocks([meta["id"]], lambda what: True)   # owner allowed it twice
+            llm.ask("research", [*blocks, {"type": "text", "text": "summarize"}])
+            c.create.assert_not_called()
+            # 3. the style corpus (private=True) goes local
+            llm.ask("writing", "examples of how they write...", private=True)
+            c.create.assert_not_called()
+            assert len(fake.requests) == 3
+    finally:
+        fake.close()
+    print("protected prompt / file / style corpus never reached Claude ok")
+
+
+def test_mid_conversation_switch():
+    """Claude asks for a tool; its result is protected; the next call goes local, not to Claude."""
+    fake = FakeOllama()
+    claude = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=mock.Mock(side_effect=[
+        _claude_reply(ollama.Block(type="tool_use", id="toolu_1", name="get_resume", input={}), stop="tool_use"),
+        AssertionError("the protected tool result reached the Anthropic client")]))))
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}}, claude) as c, \
+                mock.patch.object(chat, "_run_tool", lambda n, a: f"Resume: led the {SECRET} project"):
+            fake.script = [{"content": "Done."}]
+            h = Hooks()
+            chat.Lulu().turn("Read my resume", h)
+            assert c.create.call_count == 1          # only the first, clean call
+            assert h.texts == ["Done."] and len(fake.requests) == 1
+            assert SECRET in fake.requests[0]["messages"][-1]["content"]
+    finally:
+        fake.close()
+    print("protected tool result switches to local ok")
+
+
+def test_local_down_fails_closed():
+    with Config({"local": {"url": "http://127.0.0.1:9", "model": "fake"}}) as c:
+        try:
+            llm.ask("chat", f"{SECRET} details")
+            raise AssertionError("should have failed")
+        except ollama.LocalError:
+            pass
+        c.create.assert_not_called()
+    print("local server down: fails closed ok")
+
+
+# ---------------------------------------------------------------- live Ollama
+def _live() -> bool:
+    try:
+        names = ollama.ping(LIVE_URL)
+    except ollama.LocalError:
+        print(f"live tests skipped: no Ollama at {LIVE_URL}")
+        return False
+    if LIVE_MODEL not in names:
+        print(f"live tests skipped: {LIVE_MODEL} not pulled (have: {', '.join(names) or 'none'})")
+        return False
+    return True
+
+
+def test_live():
+    if not _live():
+        return
+    cfg = {"local": {"url": LIVE_URL, "model": LIVE_MODEL, "num_ctx": 8192, "temperature": 0},
+           "tasks": {"chat": {"backend": "local"}}}
+    with Config(cfg) as c, mock.patch.object(chat, "_run_tool", lambda n, a: "Cumulative GPA: 3.87 (8 courses)"):
+        h = Hooks()
+        chat.Lulu().turn("What's my current GPA? Check with your tool.", h)
+        print("  live tool turn:", h.tools, "->", " ".join(h.texts)[:160])
+        assert ("get_grades", "") in h.tools and "3.87" in " ".join(h.texts)
+        meta = uploads.save("paper.tex", TEX.encode())
+        blocks, _ = uploads.blocks([meta["id"]], lambda what: False)
+        h = Hooks()
+        chat.Lulu().turn("What is the exact title of the attached paper, and what drift does it report?",
+                         h, attachments=blocks)
+        reply = " ".join(h.texts)
+        print("  live .tex turn:", reply[:160])
+        assert "Sparse Voxel Odometry" in reply and "0.42" in reply
+        c.create.assert_not_called()
+    with Config({"local": {"url": LIVE_URL, "model": LIVE_MODEL, "temperature": 0}}) as c:
+        out = llm.ask("chat", f"In one sentence: what could the {SECRET} project be?", max_tokens=200)
+        print("  live protected prompt (task on Claude, routed local):", out[:120])
+        assert out
+        c.create.assert_not_called()
+    print("live ollama ok")
+
+
+if __name__ == "__main__":
+    test_default_is_claude_unchanged(); test_routing(); test_conversion(); test_pdf_text()
+    test_local_chat_tool_call(); test_local_tex_attachment(); test_local_image_and_vision(); test_local_json()
+    test_confidential_never_reaches_claude(); test_mid_conversation_switch(); test_local_down_fails_closed()
+    test_live()
+    print("ALL BACKEND TESTS PASSED")
+# Cups_Y1106
