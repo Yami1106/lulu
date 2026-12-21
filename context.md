@@ -47,8 +47,8 @@ vault/           encrypted vault (appears after `lulu vault init` on the main la
 
 The server gets your data from the vault, so the vault has to exist and be pushed first:
 
-1. In the Lulu folder: `.\lulu.cmd vault init`. Choose a strong passphrase (16+ characters,
-   e.g. 4–5 random words) and save it in a password manager. It can't be recovered.
+1. In the Lulu folder: `.\lulu.cmd vault init`. Choose a passphrase (at least 10 characters; mixing letters, numbers and symbols makes it much harder to guess,
+   or use 3–4 random words) and save it in a password manager. It can't be recovered.
 2. `.\lulu.cmd vault push`, then commit and push `vault/` to GitHub.
 
 ## Server setup (Ubuntu)

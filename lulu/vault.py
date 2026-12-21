@@ -124,10 +124,20 @@ def passphrase(ask: bool = False) -> str:
 
 
 def strong_enough(p: str) -> str | None:
-    if len(p) < 16:
-        return "Use at least 16 characters (e.g. 4+ random words)."
-    if len(set(p)) < 8:
+    if len(p) < 10:
+        return "Use at least 10 characters."
+    if len(set(p)) < 6:
         return "Too repetitive."
+    return None
+
+
+def strength_note(p: str) -> str | None:
+    """A warning (not a block) for shorter passphrases, since the vault file is public."""
+    kinds = sum(any(f(c) for c in p) for f in (str.islower, str.isupper, str.isdigit,
+                                               lambda c: not c.isalnum()))
+    if len(p) < 14 and kinds < 3:
+        return ("Heads-up: the vault is in a public repo, so a short passphrase with only one or two "
+                "kinds of characters is easier to guess offline. Mixing in numbers and symbols helps.")
     return None
 
 
@@ -192,6 +202,10 @@ def init() -> None:
             print(why); continue
         if getpass.getpass("Repeat it: ") != p1:
             print("They didn't match."); continue
+        if (note := strength_note(p1)):
+            print(note)
+            if input("Use this passphrase anyway? (y/n): ").strip().lower() not in ("y", "yes"):
+                continue
         break
     priv, pub = new_inbox_keys()
     payload = {"files": collect(), "inbox_private_key": priv,
