@@ -1,0 +1,17 @@
+# Lulu auto-update: pull from GitHub, rebuild, check, restart (rolls back on failure).
+[Unit]
+Description=Lulu auto-update from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+Environment=VENV=__VENV__
+Environment=HOME=__HOME__
+ExecStart=/bin/bash __DIR__/server/update.sh
+# The vault passphrase lets it send phone alerts (ntfy topic lives in the vault).
+LoadCredential=vault_passphrase:/etc/lulu/vault_passphrase
+TimeoutStartSec=15min
+# Cups_Y1106

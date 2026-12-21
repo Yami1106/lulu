@@ -124,9 +124,42 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 | `journalctl -u lulu -f` | Live logs |
 | `sudo systemctl restart lulu` | Restart Lulu |
 | `systemctl list-timers lulu-daily.timer` | When the next daily run is |
-| `cd ~/lulu && git pull && bash server/setup_ubuntu.sh` | Update Lulu to the latest code |
+| `journalctl -u lulu-update -n 30` | What auto-update did recently |
+| `systemctl list-timers lulu-update.timer` | When it next checks GitHub |
+| `cd ~/lulu && git pull && bash server/setup_ubuntu.sh` | Manual update (also needed after setup/systemd files change) |
+| `lulu notify "test"` | Send a test alert to your phone |
 | `lulu vault push` | Lock this machine's latest memory into the vault (then commit + push `vault/`) |
 | `lulu model jobs haiku` | Change which Claude model a task uses |
+
+## Auto-update (keeps the server in step with GitHub)
+
+Changes are made on the main laptop (or anywhere), committed, and pushed to `main`. The server
+picks them up by itself: `lulu-update.timer` runs `server/update.sh` every 5 minutes, which
+
+1. fetches `origin/main` and does nothing if there's no new commit;
+2. waits if Lulu is busy with a task (tries again 5 minutes later);
+3. fast-forwards, reinstalls Python packages if `requirements.txt` changed, rebuilds the app if
+   `web/` changed, and checks that Lulu imports and the vault tests pass;
+4. restarts `lulu.service` and checks it came back up;
+5. on any failure, **rolls back** to the version that was running, restarts it, and sends a
+   high-priority phone alert. That broken commit is never retried; push a fix instead;
+6. sends a low-priority alert on success.
+
+Rules that keep it working:
+
+- **Don't leave uncommitted edits in `~/lulu` on the server.** Auto-update pauses (and alerts
+  once) until they're committed and pushed, or discarded. An agent working on the server should
+  commit and push its changes, like on any other machine.
+- If the server's copy and GitHub ever diverge (someone force-pushed), it stops and alerts;
+  fix it by hand (`git status`, `git log`), not automatically.
+- It never touches `data/`. Memory isn't synced by git, only code. If `server/*.service`,
+  `*.timer` or `setup_ubuntu.sh` change, the alert says to rerun the setup script once.
+- It may restart only `lulu.service`: `/etc/sudoers.d/lulu-update` allows exactly that one
+  command without a password, nothing else.
+
+**One-time step on an existing server** (set up before auto-update existed):
+`cd ~/lulu && git pull && bash server/setup_ubuntu.sh`. It's safe to rerun; it installs the
+update timer and the restart permission.
 
 ## What runs where
 

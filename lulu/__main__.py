@@ -78,6 +78,10 @@ def main(argv: list[str]) -> None:
               "(replace the old ones).")
     elif cmd == "daily":
         daily()
+    elif cmd == "notify":
+        from . import vault
+        vault.notify(rest[0] if rest else "Test notification from Lulu",
+                     priority=rest[1] if len(rest) > 1 else "default")
     elif cmd == "pair":
         pair_phone()
     elif cmd == "vault":

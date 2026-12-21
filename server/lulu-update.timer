@@ -1,0 +1,11 @@
+# Checks GitHub for a new Lulu version every 5 minutes.
+[Unit]
+Description=Check GitHub for Lulu updates every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+# Cups_Y1106

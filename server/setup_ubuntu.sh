@@ -97,12 +97,22 @@ else
 fi
 
 step "9/9 Start Lulu now and on every boot"
-render() { sed -e "s|__USER__|$RUN_USER|g" -e "s|__DIR__|$LULU_DIR|g" -e "s|__VENV__|$VENV|g" "$1"; }
+render() { sed -e "s|__USER__|$RUN_USER|g" -e "s|__DIR__|$LULU_DIR|g" -e "s|__VENV__|$VENV|g" -e "s|__HOME__|$HOME|g" "$1"; }
 render "$LULU_DIR/server/lulu.service"       | sudo tee /etc/systemd/system/lulu.service >/dev/null
 render "$LULU_DIR/server/lulu-daily.service" | sudo tee /etc/systemd/system/lulu-daily.service >/dev/null
 sudo cp "$LULU_DIR/server/lulu-daily.timer" /etc/systemd/system/lulu-daily.timer
+render "$LULU_DIR/server/lulu-update.service" | sudo tee /etc/systemd/system/lulu-update.service >/dev/null
+sudo cp "$LULU_DIR/server/lulu-update.timer" /etc/systemd/system/lulu-update.timer
+# Auto-update may restart Lulu's service and nothing else.
+SUDOERS_TMP="$(mktemp)"
+echo "$RUN_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart lulu.service" > "$SUDOERS_TMP"
+if sudo visudo -cf "$SUDOERS_TMP" >/dev/null; then
+  sudo install -m 440 -o root -g root "$SUDOERS_TMP" /etc/sudoers.d/lulu-update
+fi
+rm -f "$SUDOERS_TMP"
 sudo systemctl daemon-reload
-sudo systemctl enable --now lulu.service lulu-daily.timer
+sudo systemctl enable --now lulu.service lulu-daily.timer lulu-update.timer
+note "Auto-update is on: Lulu pulls new versions from GitHub every 5 minutes."
 sleep 3
 systemctl is-active --quiet lulu.service && note "Lulu is running." || note "Lulu didn't start: see 'journalctl -u lulu -n 50'."
 tailscale serve --bg --https=443 http://127.0.0.1:8765 || \
@@ -114,5 +124,5 @@ echo "Next:"
 [ "$NEED_REBOOT" -eq 1 ] && echo "  - Reboot once (sudo reboot) so the NVIDIA driver and lid setting take effect."
 echo "  - Pair your phone:  lulu pair"
 echo "  - In the BIOS, turn on 'power on when AC is connected' so Lulu returns after a power cut."
-echo "  - Logs: journalctl -u lulu -f     Restart: sudo systemctl restart lulu"
+echo "  - Logs: journalctl -u lulu -f     Updates: journalctl -u lulu-update -n 30"
 # Cups_Y1106
