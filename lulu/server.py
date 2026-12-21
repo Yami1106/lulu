@@ -484,6 +484,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, status())
         # desktop-only controls
         if self.is_local():
+            if path == "/api/notify/test":       # `lulu notify`: the server sends, no passphrase needed
+                from . import vault
+                try:
+                    vault.notify(str(b.get("text") or "Test notification from Lulu"),
+                                 priority=str(b.get("priority") or "default"))
+                except Exception as e:
+                    return self.send(502, {"error": f"{type(e).__name__}: {e}"})
+                return self.send(200, {"ok": True})
+            if path == "/api/notify/topic":      # `lulu notify setup [--new]`
+                from . import vault
+                if b.get("new"):
+                    topic = vault.new_ntfy_topic()
+                    try:
+                        _commit_vault("Vault: new ntfy topic")
+                    except Exception as e:
+                        with LOG.open("a", encoding="utf-8") as f:
+                            f.write(f"vault commit: {e}\n")
+                else:
+                    topic = vault.open_vault()["secrets"].get("ntfy_topic", "")
+                return self.send(200, {"topic": topic})
             if path == "/api/pair/start":
                 return self.send(200, PAIRING.start())
             if path == "/api/devices/revoke":
@@ -554,6 +574,15 @@ def _start_presence() -> None:
         with LOG.open("a", encoding="utf-8") as f:
             f.write("presence: " + traceback.format_exc() + "\n")
         PRESENCE = None
+
+
+def _commit_vault(message: str) -> None:
+    """The encrypted vault is tracked in git; commit it so auto-update isn't paused by the change."""
+    from .config import ROOT
+    run = lambda *c: subprocess.run(["git", *c], cwd=ROOT, check=True, capture_output=True, timeout=60)
+    run("add", "vault/lulu.vault.json")
+    run("commit", "-m", message + "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+    run("push", "-q", "origin", "HEAD:main")
 
 
 def main():

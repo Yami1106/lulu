@@ -287,6 +287,20 @@ def set_secret(name: str) -> None:
     print(f"Saved {name} in the vault.")
 
 
+def new_ntfy_topic() -> str:
+    """Replace the ntfy topic with a short one: lulu- plus 6 random letters/digits (no look-alikes).
+
+    ntfy topics are public names, so the random part is what keeps alerts private. 31^6 is about
+    900 million names, and alerts never carry personal details."""
+    alphabet = "abcdefghijkmnpqrstuvwxyz23456789"
+    topic = "lulu-" + "".join(secrets.choice(alphabet) for _ in range(6))
+    p = passphrase()
+    payload = open_vault(p)
+    payload["secrets"]["ntfy_topic"] = topic
+    VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
+    return topic
+
+
 def pull_inbox() -> list[dict]:
     """Unlock messages from the cloud / phone and file them; returns what arrived."""
     if not INBOX.exists():

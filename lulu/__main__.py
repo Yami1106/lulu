@@ -83,22 +83,18 @@ def main(argv: list[str]) -> None:
     elif cmd == "style":
         style_cmd(rest)
     elif cmd == "notify" and rest[:1] == ["setup"]:
-        from . import vault
-        topic = vault.open_vault()["secrets"].get("ntfy_topic")
-        if not topic:
-            print("No ntfy topic in the vault yet: run  lulu vault set ntfy_topic")
-            return
+        r = _server_call("/api/notify/topic", {"new": "--new" in rest})
         print("Phone alerts come through the free ntfy app. On your phone:\n"
               "  1. Install 'ntfy' from the App Store.\n"
               "  2. Tap +, and enter this topic (server: ntfy.sh):\n\n"
-              f"       {topic}\n\n"
+              f"       {r['topic']}\n\n"
               "  3. Allow notifications when it asks.\n"
               "Keep the topic private: anyone who knows it can read Lulu's alerts.\n"
-              "Then test it:  lulu notify")
+              "Test it:  lulu notify      Shorter/new topic:  lulu notify setup --new")
     elif cmd == "notify":
-        from . import vault
-        vault.notify(rest[0] if rest else "Test notification from Lulu",
-                     priority=rest[1] if len(rest) > 1 else "default")
+        _server_call("/api/notify/test", {"text": rest[0] if rest else "Test notification from Lulu",
+                                          "priority": rest[1] if len(rest) > 1 else "default"})
+        print("Sent. If it doesn't show on your phone, check the topic in the ntfy app.")
     elif cmd == "pair":
         pair_phone()
     elif cmd == "presence":
@@ -186,6 +182,25 @@ def style_cmd(rest: list[str]) -> None:
               "lulu style inventory-downloads     (sort Word/PDF/PowerPoint files; writes a CSV to review)\n"
               "lulu style import-documents        (extract text from the CSV rows marked include=yes)\n"
               "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]")
+
+
+def _server_call(path: str, body: dict) -> dict:
+    """POST to the running server with its local token (the server holds the vault; no passphrase)."""
+    import json
+    import urllib.error
+    import urllib.request
+    from .server import PORT, TOKEN_FILE
+    if not TOKEN_FILE.exists():
+        sys.exit("Lulu's server isn't running on this machine.")
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=json.dumps(body).encode(),
+                                 method="POST", headers={"X-Lulu-Token": TOKEN_FILE.read_text().strip(),
+                                                         "Content-Type": "application/json"})
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=30).read())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Lulu's server: {json.loads(e.read() or b'{}').get('error', e.reason)}")
+    except Exception as e:
+        sys.exit(f"Couldn't reach Lulu's server: {e}")
 
 
 def pair_phone() -> None:
