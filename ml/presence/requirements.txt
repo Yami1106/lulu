@@ -1,0 +1,5 @@
+# CSI collection and plots (training packages are added in milestone 3)
+numpy>=2.0
+pyserial>=3.5
+matplotlib>=3.8
+# Cups_Y1106

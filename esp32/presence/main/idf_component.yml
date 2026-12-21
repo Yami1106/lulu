@@ -1,0 +1,5 @@
+# Managed components (downloaded at build time into managed_components/, git-ignored).
+dependencies:
+  idf: ">=5.3"
+  espressif/esp-tflite-micro: "^1.3.0"
+# Cups_Y1106

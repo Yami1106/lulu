@@ -1,0 +1,3 @@
+# ESP32 DevKit (Silicon Labs CP210x) -> /dev/lulu-esp32, readable by the dialout group.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="lulu-esp32", GROUP="dialout", MODE="0660"
+# Cups_Y1106

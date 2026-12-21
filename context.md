@@ -371,6 +371,19 @@ Protocol:
 - **Away:** urgent items go to the phone via ntfy; everything else waits.
 - Add a Settings toggle to turn presence features off. Never log raw CSI outside `data/csi/`.
 
+### Status (2026-12-21)
+
+- Done: ESP-IDF v5.5.7 in `~/esp/esp-idf` (esp-csi reference in `~/esp/esp-csi`), firmware in
+  `esp32/presence/` builds and runs on the board (ESP32-D0WD-V3, CP210x on `/dev/ttyUSB0`): RAW and
+  RUN modes, line protocol, no-model and no-Wi-Fi fallbacks. TFLite Micro is compiled in with an empty
+  placeholder model. Collection tools in `ml/presence/` (`collect`, `monitor`, `plot`, shared `common`).
+  How to build, flash and collect: `esp32/README.md`.
+- Owner steps left for milestone 1: `bash esp32/setup_host.sh` (udev rule, needs sudo),
+  `bash esp32/presence/make_secrets.sh` (2.4 GHz Wi-Fi), reflash, `collect --check`, record and plot.
+- Window/preprocessing contract (firmware ↔ training): 150 consecutive frames × 52 subcarriers,
+  hop 50; per-window `(x - mean) / (std + 1e-3)` over all values; int8 input; output either one
+  P(present) or softmax over `[away, present]`. Defined in `ml/presence/common.py` and `main/model.cc`.
+
 ### Milestones (do in order, check each with the owner)
 
 1. Firmware streams `RAW` CSI over serial; `collect.py` saves it. Plot amplitude heatmaps for
