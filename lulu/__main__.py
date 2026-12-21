@@ -126,6 +126,38 @@ def main(argv: list[str]) -> None:
         sys.exit(f"Unknown command: {cmd}")
 
 
+def _style_retrain(args: list[str]) -> None:
+    """Status of the nightly style retraining, or start one in the background."""
+    import json
+    import subprocess
+    import time
+    from . import style_retrain
+    from .config import DATA
+    models = DATA / "style" / "models"
+    if not style_retrain.available():
+        sys.exit("No training setup here (ml/.venv); retraining runs on the server.")
+    if "--now" in args or "--export-only" in args:
+        if style_retrain.running():
+            sys.exit("A retrain is already running; see data/style/models/retrain.log")
+        extra = ["--export-only"] if "--export-only" in args else ["--force"]
+        subprocess.Popen([str(style_retrain.ML_PY), str(style_retrain.SCRIPT), *extra], cwd=style_retrain.ROOT,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        print("Started in the background (about 2 hours with training). Follow it with:\n"
+              f"  tail -f {models / 'retrain.log'}")
+        return
+    st = json.loads((models / "retrain_state.json").read_text()) if (models / "retrain_state.json").exists() else {}
+    when = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "never"
+    due = subprocess.run([str(style_retrain.ML_PY), str(style_retrain.SCRIPT), "--due"], cwd=style_retrain.ROOT,
+                         capture_output=True, text=True)
+    print(f"Training now:  {'yes' if style_retrain.running() else 'no'}\n"
+          f"Last trained:  {when(st.get('last_train'))}\n"
+          f"Last exported: {when(st.get('last_export'))} (Ollama model lulu-style)\n"
+          f"Next check:    nightly 01:00-05:00; {'due' if due.returncode == 0 else 'not due'}: {due.stdout.strip()}")
+    if st.get("last_error"):
+        print(f"Last error:    {st['last_error']} ({when(st.get('last_error_at'))})")
+    print(f"Log:           {models / 'retrain.log'}")
+
+
 def style_cmd(rest: list[str]) -> None:
     import json
     from . import style
@@ -162,6 +194,8 @@ def style_cmd(rest: list[str]) -> None:
         from pathlib import Path
         text = Path(pos[0]).read_text(encoding="utf-8") if Path(pos[0]).exists() else " ".join(pos)
         print("\n".join(style.lint(text)) or "No AI tells found.")
+    elif sub == "retrain":
+        _style_retrain(args)
     elif sub == "draft" and pos:
         d = style.draft(" ".join(pos), opt("--kind") or "email")
         print(d["text"])
@@ -175,7 +209,8 @@ def style_cmd(rest: list[str]) -> None:
               "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"
               "lulu style inventory-downloads     (sort Word/PDF/PowerPoint files; writes a CSV to review)\n"
               "lulu style import-documents        (extract text from the CSV rows marked include=yes)\n"
-              "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]")
+              "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]\n"
+              "lulu style retrain [--now | --export-only]   (status of the nightly retraining; or start it now)")
 
 
 def _server_call(path: str, body: dict) -> dict:

@@ -205,6 +205,11 @@ def repl() -> None:
         if user.lower() in ("exit", "quit", "bye"):
             break
         if user:
+            try:                                  # Lulu learns from how the owner writes to her
+                from . import style
+                style.log_prompt(user, source="terminal")
+            except Exception:
+                pass
             lulu.turn(user, _TerminalHooks())
 
 

@@ -581,6 +581,11 @@ def _start_presence() -> None:
         PRESENCE = None
 
 
+def _log_line(msg: str) -> None:
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+
+
 def main():
     global SESSION
     if already_running():
@@ -598,6 +603,8 @@ def main():
     server.daemon_threads = True
     from . import crashalert                  # "back up" if the last run crashed
     threading.Thread(target=crashalert.back_up, daemon=True).start()
+    from . import style_retrain               # nightly: retrain the writing-style model when due
+    style_retrain.start(_log_line)
     if "--no-window" not in sys.argv:
         open_window()
     server.serve_forever()

@@ -28,6 +28,17 @@ def load(name: str) -> list[dict]:
     return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()] if p.exists() else []
 
 
+
+def official_template(tok) -> None:
+    """Unsloth's copy of the tokenizer carries the hybrid Qwen3 chat template, which wraps every
+    answer in an empty <think></think>; the model then learns to write those tags. 2507 Instruct
+    doesn't think, so train with its own template (from the Hugging Face cache)."""
+    from transformers import AutoTokenizer
+    try:
+        tok.chat_template = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B-Instruct-2507").chat_template
+    except Exception as e:
+        print(f"Couldn't load Qwen's own chat template ({e}); keeping the tokenizer's.")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="4-bit instruct base model id")
@@ -44,6 +55,7 @@ def main() -> None:
     from trl import SFTConfig, SFTTrainer
 
     model, tok = FastLanguageModel.from_pretrained(a.model, max_seq_length=a.max_len, load_in_4bit=True)
+    official_template(tok)
     model = FastLanguageModel.get_peft_model(
         model, r=a.rank, lora_alpha=a.rank, lora_dropout=0,
         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],

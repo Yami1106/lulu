@@ -1,0 +1,251 @@
+"""Keep the style model learning from what the owner writes, with nobody watching.
+
+Every message the owner sends Lulu is logged (data/style/lulu_prompts.jsonl, protected-keyword
+matches left out). Lulu's server calls this script at night; when enough new writing has come
+in, it rebuilds the training data, trains (SFT, then DPO), and swaps the new model into Ollama
+as `lulu-style`. Anything that fails leaves the previous model in place.
+
+  ml/.venv/bin/python ml/style/retrain.py --due      # exit 0 if a retrain is due, 1 if not
+  ml/.venv/bin/python ml/style/retrain.py            # retrain if due
+  ml/.venv/bin/python ml/style/retrain.py --force    # retrain now
+  ml/.venv/bin/python ml/style/retrain.py --export-only   # only (re)build lulu-style from the current adapter
+
+Steps: `lulu style import-prompts` -> prepare.py -> train_sft.py -> train_dpo.py ->
+export_gguf.py (merge, Ollama import, Q4_K_M) -> a test draft -> settings: writing -> lulu-style.
+While training, data/style/models/.training exists; the local backend then runs Ollama on the
+CPU so a chat can't run the GPU out of memory mid-training.
+Log: data/style/models/retrain.log. State: data/style/models/retrain_state.json.
+Nothing leaves this machine.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+STYLE = ROOT / "data" / "style"
+MODELS = STYLE / "models"
+LOG = MODELS / "retrain.log"
+STATE = MODELS / "retrain_state.json"
+LOCK = MODELS / ".training"
+PROMPT_LOG = STYLE / "lulu_prompts.jsonl"
+LULU_PY = Path(os.environ.get("LULU_PY", Path.home() / ".venvs" / "lulu" / "bin" / "python"))
+ML_PY = Path(sys.executable)
+OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+NAME = "lulu-style"
+BASE_4BIT = "unsloth/Qwen3-4B-Instruct-2507-unsloth-bnb-4bit"
+
+MIN_NEW_PROMPTS = 40          # new messages to Lulu since the last training...
+MIN_DAYS = 7                  # ...and at least a week since then
+MAX_DAYS = 30                 # or a month, if there's anything new at all
+NEED_VRAM_MB = 4500
+
+
+def log(msg: str) -> None:
+    line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
+    print(line, flush=True)
+    MODELS.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def state() -> dict:
+    return json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+
+
+def save_state(**kw) -> None:
+    s = state() | kw
+    STATE.write_text(json.dumps(s, indent=1), encoding="utf-8")
+
+
+def prompt_count() -> int:
+    return sum(1 for l in PROMPT_LOG.read_text(encoding="utf-8").splitlines() if l.strip()) \
+        if PROMPT_LOG.exists() else 0
+
+
+def ollama_models() -> list[str]:
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=5) as r:
+            return [m["name"] for m in json.loads(r.read()).get("models", [])]
+    except Exception:
+        return []
+
+
+def has_style_model() -> bool:
+    return any(m.split(":")[0] == NAME for m in ollama_models())
+
+
+def due() -> tuple[bool, str]:
+    s = state()
+    if not has_style_model() and (MODELS / "dpo-adapter" / "adapter_config.json").exists():
+        return True, "no lulu-style model in Ollama yet (export only)"
+    new = prompt_count() - s.get("prompts_at_last_train", 0)
+    days = (time.time() - s.get("last_train", 0)) / 86400
+    if new >= MIN_NEW_PROMPTS and days >= MIN_DAYS:
+        return True, f"{new} new messages, {days:.0f} days since the last training"
+    if new > 0 and days >= MAX_DAYS:
+        return True, f"{new} new messages and {days:.0f} days since the last training"
+    return False, f"{new} new messages, {days:.0f} days since the last training (needs {MIN_NEW_PROMPTS} and {MIN_DAYS} days)"
+
+
+def run(*cmd, timeout: float | None = None) -> None:
+    log("$ " + " ".join(map(str, cmd)))
+    with LOG.open("a", encoding="utf-8") as f:
+        subprocess.run(list(map(str, cmd)), cwd=ROOT, check=True, stdout=f, stderr=subprocess.STDOUT,
+                       timeout=timeout)
+
+
+def free_gpu() -> int:
+    """Unload Ollama's models from the GPU; returns free VRAM in MB (or -1 if unknown)."""
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/ps", timeout=5) as r:
+            for m in json.loads(r.read()).get("models", []):
+                req = urllib.request.Request(OLLAMA + "/api/generate", method="POST",
+                                             data=json.dumps({"model": m["name"], "keep_alive": 0}).encode())
+                urllib.request.urlopen(req, timeout=30).read()
+    except Exception:
+        pass
+    time.sleep(3)
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, check=True).stdout
+        return int(out.split()[0])
+    except Exception:
+        return -1
+
+
+def lock() -> bool:
+    if LOCK.exists():
+        try:
+            pid = json.loads(LOCK.read_text())["pid"]
+            os.kill(pid, 0)
+            return False                      # another run is alive
+        except (OSError, ValueError, KeyError):
+            pass                              # stale lock from a killed run
+    LOCK.write_text(json.dumps({"pid": os.getpid(), "since": time.time()}))
+    return True
+
+
+def backup(names: list[str]) -> None:
+    for n in names:
+        src, dst = MODELS / n, MODELS / f"{n}.prev"
+        if src.exists():
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+
+
+def restore(names: list[str]) -> None:
+    for n in names:
+        src, dst = MODELS / f"{n}.prev", MODELS / n
+        if src.exists():
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+
+
+def test_draft() -> str:
+    body = {"model": NAME, "stream": False, "keep_alive": 0, "options": {"num_predict": 200},
+            "messages": [{"role": "user", "content": "Write a short email to a professor. "
+                                                     "Subject: Question about the reading for next week"}]}
+    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(), method="POST")
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.loads(r.read())["message"]["content"].strip()
+
+
+def route_writing() -> None:
+    """Point `writing` at lulu-style, unless the owner chose something else than the plain local model."""
+    code = ("from lulu import models; cur = models.load()['writing'];\n"
+            "print(cur)\n"
+            "if cur in ('local', 'local:' + models.local_settings()['model']):\n"
+            f"    models.set_model('writing', 'local:{NAME}'); print('-> local:{NAME}')")
+    run(LULU_PY, "-c", code)
+
+
+def export() -> None:
+    adapter = "dpo-adapter" if (MODELS / "dpo-adapter" / "adapter_config.json").exists() else "sft-adapter"
+    run(ML_PY, ROOT / "ml" / "style" / "export_gguf.py", "--adapter", adapter, "--create", "--fresh", timeout=3 * 3600)
+    sample = test_draft()
+    if len(sample.split()) < 5:
+        raise RuntimeError(f"the new model's test draft is empty or broken: {sample!r}")
+    log("Test draft from lulu-style:\n" + sample[:800])
+    route_writing()
+
+
+def train() -> None:
+    run(LULU_PY, "-m", "lulu", "style", "import-prompts")
+    run(ML_PY, ROOT / "ml" / "style" / "prepare.py")
+    mb = free_gpu()
+    if 0 <= mb < NEED_VRAM_MB:
+        raise RuntimeError(f"only {mb} MB of GPU memory free (needs {NEED_VRAM_MB}); something else is using it")
+    domain = 1500 if (STYLE / "train" / "domain.jsonl").exists() else 0
+    run(ML_PY, ROOT / "ml" / "style" / "train_sft.py", "--model", BASE_4BIT, "--with-domain", domain,
+        timeout=4 * 3600)
+    free_gpu()
+    run(ML_PY, ROOT / "ml" / "style" / "train_dpo.py", "--pairs", 1000, timeout=4 * 3600)
+
+
+def notify(text: str, priority: str = "low") -> None:
+    try:
+        subprocess.run([str(LULU_PY), "-m", "lulu", "notify", text, priority], cwd=ROOT, timeout=60,
+                       capture_output=True)
+    except Exception:
+        pass
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--due", action="store_true", help="only say whether a retrain is due")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--export-only", action="store_true")
+    a = ap.parse_args()
+
+    is_due, why = due()
+    if a.due:
+        print(why)
+        return 0 if is_due else 1
+    if not (a.force or a.export_only or is_due):
+        log(f"Not due: {why}")
+        return 0
+    if not lock():
+        log("Another retrain is running; skipping.")
+        return 0
+    export_only = a.export_only or (not a.force and why.endswith("(export only)"))
+    adapters = ["sft-adapter", "dpo-adapter"]
+    started, count = time.time(), prompt_count()
+    try:
+        log(f"Start ({'export only' if export_only else 'train + export'}): {why if not a.force else 'forced'}")
+        if not export_only:
+            backup(adapters)
+            try:
+                train()
+            except Exception:
+                restore(adapters)
+                raise
+            save_state(last_train=started, prompts_at_last_train=count)
+        export()
+        save_state(last_export=time.time(), last_error="")
+        mins = (time.time() - started) / 60
+        log(f"Done in {mins:.0f} min.")
+        notify(f"Lulu's writing-style model was {'rebuilt' if export_only else 'retrained'} "
+               f"({count} of your messages so far, {mins:.0f} min).")
+        return 0
+    except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        log("FAILED: " + msg + " (kept the previous model)")
+        save_state(last_error=msg, last_error_at=time.time())
+        notify(f"Lulu's style retraining failed: {msg[:200]}. The previous model is still in use.", "default")
+        return 2
+    finally:
+        LOCK.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+# Cups_Y1106

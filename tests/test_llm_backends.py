@@ -292,6 +292,21 @@ def test_local_image_and_vision():
     print("local image -> vision caption ok")
 
 
+def test_strips_empty_tags():
+    fake = FakeOllama()
+    try:
+        with Config({"local": {"url": fake.url, "model": "fake"}}):
+            for raw in ("<tool_call>\n\n</tool_call>\n\nhi there", "<think>\n\n</think>\n\nhi there",
+                        "</tool_call>\n\n<tool_call>\n\nhi there"):
+                fake.script = [{"content": raw}]
+                assert llm.ask("writing", "x") == "hi there", raw
+            fake.script = [{"content": "use <think> tags like this"}]
+            assert llm.ask("writing", "x") == "use <think> tags like this"
+    finally:
+        fake.close()
+    print("empty think/tool_call tags stripped ok")
+
+
 def test_local_json():
     from lulu.calendar_tool import Events
     fake = FakeOllama()
@@ -403,7 +418,7 @@ def test_live():
 
 if __name__ == "__main__":
     test_default_is_claude_unchanged(); test_defaults_local(); test_choices(); test_routing(); test_conversion(); test_pdf_text()
-    test_local_chat_tool_call(); test_local_tex_attachment(); test_local_image_and_vision(); test_local_json()
+    test_local_chat_tool_call(); test_local_tex_attachment(); test_local_image_and_vision(); test_strips_empty_tags(); test_local_json()
     test_confidential_never_reaches_claude(); test_mid_conversation_switch(); test_local_down_fails_closed()
     test_live()
     print("ALL BACKEND TESTS PASSED")

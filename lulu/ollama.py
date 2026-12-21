@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 import tempfile
 import urllib.error
@@ -24,12 +25,29 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
+# A fine-tuned model can open its answer with empty <think></think> (or, after conversion, the
+# neighbouring <tool_call></tool_call>) tags; tags with only whitespace around them are dropped.
+_EMPTY_TAGS = re.compile(r"^\s*(?:</?(?:think|tool_call)>\s*)+")
+
 NO_WEB = ("You are running as a local model on the owner's own machine: you cannot search or "
           "browse the web here. If an answer needs fresh web results, say so instead of guessing.")
 
 
 class LocalError(RuntimeError):
     pass
+
+
+def training_now() -> bool:
+    """Is ml/style/retrain.py training on the GPU right now? (its lock file, with a live pid)"""
+    from .config import DATA
+    lock = DATA / "style" / "models" / ".training"
+    try:
+        pid = json.loads(lock.read_text())["pid"]
+        import os
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 class Block(dict):
@@ -214,6 +232,8 @@ class OllamaBackend:
                 "keep_alive": s.get("keep_alive", "10m")}
         if "temperature" in s:
             body["options"]["temperature"] = float(s["temperature"])
+        if training_now():                 # the GPU is busy training the style model: use the CPU
+            body["options"]["num_gpu"] = 0
         if "think" in s:
             body["think"] = bool(s["think"])
         if otools:
@@ -224,8 +244,9 @@ class OllamaBackend:
         r = _post(s["url"], "/api/chat", body, float(s.get("timeout", 600)))
         msg = r.get("message") or {}
         content: list[Block] = []
-        if msg.get("content"):
-            content.append(Block(type="text", text=msg["content"]))
+        text = _EMPTY_TAGS.sub("", msg.get("content") or "")
+        if text:
+            content.append(Block(type="text", text=text))
         for c in msg.get("tool_calls") or []:
             fn = c.get("function") or {}
             args = fn.get("arguments") or {}

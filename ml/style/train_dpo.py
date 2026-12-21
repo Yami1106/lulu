@@ -23,6 +23,17 @@ TRAIN = ROOT / "data" / "style" / "train"
 MODELS = ROOT / "data" / "style" / "models"
 
 
+
+def official_template(tok) -> None:
+    """Unsloth's copy of the tokenizer carries the hybrid Qwen3 chat template, which wraps every
+    answer in an empty <think></think>; the model then learns to write those tags. 2507 Instruct
+    doesn't think, so train with its own template (from the Hugging Face cache)."""
+    from transformers import AutoTokenizer
+    try:
+        tok.chat_template = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B-Instruct-2507").chat_template
+    except Exception as e:
+        print(f"Couldn't load Qwen's own chat template ({e}); keeping the tokenizer's.")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", type=int, default=300)
@@ -42,6 +53,7 @@ def main() -> None:
 
     # 1) Generic answers from the untuned base model = "rejected".
     base, tok = FastLanguageModel.from_pretrained(base_id, max_seq_length=a.max_len, load_in_4bit=True)
+    official_template(tok)
     FastLanguageModel.for_inference(base)
     rejected = []
     for r in rows:
@@ -68,6 +80,7 @@ def main() -> None:
     # 2) DPO on top of the SFT adapter.
     model, tok = FastLanguageModel.from_pretrained(str(MODELS / "sft-adapter"), max_seq_length=a.max_len,
                                                    load_in_4bit=True)
+    official_template(tok)
     trainer = DPOTrainer(
         model=model, ref_model=None, processing_class=tok, train_dataset=Dataset.from_list(pairs),
         args=DPOConfig(output_dir=str(MODELS / "dpo-run"), beta=a.beta, learning_rate=5e-6,

@@ -243,7 +243,7 @@ llm:
 | `qwen3:8b` (Q4_K_M) | ~5.2 GB | better reasoning; 4k–8k context only, nothing else on the GPU |
 | `llama3.1:8b` (Q4_K_M) | ~4.9 GB | solid tool calling, English writing |
 | `qwen2.5vl:3b` / `gemma3:4b` | ~3.2 / 3.3 GB | vision: describes attached images as text |
-| `lulu-style` | ~2.5 GB | Qwen3-4B + the owner's style adapter (below) |
+| `lulu-style` | ~4.3 GB (Q8_0) | Qwen3-4B + the owner's style adapter (below); built and retrained by Lulu |
 
 The GPU is shared: stop Ollama (`sudo systemctl stop ollama`) or wait for it to unload before training.
 
@@ -263,21 +263,32 @@ Ollama's `format` schema.
 
 **Serving the style adapter** (`data/style/models/dpo-adapter`, or `sft-adapter`):
 `ml/.venv/bin/python ml/style/export_gguf.py --create` merges the LoRA into the 16-bit
-`Qwen/Qwen3-4B-Instruct-2507` on the CPU, converts it with llama.cpp to GGUF and quantizes to
-Q4_K_M, writes a Modelfile (chat template copied from Ollama's `qwen3:4b-instruct-2507`, the
-template the adapter was trained with) and runs `ollama create lulu-style`. Then route
-`writing` to it as above. Everything stays in `data/style/models/gguf/`.
+`Qwen/Qwen3-4B-Instruct-2507` (Hugging Face cache, ~8 GB, downloaded 2026-12-21) on the CPU,
+writes a **Q8_0 GGUF** (~4.3 GB, ~27 tokens/s) with our own converter `ml/style/to_gguf.py`, and
+runs `ollama create lulu-style`. The converter copies everything but the weights (tokenizer,
+Jinja chat template, tensor layout) from the installed `qwen3:4b-instruct-2507` through Ollama's
+API, so it matches what Ollama runs; checked by converting the plain base model and comparing
+answers and tool calls with the official one. Why not the usual tools: Ollama 0.40 imports
+safetensors only through MLX (not on Linux) and has dropped LoRA `ADAPTER`s, and running
+llama.cpp's freshly cloned converter was blocked by the agent's safety rules (2026-12-21).
+`writing` is routed to `local:lulu-style` (in `data/settings.yaml`). Chat stays on the plain
+Qwen model: the style model writes *as* the owner, not as an assistant.
+- Training uses Qwen's own 2507 chat template (`official_template()` in `train_sft.py` /
+  `train_dpo.py`). Unsloth's tokenizer copy has the hybrid Qwen3 template, which wraps every
+  answer in an empty `<think></think>`; the 2026-12-21 adapters learned to write those tags.
+  The local backend strips empty `<think>`/`<tool_call>` tags at the start of a reply.
 
 Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
-Ollama and the default model are present).
+Ollama and the default model are present) and `python -m tests.test_style_retrain`.
 
 **Status (2026-12-21):** deployed (f02706b). Ollama is installed and enabled on the server with
 `qwen3:4b-instruct-2507-q4_K_M`; live checks pass (tool call, `.tex` attachment, protected prompt
 kept local). The owner ran `lulu model all local`, so **every task is on the local model, the job
 radar included**; with no web search it finds nothing new. Put it back with `lulu model jobs opus`.
+`lulu-style` is built and `writing` uses it (16:46). The first adapters had the think-tag habit
+(see above); a retrain with the fixed template was started by hand on 2026-12-21 evening
+(`lulu style retrain` shows how it went). After that, retraining runs by itself at night.
 Left:
-- `lulu-style`: run `export_gguf.py` (not run yet) after the DPO training finishes, then
-  route `writing` to it.
 - Web search for local models (SearXNG), so the job radar can go local too.
 - A 4B model is weaker than Claude at long applications and form filling; move `apply` back to
   Claude if its drafts are poor.
@@ -303,8 +314,9 @@ replies and protected material left out). It's in the vault.
 of the owner's documents (reports, statements, coursework, slides) and ~1,380 reference passages
 (papers, course material) from the laptop's Downloads, sorted by `lulu style inventory-downloads`.
 Never train on Claude's replies: Anthropic's terms don't allow using Claude outputs to train models.
-Lulu also logs every message the owner sends her to `data/style/lulu_prompts.jsonl`, so the
-data keeps growing on its own. On the server:
+Lulu also logs every message the owner sends her (app, phone, `lulu chat`) to
+`data/style/lulu_prompts.jsonl` (protected-keyword matches left out), so the data keeps growing on
+its own. **Retraining is automatic** (see *Automatic retraining* below). To rebuild by hand on the server:
 
 ```bash
 lulu vault restore --force --only data/style/prompts.md data/style/corpus.jsonl data/private.yaml   # asks for the passphrase
@@ -313,8 +325,24 @@ lulu style import-prompts          # (re)builds prompt examples from prompts.md 
 python ml/style/prepare.py         # then train as in step 3 (add --with-domain 1500 for research vocabulary)
 ```
 
-Re-run `import-prompts` + `prepare.py` + training now and then (e.g. monthly) so Lulu keeps
-learning from how the owner writes to her. Mail and Overleaf (below) are optional extras.
+Mail and Overleaf (below) are optional extras.
+
+### Automatic retraining (since 2026-12-21)
+
+Lulu's server checks every night between 01:00 and 05:00 (`lulu/style_retrain.py`, a thread in
+`lulu.service`, no timer or sudo). A retrain is due once **40 new messages** to Lulu have come
+in **and a week** has passed since the last one (or a month, if anything new came in at all).
+Then `ml/style/retrain.py` runs, about 2 hours:
+`lulu style import-prompts` → `prepare.py` → `train_sft.py` (Qwen3-4B 4-bit, + 1500 domain
+passages) → `train_dpo.py` (1000 pairs) → `export_gguf.py` (merge, Ollama import, Q4_K_M) → a test
+draft → `writing` routed to `local:lulu-style` (only if it was on the plain local model).
+- Before training it unloads Ollama's models and needs 4.5 GB of free VRAM; while it trains
+  (`data/style/models/.training`), Lulu's local chat runs on the CPU (slower, but no clash).
+- Any failure restores the previous adapters and keeps the previous `lulu-style`; the phone gets
+  an alert either way. A `lulu.service` restart kills a running retrain; it's retried next night.
+- `lulu style retrain` shows the status; `--now` starts one, `--export-only` only rebuilds
+  `lulu-style` from the current adapter. Log: `data/style/models/retrain.log`.
+- Never trained on: Claude's replies, protected-keyword matches, other people's words.
 
 ### 1. Export the writing (owner)
 
@@ -356,9 +384,7 @@ python ml/style/compare.py    # blind test: can the owner tell their writing fro
 
 Aim for a few hundred or more examples. Unsloth/TRL arguments change between versions; adjust
 the scripts to the installed version, keeping the data paths and privacy rules.
-**Next after training:** serve the adapter in Ollama with `ml/style/export_gguf.py --create` and
-route `writing` to `lulu-style` (see *Local models*). The "local" option and the local-only
-examples already work: while the local backend is on, `style.draft` stays local and can use them.
+Serving and retraining are automatic (above). `compare.py` (the blind test) still needs the owner.
 
 ## Rules for anyone (or any AI agent) working in this repo
 
