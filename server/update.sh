@@ -41,6 +41,14 @@ if [ -f "$TOKEN_FILE" ] && curl -fs -m 5 -H "X-Lulu-Token: $(cat "$TOKEN_FILE")"
   exit 0
 fi
 
+# The web build needs Node 20+. setup_ubuntu.sh accepts an nvm-installed Node 22, which this
+# service doesn't load (it gets the system's, often Ubuntu's Node 18): use nvm's newest if needed.
+node_ok() { command -v node >/dev/null && node -v | grep -qE '^v(2[0-9]|[3-9][0-9])'; }
+if ! node_ok; then
+  NVM_NODE="$(ls -d "$HOME"/.nvm/versions/node/v*/bin 2>/dev/null | sort -V | tail -1)"
+  [ -n "$NVM_NODE" ] && export PATH="$NVM_NODE:$PATH"
+fi
+
 CHANGED="$(git diff --name-only "$OLD" "$NEW")"
 changed() { grep -qE "$1" <<<"$CHANGED"; }
 
