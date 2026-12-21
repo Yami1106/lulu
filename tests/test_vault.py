@@ -22,9 +22,11 @@ def main(out_dir: str | None = None):
     except InvalidTag:
         pass
     priv, pub = vault.new_inbox_keys()
-    item = vault.lock_for_inbox({"kind": "jobs_digest", "markdown": "# hi"}, pub)
+    marker = "PLAINTEXT-MUST-NOT-LEAK-7f3a"   # long enough that random ciphertext never contains it
+    item = vault.lock_for_inbox({"kind": "jobs_digest", "markdown": "# hi", "check": marker}, pub)
     assert vault.unlock_inbox(item, priv)["markdown"] == "# hi"
-    assert "hi" not in json.dumps(item)
+    assert marker not in json.dumps(item)
+    assert marker not in json.dumps(vault.seal({"files": {"x": marker}}, "correct horse battery staple"))
     print("vault crypto ok: round trip, wrong passphrase rejected, tampering rejected, inbox ok")
     if out_dir:   # fixtures for the browser-side (WebCrypto) compatibility test
         Path(out_dir, "fixture.json").write_text(json.dumps(
