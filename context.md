@@ -100,6 +100,22 @@ If Ubuntu was installed without disk encryption, the unlocked `data/` folder and
 file are readable by anyone who takes the disk out. Reinstalling with encryption (LUKS) fixes
 that, but then the machine needs the disk passphrase at every boot unless TPM unlock is set up.
 
+## Server status (2026-12-21)
+
+The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA driver 620) is set up:
+`setup_ubuntu.sh` ran end to end, the vault unlocked into `data/`, `lulu.service` is running,
+`lulu-daily.timer` is enabled, and the iPhone is paired.
+
+- **Reachable from anywhere** over Tailscale (phone on mobile data works). Shared with `tailscale serve`,
+  tailnet only. Don't use Tailscale Funnel or open ports: that would put Lulu on the public internet.
+- Wi-Fi is saved system-wide, so the server reconnects after a reboot without a login.
+- **Open items for the owner:**
+  - Disable key expiry for the server in the Tailscale admin console (otherwise it drops off the tailnet when the key expires).
+  - Turn on VPN On Demand in the iPhone Tailscale app.
+  - BIOS "power on when AC is restored": not found in this laptop's BIOS; skipped. After a power cut
+    longer than the battery lasts, someone has to press the power button.
+- Web build needs TypeScript 7 typings: WebCrypto inputs must be `Uint8Array<ArrayBuffer>` (see `web/src/vault.ts`).
+
 ## Everyday commands (on the server)
 
 | Command | What it does |
@@ -129,7 +145,7 @@ that, but then the machine needs the disk passphrase at every boot unless TPM un
 
 ## Planned next
 
-- Local open-source model (Ollama) on the RTX 4060, routed per task alongside Claude
+- Local open-source model (Ollama) on the RTX 4050 (6 GB), routed per task alongside Claude
 - Self-hosted search (SearXNG) for the local model
 - Search over your documents (synced with Syncthing, protected folders excluded)
 - Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
@@ -155,7 +171,7 @@ that, but then the machine needs the disk passphrase at every boot unless TPM un
 **Goal:** a classic **ESP32 DevKit** (ESP32-WROOM, CP210x USB), plugged into the server by USB,
 senses whether the owner is in the room from Wi-Fi **Channel State Information (CSI)**: how the
 Wi-Fi signal between the ESP32 and the router is disturbed by a body. No camera, no extra
-hardware. A small neural network trained on the server's RTX 4060 runs **on the ESP32**. The
+hardware. A small neural network trained on the server's RTX 4050 (6 GB) runs **on the ESP32**. The
 ESP32 reports `present` / `away` (plus confidence) to Lulu over USB serial.
 
 **What Lulu does with it:** when the owner is away, non-urgent items wait and urgent ones go
