@@ -11,6 +11,7 @@
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
+  lulu style ...            learn your writing style; draft in your voice (lulu style help)
   lulu pair                 show a QR + code to pair a phone
   lulu vault init           create the encrypted vault (asks for a passphrase)
   lulu vault push / pull    lock the latest memory into the vault / unlock inbox messages
@@ -78,6 +79,8 @@ def main(argv: list[str]) -> None:
               "(replace the old ones).")
     elif cmd == "daily":
         daily()
+    elif cmd == "style":
+        style_cmd(rest)
     elif cmd == "notify":
         from . import vault
         vault.notify(rest[0] if rest else "Test notification from Lulu",
@@ -92,14 +95,15 @@ def main(argv: list[str]) -> None:
         elif sub == "push":
             vault.push()
         elif sub == "restore":
-            vault.restore(force="--force" in rest)
+            only = rest[rest.index("--only") + 1:] if "--only" in rest else None
+            vault.restore(force="--force" in rest, only=only)
         elif sub == "pull":
             got = vault.pull_inbox()
             print(f"{len(got)} message(s) from the inbox." if got else "Inbox empty.")
         elif sub == "set" and len(rest) == 2 and rest[1] in ("github_token", "anthropic_api_key", "ntfy_topic"):
             vault.set_secret(rest[1])
         else:
-            print("lulu vault init | push | pull | restore [--force] | set github_token")
+            print("lulu vault init | push | pull | restore [--force] [--only PATH ...] | set github_token")
     elif cmd == "model":
         from . import models
         if len(rest) == 2:
@@ -113,6 +117,37 @@ def main(argv: list[str]) -> None:
     else:
         print(__doc__)
         sys.exit(f"Unknown command: {cmd}")
+
+
+def style_cmd(rest: list[str]) -> None:
+    import json
+    from . import style
+    sub, args = (rest[0], rest[1:]) if rest else ("help", [])
+    flag = lambda f: f in args
+    opt = lambda f: args[args.index(f) + 1] if f in args and args.index(f) + 1 < len(args) else None
+    pos = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or not args[i - 1].startswith("--"))]
+    if sub == "import-mbox" and pos:
+        print(json.dumps(style.import_mbox(pos[0], opt("--source") or "gmail", flag("--include-protected")), indent=2))
+    elif sub == "import-overleaf" and pos:
+        for z in pos:
+            print(z, json.dumps(style.import_overleaf(z, opt("--label"), flag("--include-protected"))))
+    elif sub == "profile":
+        print(json.dumps(style.build_profile(), indent=2))
+    elif sub == "stats":
+        print(json.dumps(style.stats(), indent=2))
+    elif sub == "lint" and pos:
+        from pathlib import Path
+        text = Path(pos[0]).read_text(encoding="utf-8") if Path(pos[0]).exists() else " ".join(pos)
+        print("\n".join(style.lint(text)) or "No AI tells found.")
+    elif sub == "draft" and pos:
+        d = style.draft(" ".join(pos), opt("--kind") or "email")
+        print(d["text"])
+        if d["issues_left"]:
+            print("\n[style flags] " + "; ".join(d["issues_left"]))
+    else:
+        print("lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
+              "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
+              "lulu style profile | stats | lint FILE_OR_TEXT | draft \"what to write\" [--kind email|document]")
 
 
 def pair_phone() -> None:

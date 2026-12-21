@@ -1,0 +1,99 @@
+"""Style pipeline checks with made-up data (no real mail). Run: python -m tests.test_style"""
+import json
+import mailbox
+import re
+import tempfile
+import zipfile
+from email.message import EmailMessage
+from pathlib import Path
+
+from lulu import confidential, style
+
+ME = "alex@example.edu"
+
+
+def _msg(frm, to, subject, body, html=False):
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"], m["Date"] = frm, to, subject, "Mon, 02 Nov 2026 10:00:00 -0500"
+    if html:
+        m.set_content(body, subtype="html")
+    else:
+        m.set_content(body)
+    return m
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp())
+    style.STYLE_DIR, style.CORPUS, style.PROFILE = tmp, tmp / "corpus.jsonl", tmp / "profile.json"
+    style._settings = lambda: {"my_addresses": [ME], "local_only_sources": {"uni"}}
+    confidential._RE = re.compile("secretclient", re.I)          # stand-in protected keyword
+
+    box = mailbox.mbox(str(tmp / "mail.mbox"))
+    box.add(_msg(ME, "prof@uni.edu", "RA position",
+                 "Prof. Smith,\n\nI read your recent paper on learned odometry and had a question about the "
+                 "loss you used for the scale term. Would you have time for a short call next week?\n\n"
+                 "Best,\nAlex\nMS student | example.edu | 555-0100\n\n"
+                 "On Mon, Nov 2, 2026 at 9:00 AM Prof Smith <prof@uni.edu> wrote:\n> old quoted text here"))
+    box.add(_msg("someone@else.com", ME, "Hi", "This was written by someone else entirely, not by you at all."))
+    box.add(_msg(ME, "friend@x.com", "re", "ok thanks"))
+    box.add(_msg(ME, "boss@x.com", "Update", "Here is the weekly update for the SecretClient work, with all "
+                 "the numbers from the last sprint and what we plan to ship next week."))
+    box.add(_msg(ME, "lab@uni.edu", "Meeting", "<p>Hi all,</p><p>I can't make Thursday's lab meeting because of "
+                 "a midterm, but I'll send my slides tonight so you can go through them.</p><p>Thanks,<br>Alex</p>",
+                 html=True))
+    box.flush()
+
+    r = style.import_mbox(tmp / "mail.mbox", source="uni")
+    assert r["added"] == 2 and r["protected_left_out"] == 1 and r["local_only"], r
+    items = [json.loads(l) for l in style.CORPUS.read_text().splitlines()]
+    prof_mail = next(i for i in items if i["subject"] == "RA position")
+    assert "quoted" not in prof_mail["text"] and "555-0100" not in prof_mail["text"], prof_mail["text"]
+    assert prof_mail["text"].rstrip().endswith("Best,\nAlex"), prof_mail["text"]
+    assert prof_mail["audience"] == "professor"
+    assert all("someone else" not in i["text"] for i in items)
+    assert any("midterm" in i["text"] and "<p>" not in i["text"] for i in items)
+    # local-only mail never comes back for prompts to an outside AI service
+    assert style.similar("call about odometry paper") == []
+    assert style.similar("call about odometry paper", allow_local_only=True)[0]["subject"] == "RA position"
+
+    mine_tex = (r"\documentclass{article}\begin{document}\section{Approach} We fuse IMU and camera data in a "
+                r"sliding window, which keeps the filter small enough to run on a laptop while still recovering "
+                r"metric scale~\cite{x}. In practice we found that the gating network mattered more than depth.\n\n"
+                r"Our results show $e=0.12$ m error on the hardest sequences, and the failure cases came from fast "
+                r"rotations where motion blur hid most features.\end{document}")
+    ai_tex = (r"\begin{document}In today's fast-paced world, this paper delves into the rich tapestry of "
+              r"robotics, showcasing a pivotal and seamless approach that underscores the realm of perception. "
+              r"Moreover, it delves deeper into the tapestry, showcasing pivotal insights that underscore a "
+              r"seamless realm of robotics research and fostering innovation in a tapestry of ideas.\end{document}")
+    for name, tex in (("mine-report.zip", mine_tex), ("ai-draft.zip", ai_tex)):
+        with zipfile.ZipFile(tmp / name, "w") as z:
+            z.writestr("main.tex", tex)
+        style.import_overleaf(tmp / name)
+    items = [json.loads(l) for l in style.CORPUS.read_text().splitlines()]
+    assert any(i["label"] == "ai" for i in items) and any(i["label"] == "mine" and i["kind"] == "document" for i in items)
+    doc = next(i for i in items if i["label"] == "mine" and i["kind"] == "document")
+    assert "cite" not in doc["text"] and "\\" not in doc["text"], doc["text"]
+    try:
+        style.import_overleaf(tmp / "mine-report.zip", label="nobody"); raise SystemExit("bad label accepted")
+    except SystemExit as e:
+        assert "mine" in str(e)
+
+    prof = style.build_profile()
+    assert prof["samples"]["emails"] == 2 and prof["samples"]["ai_documents"] >= 1
+    assert "tapestry" in prof["ai_markers_from_your_ai_docs"], prof["ai_markers_from_your_ai_docs"]
+    issues = style.lint("I hope this email finds you well. This work delves into a tapestry of ideas.")
+    assert any("finds you well" in i for i in issues) and any("tapestry" in i for i in issues), issues
+    assert style.lint("Hi Prof. Smith, could we move our meeting to Friday? Thanks, Alex") == []
+
+    from ml.style import prepare
+    prepare.main(corpus=style.CORPUS, out=tmp / "train")
+    sft = [json.loads(l) for l in (tmp / "train" / "sft_train.jsonl").read_text().splitlines()]
+    assert sft and all(r["instruction"].startswith("Write a") for r in sft)
+    assert (tmp / "train" / "ai_rejected.jsonl").read_text().strip()
+    print("style ok: sent-only, quotes/signatures stripped, protected left out, local-only kept from prompts, "
+          "LaTeX cleaned, labels enforced, AI markers learned, lint, training data built")
+
+
+if __name__ == "__main__":
+    main()
+# Cups_Y1106

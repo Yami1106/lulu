@@ -236,18 +236,22 @@ def push() -> None:
     print(f"Vault updated: {len(payload['files'])} files locked.")
 
 
-def restore(force: bool = False) -> None:
-    """Write the vault's files back onto this machine (used when setting up the server)."""
-    payload = open_vault(passphrase(ask=True) if force else None)
+def restore(force: bool = False, only: list[str] | None = None) -> None:
+    """Write the vault's files back onto this machine (used when setting up the server).
+    Existing files are kept unless force=True; `only` limits it to those paths (e.g. data/private.yaml)."""
+    payload = open_vault()
     wrote = 0
     for rel, text in payload["files"].items():
+        if only and rel not in only:
+            continue
         dest = JOB_TRACKER if rel == "tracker.csv" else ROOT / rel
         if dest.exists() and not force:
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
         wrote += 1
-    print(f"Restored {wrote} file(s) from the vault ({len(payload['files']) - wrote} already present).")
+    total = len(only) if only else len(payload["files"])
+    print(f"Restored {wrote} file(s) from the vault ({total - wrote} kept as they were).")
 
 
 def set_secret(name: str) -> None:

@@ -184,6 +184,62 @@ update timer and the restart permission.
 - Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
 - ESP32 Wi-Fi presence sensing: full build spec below
 
+## Writing style: Lulu learns how the owner writes
+
+Code: `lulu/style.py` (import, cleanup, profile, matching examples, "AI tells" check, drafting),
+`ml/style/` (training on the server). Corpus and models live in `data/style/` (git-ignored,
+never in the vault, never uploaded).
+
+**Privacy rules (enforced in code):** only mail **sent by the owner** is kept (addresses in
+`data/private.yaml` → `style.my_addresses`); protected-keyword matches are left out unless the
+owner says yes twice (`--include-protected`); sources in `style.local_only_sources` (university
+mail, e.g. `uni`) are **never sent to an outside AI service**. They're excluded from Claude prompts
+and used only by models running on the server.
+
+### 1. Export the writing (owner)
+
+- **Gmail:** takeout.google.com → only *Mail* → export → download the `.mbox`.
+- **University mail (Outlook / Microsoft 365):** classic Outlook desktop → File → Open & Export →
+  Import/Export → *Export to a file* → `.pst` → choose **Sent Items** only. On the server, convert:
+  `sudo apt install pst-utils && readpst -r -o data/style/raw/uni Sent.pst`
+  (gives an `mbox` file inside the output folder). Check the university's acceptable-use policy first, and keep
+  it local-only.
+- **Overleaf:** each project → Menu → Download → Source (`.zip`). Rename to `mine-<name>.zip` if
+  the owner wrote it, `ai-<name>.zip` if AI wrote it. AI-written ones teach Lulu what *not* to sound like.
+
+Put exports in `data/style/raw/` on the server (git-ignored).
+
+### 2. Import and build the profile (server)
+
+```bash
+lulu vault restore --force --only data/private.yaml   # once: picks up the style settings (asks for the passphrase)
+lulu style import-mbox data/style/raw/gmail.mbox --source gmail
+lulu style import-mbox data/style/raw/uni/<path>/mbox --source uni      # local-only
+lulu style import-overleaf data/style/raw/mine-*.zip data/style/raw/ai-*.zip
+lulu style stats
+lulu style profile
+```
+
+Drafting works right away: in the app, ask "write an email to … in my style", or run
+`lulu style draft "email to Prof. X asking about RA openings"`. Check any text with `lulu style lint FILE`.
+
+### 3. Fine-tune a local model (server GPU, RTX 4050 6 GB)
+
+```bash
+python3 -m venv ml/.venv && . ml/.venv/bin/activate
+pip install unsloth           # follow docs.unsloth.ai for the CUDA-matching install
+python ml/style/prepare.py    # builds data/style/train/
+python ml/style/train_sft.py --model <3-4B instruct, 4-bit>   # LoRA adapter, ~1 h for a few hundred examples
+python ml/style/train_dpo.py  # prefer the owner's text over generic/AI text
+python ml/style/compare.py    # blind test: can the owner tell their writing from the model's?
+```
+
+Aim for a few hundred or more examples. Unsloth/TRL arguments change between versions; adjust
+the scripts to the installed version, keeping the data paths and privacy rules.
+**Next after training:** serve the adapter locally (Ollama or llama.cpp) and add a "local" model
+option so `writing` can use it, which also lets local-only (university) examples be used as
+drafting examples.
+
 ## Rules for anyone (or any AI agent) working in this repo
 
 1. **Never commit personal data.** `data/`, `export/`, Wi-Fi passwords, CSI recordings, API keys,

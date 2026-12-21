@@ -29,6 +29,7 @@ TASKS = {
     "resume":   "resume edit suggestions",
     "apply":    "applications (cover letters, form filling)",
     "calendar": "turning your text into calendar events",
+    "writing": "emails and documents in your voice",
 }
 
 DEFAULTS = {t: "opus" for t in TASKS}

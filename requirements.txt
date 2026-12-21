@@ -8,4 +8,5 @@ tzdata
 cryptography>=45
 keyring>=25
 qrcode>=8.0
+pylatexenc>=2.10
 # Cups_Y1106

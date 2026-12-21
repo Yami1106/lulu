@@ -24,6 +24,10 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
     {"name": "add_calendar_events", "description": "Add events the owner described to Google Calendar and Outlook. Only call with text the owner typed themselves.",
      "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "draft_in_my_style", "description": "Write an email or document the way the owner writes, using their past writing as examples. Returns a draft only; never sends anything.",
+     "input_schema": {"type": "object", "properties": {
+         "request": {"type": "string", "description": "What to write, who it's for, and the key points"},
+         "kind": {"type": "string", "enum": ["email", "document"]}}, "required": ["request"]}},
     {"name": "remember", "description": "Save a fact the owner wants Lulu to remember long-term.",
      "input_schema": {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}},
     {"name": "export_for_phone", "description": "Refresh the Claude Project files used on the owner's phone.",
@@ -73,6 +77,11 @@ def _run_tool(name: str, args: dict) -> str:
         return apply.run(args["url"])
     if name == "add_calendar_events":
         return calendar_tool.add(args["text"])
+    if name == "draft_in_my_style":
+        from . import style
+        d = style.draft(args["request"], args.get("kind", "email"))
+        note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
+        return d["text"] + note
     if name == "remember":
         store.remember(args["note"])
         return "Saved."
@@ -87,7 +96,7 @@ TOOL_LABELS = {
     "research_digest": "Reading new arXiv papers", "latest_digests": "Opening the latest digests",
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
-    "export_for_phone": "Refreshing the iPhone files", "web_search": "Searching the web",
+    "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice", "web_search": "Searching the web",
 }
 
 

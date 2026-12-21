@@ -1,0 +1,395 @@
+"""Lulu learns the owner's writing style.
+
+Sources (exported by the owner; nothing is fetched automatically):
+  - Gmail:   Google Takeout -> Mail -> .mbox            `lulu style import-mbox file.mbox --source gmail`
+  - University/Outlook: .pst -> .mbox with `readpst`    `lulu style import-mbox file.mbox --source uni`
+  - Overleaf: Menu -> Download -> Source (.zip)          `lulu style import-overleaf mine-paper.zip`
+              name zips mine-*.zip (owner wrote it) or ai-*.zip (AI wrote it).
+
+Privacy rules, enforced here:
+  - Only messages SENT by the owner are kept (other people's words never enter the corpus).
+  - Anything matching the protected keywords is skipped unless the owner says yes twice.
+  - Sources marked local-only (university mail) are NEVER sent to an outside AI service:
+    they're excluded from Claude prompts and used only by models running on the owner's server.
+  - The corpus lives in data/style/ (git-ignored, not in the vault).
+
+Stage 1 (works now): a measured style profile + similar past writing as examples + an
+"AI tells" check, used when Lulu drafts anything.
+Stage 2 (on the server's GPU): ml/style/ builds training data and fine-tunes a local model.
+"""
+from __future__ import annotations
+
+import email
+import hashlib
+import html
+import json
+import math
+import mailbox
+import re
+import zipfile
+from collections import Counter
+from email.header import decode_header, make_header
+from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from pathlib import Path
+
+from . import confidential, persona, store
+from .config import DATA
+
+STYLE_DIR = DATA / "style"
+CORPUS = STYLE_DIR / "corpus.jsonl"
+PROFILE = STYLE_DIR / "profile.json"
+
+
+# ---------------------------------------------------------------- settings from private.yaml
+def _settings() -> dict:
+    s = persona._load().get("style", {})
+    addrs = [a.lower() for a in s.get("my_addresses", [])]
+    me = (store.profile().get("personal", {}) or {}).get("email") if Path(DATA / "profile.yaml").exists() else None
+    if me:
+        addrs.append(me.lower())
+    return {"my_addresses": sorted(set(addrs)),
+            "local_only_sources": set(s.get("local_only_sources", ["uni"]))}
+
+
+# ---------------------------------------------------------------- cleanup
+_QUOTE_STARTS = [
+    re.compile(r"^On .{5,200}(\n.{0,200})?wrote:\s*$", re.M),          # Gmail / Apple
+    re.compile(r"^-{2,}\s*Original Message\s*-{2,}", re.M | re.I),     # Outlook
+    re.compile(r"^-{5,} Forwarded message -{5,}", re.M | re.I),
+    re.compile(r"^_{10,}\s*$", re.M),                                  # Outlook web divider
+    re.compile(r"^From: .+\n(Sent|Date): .+", re.M),                   # Outlook reply header
+]
+_SIGNOFF = re.compile(r"^(best|best regards|regards|kind regards|warm regards|thanks|thank you|"
+                      r"thanks again|many thanks|cheers|sincerely|yours sincerely|respectfully)[,!.]?\s*$",
+                      re.I | re.M)
+_JUNK_LINES = re.compile(r"^(sent from my \w+|get outlook for \w+).*$", re.I | re.M)
+
+
+def clean_email_body(text: str) -> str:
+    text = text.replace("\r\n", "\n")
+    cut = min([m.start() for rx in _QUOTE_STARTS if (m := rx.search(text))] + [len(text)])
+    text = text[:cut]
+    text = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(">"))
+    if "\n-- \n" in text:                      # standard signature delimiter
+        text = text.split("\n-- \n")[0]
+    text = _JUNK_LINES.sub("", text)
+    m = None
+    for m in _SIGNOFF.finditer(text):
+        pass
+    if m:                                       # keep sign-off + name line, drop the signature block
+        rest = text[m.end():].lstrip("\n").split("\n")
+        text = text[:m.end()] + ("\n" + rest[0] if rest and rest[0].strip() else "")
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _html_to_text(h: str) -> str:
+    h = re.sub(r"(?is)<(script|style).*?</\1>", "", h)
+    h = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", h)
+    return html.unescape(re.sub(r"<[^>]+>", "", h))
+
+
+def _body(msg) -> str:
+    plain, rich = None, None
+    for part in msg.walk() if msg.is_multipart() else [msg]:
+        ctype = part.get_content_type()
+        if part.get_content_disposition() == "attachment":
+            continue
+        try:
+            payload = part.get_payload(decode=True)
+            charset = part.get_content_charset() or "utf-8"
+            text = payload.decode(charset, "replace") if payload else ""
+        except Exception:
+            continue
+        if ctype == "text/plain" and plain is None:
+            plain = text
+        elif ctype == "text/html" and rich is None:
+            rich = _html_to_text(text)
+    return plain if plain is not None else (rich or "")
+
+
+def _hdr(v) -> str:
+    try:
+        return str(make_header(decode_header(v))) if v else ""
+    except Exception:
+        return str(v or "")
+
+
+def latex_to_text(src: str) -> list[str]:
+    """LaTeX source -> list of prose paragraphs (no preamble, math, citations or figures)."""
+    from pylatexenc.latex2text import LatexNodes2Text
+    src = re.sub(r"(?m)(?<!\\)%.*$", "", src)                                  # comments
+    if "\\begin{document}" in src:
+        src = src.split("\\begin{document}", 1)[1].split("\\end{document}", 1)[0]
+    src = re.sub(r"\\begin\{(figure|table|equation|align|algorithm|tabular|lstlisting|verbatim)\*?\}"
+                 r".*?\\end\{\1\*?\}", " ", src, flags=re.S)
+    src = re.sub(r"\\(cite|citep|citet|ref|eqref|label|autoref|cref|Cref)\*?(\[[^\]]*\])?\{[^}]*\}", "", src)
+    src = re.sub(r"\$\$.*?\$\$|\\\[.*?\\\]", " ", src, flags=re.S)
+    src = re.sub(r"\$[^$]{1,200}\$", "X", src)                                   # inline math -> X
+    src = re.sub(r"\\(bibliography|bibliographystyle|maketitle|tableofcontents)\b(\{[^}]*\})?", "", src)
+    text = LatexNodes2Text().latex_to_text(src)
+    paras = []
+    for p in re.split(r"\n\s*\n", text):
+        p = " ".join(l.strip() for l in p.split("\n") if l.strip() and not l.strip().startswith("§"))
+        if len(p.split()) >= 25:
+            paras.append(p)
+    return paras
+
+
+# ---------------------------------------------------------------- corpus
+def _load_corpus() -> list[dict]:
+    if not CORPUS.exists():
+        return []
+    return [json.loads(l) for l in CORPUS.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def _save_corpus(items: list[dict]) -> None:
+    STYLE_DIR.mkdir(parents=True, exist_ok=True)
+    CORPUS.write_text("\n".join(json.dumps(i, ensure_ascii=False) for i in items) + "\n", encoding="utf-8")
+
+
+def _audience(to: str, text: str) -> str:
+    t = text[:200].lower()
+    if re.search(r"\b(prof\.?|professor|dr\.)\s", t):
+        return "professor"
+    if re.search(r"\b(recruit|hiring|interview|position|application|role)\b", t):
+        return "recruiter"
+    return "academic" if to.endswith(".edu") else "general"
+
+
+def _add(items: list[dict], new: list[dict]) -> int:
+    have = {i["id"] for i in items}
+    added = [n for n in new if n["id"] not in have]
+    items.extend(added)
+    return len(added)
+
+
+def _protected_gate(found: list[dict], what: str) -> bool:
+    if not found:
+        return False
+    print(f"{len(found)} {what} match your protected keywords and were left out.")
+    return confidential.allow_read(f"{len(found)} protected {what}")
+
+
+def import_mbox(path: str | Path, source: str = "gmail", include_protected: bool = False) -> dict:
+    s = _settings()
+    if not s["my_addresses"]:
+        raise SystemExit("Add your email addresses under style.my_addresses in data/private.yaml first.")
+    local_only = source in s["local_only_sources"]
+    kept, protected, skipped = [], [], Counter()
+    for msg in mailbox.mbox(str(path)):
+        sender = parseaddr(msg.get("From", ""))[1].lower()
+        if sender not in s["my_addresses"]:
+            skipped["not sent by you"] += 1
+            continue
+        if msg.get_content_type() == "text/calendar" or "text/calendar" in str(msg.get("Content-Type", "")):
+            skipped["calendar"] += 1
+            continue
+        text = clean_email_body(_body(msg))
+        words = len(text.split())
+        if words < 12 or words > 1500:
+            skipped["too short/long"] += 1
+            continue
+        subject = _hdr(msg.get("Subject"))
+        to = ", ".join(a for _, a in getaddresses([msg.get("To", ""), msg.get("Cc", "")]))
+        try:
+            date = parsedate_to_datetime(msg.get("Date")).date().isoformat()
+        except Exception:
+            date = ""
+        item = {"id": hashlib.sha256(text.encode()).hexdigest()[:16], "source": source, "kind": "email",
+                "label": "mine", "local_only": local_only, "audience": _audience(to, text),
+                "subject": subject, "to_domain": to.split("@")[-1].split(",")[0] if "@" in to else "",
+                "date": date, "words": words, "text": text}
+        if confidential.is_confidential(" ".join([subject, to, text])):
+            protected.append(item)
+        else:
+            kept.append(item)
+    if include_protected and _protected_gate(protected, "emails"):
+        kept += protected
+    elif protected and not include_protected:
+        print(f"{len(protected)} emails matched your protected keywords and were left out.")
+    items = _load_corpus()
+    added = _add(items, kept)
+    _save_corpus(items)
+    return {"added": added, "skipped": dict(skipped), "protected_left_out": 0 if include_protected else len(protected),
+            "local_only": local_only}
+
+
+def import_overleaf(path: str | Path, label: str | None = None, include_protected: bool = False) -> dict:
+    path = Path(path)
+    label = label or ("ai" if path.name.lower().startswith("ai-") else
+                      "mine" if path.name.lower().startswith("mine-") else None)
+    if label not in ("mine", "ai"):
+        raise SystemExit("Say who wrote it: name the zip mine-*.zip / ai-*.zip, or pass --label mine|ai.")
+    paras, protected = [], []
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            if name.lower().endswith(".tex"):
+                for p in latex_to_text(z.read(name).decode("utf-8", "replace")):
+                    (protected if confidential.is_confidential(p) else paras).append(p)
+    if include_protected and protected and _protected_gate([{}] * len(protected), "paragraphs"):
+        paras += protected
+    new = [{"id": hashlib.sha256(p.encode()).hexdigest()[:16], "source": "overleaf", "kind": "document",
+            "label": label, "local_only": False, "audience": "academic", "subject": path.stem,
+            "date": "", "words": len(p.split()), "text": p} for p in paras]
+    items = _load_corpus()
+    added = _add(items, new)
+    _save_corpus(items)
+    return {"added": added, "label": label, "protected_left_out": 0 if include_protected else len(protected)}
+
+
+# ---------------------------------------------------------------- profile
+_WORD = re.compile(r"[A-Za-z']+")
+_SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def _tokens(t: str) -> list[str]:
+    return [w.lower() for w in _WORD.findall(t)]
+
+
+def _rate(items: list[dict], pattern: str) -> float:
+    words = sum(i["words"] for i in items) or 1
+    return round(sum(len(re.findall(pattern, i["text"])) for i in items) * 1000 / words, 2)
+
+
+def build_profile() -> dict:
+    items = _load_corpus()
+    mine = [i for i in items if i["label"] == "mine"]
+    ai = [i for i in items if i["label"] == "ai"]
+    if not mine:
+        raise SystemExit("No writing of yours imported yet.")
+    sents = [s for i in mine for s in _SENT.split(i["text"]) if s.strip()]
+    lens = sorted(len(s.split()) for s in sents)
+    first_lines = Counter(re.sub(r"[^\w ]", "", i["text"].split("\n")[0].split(",")[0]).strip().lower()
+                          for i in mine if i["kind"] == "email")
+    signoffs = Counter(m.group(1).lower() for i in mine if i["kind"] == "email"
+                       for m in [list(_SIGNOFF.finditer(i["text"]))[-1] if list(_SIGNOFF.finditer(i["text"])) else None] if m)
+    # Words you rarely use but the AI-written docs lean on: data-driven "AI tells".
+    cm, ca = Counter(w for i in mine for w in _tokens(i["text"])), Counter(w for i in ai for w in _tokens(i["text"]))
+    nm, na = sum(cm.values()) or 1, sum(ca.values()) or 1
+    ai_markers = sorted((w for w in ca if ca[w] >= 3 and len(w) > 3 and
+                         (ca[w] / na) / ((cm[w] + 0.5) / nm) > 6), key=lambda w: -ca[w])[:40]
+    prof = {
+        "samples": {"emails": sum(i["kind"] == "email" for i in mine),
+                    "documents": sum(i["kind"] == "document" for i in mine), "ai_documents": len(ai)},
+        "sentence_words": {"median": lens[len(lens) // 2] if lens else 0,
+                           "p90": lens[int(len(lens) * .9)] if lens else 0},
+        "per_1000_words": {"em_dash": _rate(mine, "—"), "semicolon": _rate(mine, ";"),
+                           "exclamation": _rate(mine, "!"), "contractions": _rate(mine, r"\b\w+'(t|re|ve|ll|m|s|d)\b"),
+                           "parentheses": _rate(mine, r"\(")},
+        "greetings": [g for g, _ in first_lines.most_common(6) if g and len(g.split()) <= 3],
+        "signoffs": [s for s, _ in signoffs.most_common(5)],
+        "ai_markers_from_your_ai_docs": ai_markers,
+    }
+    STYLE_DIR.mkdir(parents=True, exist_ok=True)
+    PROFILE.write_text(json.dumps(prof, indent=2), encoding="utf-8")
+    return prof
+
+
+def profile() -> dict:
+    return json.loads(PROFILE.read_text(encoding="utf-8")) if PROFILE.exists() else build_profile()
+
+
+# ---------------------------------------------------------------- similar examples (small TF-IDF)
+def similar(query: str, k: int = 4, allow_local_only: bool = False, kind: str | None = None) -> list[dict]:
+    items = [i for i in _load_corpus() if i["label"] == "mine"
+             and (allow_local_only or not i["local_only"]) and (kind is None or i["kind"] == kind)]
+    if not items:
+        return []
+    docs = [Counter(_tokens(i["subject"] + " " + i["text"])) for i in items]
+    df = Counter(w for d in docs for w in d)
+    n = len(docs)
+    idf = {w: math.log((n + 1) / (c + 1)) + 1 for w, c in df.items()}
+
+    def vec(c):
+        v = {w: (1 + math.log(f)) * idf.get(w, 1.0) for w, f in c.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1
+        return {w: x / norm for w, x in v.items()}
+    q = vec(Counter(_tokens(query)))
+    scored = sorted(((sum(q.get(w, 0) * x for w, x in vec(d).items()), i) for d, i in zip(docs, items)),
+                    key=lambda t: -t[0])
+    return [i for s, i in scored[:k] if s > 0] or [i for _, i in scored[:k]]
+
+
+# ---------------------------------------------------------------- AI tells
+AI_PHRASES = [
+    r"\bdelve\b", r"\btapestry\b", r"\bin today's (fast-paced|rapidly)", r"i hope this (email|message) finds you well",
+    r"\bit is worth noting\b", r"\bplays? a (crucial|pivotal|vital) role\b", r"\bnavigat\w+ the complexit",
+    r"\bseamless(ly)?\b", r"\bshowcas\w+", r"\bunderscor\w+", r"\bpivotal\b", r"\brealm\b", r"\bfoster\w*\b",
+    r"\bembark\w*\b", r"\btestament to\b", r"\bi am writing to express\b", r"\bunwavering\b",
+    r"\bcutting-edge\b", r"\bgame[- ]chang\w+", r"^(certainly|absolutely|great question)[!,.]", r"\bmoreover\b",
+    r"\bfurthermore\b", r"\bin conclusion\b", r"\bnot only\b.{1,80}\bbut also\b", r"\bleverag\w+",
+    r"\bresonat\w+", r"\bmeticulous\w*", r"\bintricac\w+", r"\bever-evolving\b", r"\bholistic\b",
+]
+
+
+def lint(text: str) -> list[str]:
+    """Things in a draft that read as AI-written or unlike the owner. Empty list = clean."""
+    issues = []
+    low = text.lower()
+    for rx in AI_PHRASES:
+        if (m := re.search(rx, low, re.M)):
+            issues.append(f"AI-sounding phrase: \"{m.group(0)}\"")
+    try:
+        prof = profile()
+    except SystemExit:
+        prof = None
+    words = len(text.split()) or 1
+    dash = text.count("—") * 1000 / words
+    if prof:
+        if dash > max(2.0, prof["per_1000_words"]["em_dash"] * 3):
+            issues.append(f"Too many em dashes for your style ({text.count('—')}).")
+        for w in prof.get("ai_markers_from_your_ai_docs", []):
+            if re.search(rf"\b{re.escape(w)}\b", low):
+                issues.append(f"Word your AI-written docs overuse and you don't: \"{w}\"")
+        lens = [len(s.split()) for s in _SENT.split(text) if s.strip()]
+        if lens and sorted(lens)[len(lens) // 2] > prof["sentence_words"]["p90"]:
+            issues.append("Sentences are much longer than you usually write.")
+    elif dash > 2.0:
+        issues.append(f"Lots of em dashes ({text.count('—')}).")
+    if len(re.findall(r"\b\w+, \w+,? and \w+\b", text)) >= 3:
+        issues.append("Several lists of three (a common AI rhythm).")
+    return issues
+
+
+# ---------------------------------------------------------------- drafting in the owner's voice
+def _style_brief(prof: dict) -> str:
+    p = prof["per_1000_words"]
+    return (f"Median sentence length {prof['sentence_words']['median']} words. "
+            f"Per 1000 words: em dashes {p['em_dash']}, semicolons {p['semicolon']}, exclamations "
+            f"{p['exclamation']}, contractions {p['contractions']}. Usual greetings: "
+            f"{', '.join(prof['greetings']) or 'n/a'}. Usual sign-offs: {', '.join(prof['signoffs']) or 'n/a'}.")
+
+
+def draft(request: str, kind: str = "email") -> dict:
+    """Write something the way the owner would. Never sends anything."""
+    from . import llm
+    prof = profile()
+    examples = similar(request, k=4, allow_local_only=False, kind=kind if kind in ("email", "document") else None)
+    shots = "\n\n".join(f"<example subject=\"{e['subject']}\" audience=\"{e['audience']}\">\n{e['text'][:1500]}\n</example>"
+                        for e in examples)
+    avoid = ", ".join(prof.get("ai_markers_from_your_ai_docs", [])[:20])
+    system = (f"You write as {persona.owner()['name']}, in their own voice. Match the examples' tone, "
+              "sentence length, greetings and sign-offs. Write like a person, not an assistant: no stock "
+              "phrases, no filler, no lists of three for rhythm, no em dashes unless the examples use them. "
+              "Use only facts given in the request or examples. " + confidential.RULE_FOR_CLAUDE)
+    prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
+              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:\n{shots or '(none matched)'}\n\n"
+              f"Write this {kind}: {request}\nReturn only the {kind} text.")
+    text = llm.ask("writing", prompt, system=system, effort="medium")
+    issues = lint(text)
+    if issues:
+        text = llm.ask("writing", f"Revise this {kind} to fix these issues while keeping the same voice "
+                       f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
+                       + f"\n\n{text}", system=system, effort="low")
+        issues = lint(text)
+    confidential.assert_clean(text, "The draft")
+    return {"text": text, "issues_left": issues, "examples_used": [e["subject"] for e in examples]}
+
+
+def stats() -> dict:
+    items = _load_corpus()
+    c = Counter((i["source"], i["label"]) for i in items)
+    return {"total": len(items), "by_source_label": {f"{s}/{l}": n for (s, l), n in sorted(c.items())},
+            "local_only": sum(i["local_only"] for i in items),
+            "words_mine": sum(i["words"] for i in items if i["label"] == "mine")}
+# Cups_Y1106
