@@ -82,6 +82,19 @@ def main(argv: list[str]) -> None:
         daily()
     elif cmd == "style":
         style_cmd(rest)
+    elif cmd == "notify" and rest[:1] == ["setup"]:
+        from . import vault
+        topic = vault.open_vault()["secrets"].get("ntfy_topic")
+        if not topic:
+            print("No ntfy topic in the vault yet: run  lulu vault set ntfy_topic")
+            return
+        print("Phone alerts come through the free ntfy app. On your phone:\n"
+              "  1. Install 'ntfy' from the App Store.\n"
+              "  2. Tap +, and enter this topic (server: ntfy.sh):\n\n"
+              f"       {topic}\n\n"
+              "  3. Allow notifications when it asks.\n"
+              "Keep the topic private: anyone who knows it can read Lulu's alerts.\n"
+              "Then test it:  lulu notify")
     elif cmd == "notify":
         from . import vault
         vault.notify(rest[0] if rest else "Test notification from Lulu",
