@@ -1,0 +1,230 @@
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUp02Icon, StopIcon } from '@hugeicons/core-free-icons'
+import CallChip, { type CallChipIcon } from './rb/CallChip'
+import AgentGate from './rb/AgentGate'
+import ThoughtLine from './rb/ThoughtLine'
+import { Button, Icon, Kbd, Markdown, MOD } from './ui'
+import { fmtDuration, useElapsed, type ChatItem, type Lulu, type ToolItem } from './useLulu'
+
+const EXPECTED: Record<string, number> = {
+  scan_jobs: 120000, research_digest: 60000, update_resume: 45000, apply_to: 120000,
+  web_search: 4000, add_calendar_events: 8000,
+}
+const ICON: Record<string, CallChipIcon> = {
+  web_search: 'search', scan_jobs: 'search', research_digest: 'search', latest_digests: 'file',
+  get_grades: 'file', get_resume: 'file', list_applications: 'file',
+  update_resume: 'edit', remember: 'edit', apply_to: 'edit', add_calendar_events: 'edit',
+}
+
+function briefArg(t: ToolItem) {
+  if (!t.detail) return ''
+  try {
+    const v = JSON.parse(t.detail)
+    return String(Object.values(v)[0] ?? '').slice(0, 60)
+  } catch { return t.detail.slice(0, 60) }
+}
+
+/** One-line tool step; click to see what went in and what came out. */
+export function ToolStep({ t }: { t: ToolItem }) {
+  const [open, setOpen] = useState(false)
+  const status = t.ended === undefined ? 'running' : t.ok === false ? 'error' : 'done'
+  const took = t.ended !== undefined ? fmtDuration(t.ended - t.started) : ''
+  return (
+    <div className="max-w-full">
+      <button onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="flex items-center gap-2 max-w-full rounded-lg text-left group">
+        <CallChip icon={ICON[t.name] ?? 'terminal'} name={t.label} argument={briefArg(t)}
+          status={status} expectedMs={EXPECTED[t.name] ?? 5000} size={26} radius={7}
+          surfaceColor="var(--color-raised)" color="var(--color-ink-2)" progressColor="var(--color-space-hover)"
+          doneColor="var(--color-ok)" errorColor="var(--color-bad)" showTimer={status === 'running'}
+          className="max-w-[min(520px,80vw)] font-mono text-[12px]" />
+        {took && <span className="font-mono num text-[11px] text-faint">{took}</span>}
+        <span className={`text-faint text-[11px] transition-transform duration-150 ease-out ${open ? 'rotate-90' : ''}`}>›</span>
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+        <div className="overflow-hidden min-h-0">
+          <div className="pt-1.5 pb-0.5"><div className="ml-1 rounded-md border border-line bg-surface font-mono text-[11.5px] leading-relaxed">
+            {t.detail && <div className="px-3 py-2 border-b border-line"><span className="text-faint">input </span>
+              <span className="text-ink-2 break-all">{t.detail}</span></div>}
+            <pre className="px-3 py-2 max-h-64 overflow-auto whitespace-pre-wrap text-ink-2">
+              {t.output ?? 'running…'}
+            </pre>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Lulu asking you something: approvals, choices, "tell me when you're done". */
+export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: 'ask' }>; onAnswer: (v: unknown) => void }) {
+  const { ask, answer } = item
+  const [picked, setPicked] = useState<number[]>(() => (ask.options ?? []).map((_, i) => i))
+  const [sent, setSent] = useState(false)
+  const done = answer !== undefined || sent
+  const reply = (v: unknown) => { setSent(true); onAnswer(v) }
+
+  if (answer !== undefined) {
+    const txt = ask.kind === 'multi'
+      ? (Array.isArray(answer) && answer.length ? `Applied ${answer.map(i => Number(i) + 1).join(', ')}` : 'Chose none')
+      : ask.kind === 'continue' ? (ask.yes ?? 'Done')
+      : answer === 'yes' ? (ask.yes ?? 'Yes') : (ask.no ?? 'No')
+    return (
+      <div className="text-[12.5px] text-mute flex items-baseline gap-2 py-0.5">
+        <span className={answer === 'no' || (Array.isArray(answer) && !answer.length) ? 'text-faint' : 'text-ok'}>●</span>
+        <span className="truncate">{ask.question}</span><span className="text-faint">→</span>
+        <span className="text-ink-2 whitespace-nowrap">{txt}</span>
+      </div>
+    )
+  }
+
+  // Confidential-read requests get the React Bits access gate.
+  if (ask.kind === 'yesno' && /^Allow Lulu to read/i.test(ask.question)) {
+    return (
+      <AgentGate title={ask.question} description={ask.detail ?? ''} showScope={false} reversible={false}
+        width={380} radius={12} folderColor="var(--color-accent)" surfaceColor="var(--color-raised)"
+        color="var(--color-ink)" onDecision={d => d && reply(d === 'allow' ? 'yes' : 'no')} />
+    )
+  }
+
+  return (
+    <div className="rounded-lg border border-line-strong bg-surface" data-ask={ask.id}>
+      <div className="px-3.5 pt-3 pb-2 font-medium text-[13.5px] max-md:text-[15px]">{ask.question}</div>
+      {ask.detail && (
+        <pre className="mx-3.5 mb-3 px-3 py-2 rounded-md bg-canvas border border-line whitespace-pre-wrap font-sans text-[13px] max-md:text-[14px] text-ink-2 max-h-72 overflow-auto">{ask.detail}</pre>
+      )}
+      {ask.kind === 'multi' && (
+        <div className="mx-3.5 mb-3 flex flex-col divide-y divide-line border border-line rounded-md">
+          {(ask.options ?? []).map((o, i) => (
+            <label key={i} className="flex gap-2.5 px-3 py-2 cursor-pointer hover:bg-raised transition-colors duration-150">
+              <input type="checkbox" className="mt-[3px] accent-[var(--color-accent)]" disabled={done}
+                checked={picked.includes(i)}
+                onChange={e => setPicked(p => e.target.checked ? [...p, i] : p.filter(x => x !== i))} />
+              <span className="whitespace-pre-wrap text-[13px] max-md:text-[14px]">
+                <span className="font-mono text-faint mr-1.5 num">{i + 1}</span>{o}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2 px-3.5 pb-3">
+        {ask.kind === 'multi' ? (<>
+          <Button variant="primary" disabled={done || !picked.length} onClick={() => reply(picked.sort((a, b) => a - b))}>
+            Apply {picked.length} selected</Button>
+          <Button disabled={done} onClick={() => reply([])}>None</Button>
+        </>) : ask.kind === 'continue' ? (
+          <Button variant="primary" disabled={done} onClick={() => reply('ok')}>{ask.yes ?? 'Done'}</Button>
+        ) : (<>
+          <Button variant="primary" disabled={done} onClick={() => reply('yes')}>{ask.yes ?? 'Yes'}</Button>
+          <Button disabled={done} onClick={() => reply('no')}>{ask.no ?? 'No'}</Button>
+        </>)}
+      </div>
+    </div>
+  )
+}
+
+function Working({ lulu }: { lulu: Lulu }) {
+  const elapsed = useElapsed(lulu.turnStart, lulu.busy)
+  const steps = lulu.steps.slice(-3).map(s => s.label)
+  const waiting = lulu.pending.length > 0
+  return (
+    <ThoughtLine working={!waiting} label={lulu.stopping ? 'Stopping after this step' : waiting ? 'Waiting for you' : 'Working'} doneLabel="Waiting for you"
+      elapsed={elapsed} showTimer steps={steps} glyph="dot" color="var(--color-mute)" glyphColor="var(--color-accent)"
+      fontSize={12.5} className="font-mono num" />
+  )
+}
+
+export function ChatStream({ lulu }: { lulu: Lulu }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [lulu.items, lulu.busy])
+
+  return (
+    <div ref={scroller} onScroll={e => {
+      const el = e.currentTarget
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    }} className="flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[760px] px-5 max-md:px-4 py-6 flex flex-col gap-3.5">
+        {lulu.items.length === 0 && (
+          <div className="text-mute text-[13px] max-md:text-[15px] pt-2">
+            No messages yet. Type below, or press <Kbd>{MOD} K</Kbd> for commands.
+          </div>
+        )}
+        {lulu.items.map(it => {
+          switch (it.kind) {
+            case 'user': return (
+              <div key={it.key} className="self-end max-w-[85%] rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[14px] max-md:text-[15px]">{it.text}</div>)
+            case 'assistant': return <div key={it.key}><Markdown text={it.text} /></div>
+            case 'info': return (
+              <div key={it.key} className="border-l-2 border-line-strong pl-3 text-ink-2 text-[13px]"><Markdown text={it.text} /></div>)
+            case 'error': return (
+              <div key={it.key} className="border-l-2 border-bad pl-3 font-mono text-[12px] text-bad">{it.text}</div>)
+            case 'tool': return <ToolStep key={it.key} t={it} />
+            case 'ask': return <Approval key={it.key} item={it} onAnswer={v => lulu.answer(it.ask.id, v)} />
+            case 'aborted': return <div key={it.key} className="font-mono text-[11.5px] text-faint">— stopped —</div>
+          }
+        })}
+        {lulu.busy && <Working lulu={lulu} />}
+      </div>
+    </div>
+  )
+}
+
+export type ComposerHandle = { fill: (text: string) => void; focus: () => void }
+
+export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boolean }>(function Composer({ lulu, compact }, ref) {
+  const [text, setText] = useState('')
+  const ta = useRef<HTMLTextAreaElement>(null)
+  useImperativeHandle(ref, () => ({
+    fill: (t: string) => { setText(t); requestAnimationFrame(() => { ta.current?.focus(); ta.current?.setSelectionRange(t.length, t.length) }) },
+    focus: () => ta.current?.focus(),
+  }))
+  useEffect(() => {   // grow with content, up to a cap; the bar is anchored so the page doesn't jump
+    const el = ta.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = Math.min(200, el.scrollHeight) + 'px'
+  }, [text])
+
+  const submit = async () => {
+    const t = text.trim()
+    if (!t || lulu.busy) return
+    setText('')
+    await lulu.send(t)
+  }
+
+  return (
+    <div className="border-t border-line bg-canvas safe-b">
+      <div className="mx-auto max-w-[760px] px-5 max-md:px-3 pt-3 pb-2">
+        <div className="flex items-end gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150">
+          <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
+            placeholder={lulu.busy ? 'Lulu is working…' : 'Ask Lulu to find jobs, apply, update your resume…'}
+            className="flex-1 resize-none bg-transparent outline-none text-[14px] max-md:text-[16px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+              else if (e.key === 'ArrowUp' && !text && lulu.lastPrompt) { e.preventDefault(); setText(lulu.lastPrompt) }
+              else if (e.key === 'Escape' && lulu.busy) { e.preventDefault(); lulu.abort() }
+            }} />
+          {lulu.busy
+            ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
+                className="size-8 max-md:size-9 grid place-items-center rounded-md bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">
+                <Icon icon={StopIcon} size={15} /></button>
+            : <button onClick={submit} disabled={!text.trim()} aria-label="Send"
+                className="size-8 max-md:size-9 grid place-items-center rounded-md bg-accent text-accent-ink hover:bg-accent-hover disabled:bg-raised disabled:text-faint transition-colors duration-150">
+                <Icon icon={ArrowUp02Icon} size={16} /></button>}
+        </div>
+        {!compact && (
+          <div className="flex gap-3 pt-1.5 px-1 text-[11px] text-faint max-md:hidden">
+            <span><Kbd>↵</Kbd> send</span><span><Kbd>⇧ ↵</Kbd> new line</span>
+            <span><Kbd>↑</Kbd> edit last</span><span><Kbd>Esc</Kbd> stop</span>
+            <span className="ml-auto"><Kbd>{MOD} K</Kbd> commands</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+})
+// Cups_Y1106

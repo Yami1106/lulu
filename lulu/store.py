@@ -1,0 +1,86 @@
+"""Local memory: profile, JSON state, notes, and the job tracker CSV."""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import json
+from pathlib import Path
+
+import yaml
+
+from .config import JOB_TRACKER, MEMORY, PROFILE_FILE
+
+TRACKER_COLS = ["Priority", "Type", "Company", "Role", "Location", "Status", "Link", "Notes"]
+
+
+def today() -> str:
+    return dt.date.today().isoformat()
+
+
+def profile() -> dict:
+    return yaml.safe_load(PROFILE_FILE.read_text(encoding="utf-8"))
+
+
+def profile_text() -> str:
+    return PROFILE_FILE.read_text(encoding="utf-8")
+
+
+def load(name: str, default=None):
+    p = MEMORY / f"{name}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+
+
+def save(name: str, obj) -> Path:
+    p = MEMORY / f"{name}.json"
+    p.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+NOTES = MEMORY / "notes.md"
+
+
+def remember(note: str) -> None:
+    with NOTES.open("a", encoding="utf-8") as f:
+        f.write(f"- ({today()}) {note.strip()}\n")
+
+
+def notes() -> str:
+    return NOTES.read_text(encoding="utf-8") if NOTES.exists() else ""
+
+
+def notes_public() -> str:
+    """Notes with any protected (confidential) lines removed (used for applications/resume)."""
+    from .confidential import is_confidential
+    return "".join(l for l in notes().splitlines(keepends=True) if not is_confidential(l))
+
+
+def tracker_rows() -> list[dict]:
+    if not JOB_TRACKER.exists():
+        return []
+    with JOB_TRACKER.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def tracker_add(row: dict) -> None:
+    new = not JOB_TRACKER.exists()
+    rows = tracker_rows()
+    row = {c: row.get(c, "") for c in TRACKER_COLS}
+    if not row["Priority"]:
+        nums = [int(r["Priority"]) for r in rows if str(r.get("Priority", "")).isdigit()]
+        row["Priority"] = str(max(nums, default=0) + 1)
+    with JOB_TRACKER.open("a", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=TRACKER_COLS)
+        if new:
+            w.writeheader()
+        w.writerow(row)
+
+
+def already_tracked(company: str, role: str, link: str = "") -> bool:
+    c, r = company.lower().strip(), role.lower().strip()
+    for row in tracker_rows():
+        if link and row.get("Link", "").strip() == link.strip():
+            return True
+        if row.get("Company", "").lower().strip() == c and row.get("Role", "").lower().strip() == r:
+            return True
+    return False
+# Cups_Y1106

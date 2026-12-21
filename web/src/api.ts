@@ -1,0 +1,64 @@
+// Talking to Lulu's local server. Desktop: per-start token. Phone: paired device key.
+
+declare global {
+  interface Window { LULU_TOKEN?: string }
+}
+
+const DEVICE_KEY = 'lulu.device'
+const token = (window.LULU_TOKEN && !window.LULU_TOKEN.startsWith('__')) ? window.LULU_TOKEN : ''
+
+export const isDesktop = !!token
+export const isStandalone =
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (navigator as unknown as { standalone?: boolean }).standalone === true
+
+export function deviceKey(): string { return localStorage.getItem(DEVICE_KEY) ?? '' }
+export function forgetDevice() { localStorage.removeItem(DEVICE_KEY) }
+
+export class NotPaired extends Error {}
+
+export async function api<T = unknown>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers['X-Lulu-Token'] = token
+  else headers['X-Lulu-Device'] = deviceKey()
+  const res = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers, signal,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401) throw new NotPaired()
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok && res.status !== 409) throw new Error((data as { error?: string }).error ?? res.statusText)
+  return data as T
+}
+
+export async function pair(code: string): Promise<boolean> {
+  const res = await fetch('/api/pair', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone' }),
+  })
+  if (!res.ok) return false
+  const { key } = await res.json()
+  localStorage.setItem(DEVICE_KEY, key)
+  return true
+}
+
+// ---- types shared by the panels
+export type LuluEvent =
+  | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string }
+  | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
+  | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
+  | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue';
+      question: string; detail?: string; yes?: string; no?: string; options?: string[] }
+  | { seq: number; at: number; type: 'answered'; id: string; answer: unknown }
+  | { seq: number; at: number; type: 'done' | 'aborted' | 'stopping' }
+
+export type AskEvent = Extract<LuluEvent, { type: 'ask' }>
+
+export interface Status {
+  gpa: number | null
+  models: Record<string, string>
+  available: Record<string, { id: string; price: string; note: string }>
+  tasks: Record<string, string>
+}
+// Cups_Y1106

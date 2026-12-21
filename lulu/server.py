@@ -1,0 +1,437 @@
+"""Lulu's app server: the desktop window and the iPhone app both talk to this.
+
+It listens on 127.0.0.1 only. The iPhone reaches it through Tailscale (`tailscale serve`),
+which adds HTTPS and only lets your own devices in. On top of that:
+  - the desktop window gets a fresh secret token on every start (other websites can't read it);
+  - a phone must be paired with a 6-digit code shown on the desktop (10 minutes, 5 tries),
+    then sends its own device key, which you can revoke any time.
+
+Start it from the Lulu icon, or:  python -m lulu.server
+"""
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import mimetypes
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import confidential, models, store, ui
+from .config import DATA, DIGESTS, EDGE
+
+PORT = 8765
+WEB = Path(__file__).with_name("webdist")      # built React app (npm run build in /web)
+LOG = DATA / "lulu_window.log"
+DEVICES = DATA / "devices.json"
+TOKEN = secrets.token_urlsafe(24)
+LOCAL_HOSTS = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+TAILSCALE = Path(r"C:\Program Files\Tailscale\tailscale.exe")
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("text/javascript", ".js")
+
+
+# ---------------------------------------------------------------- devices / pairing
+def _h(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _devices() -> dict:
+    return json.loads(DEVICES.read_text(encoding="utf-8")) if DEVICES.exists() else {"devices": []}
+
+
+def _save_devices(d: dict) -> None:
+    DEVICES.write_text(json.dumps(d, indent=2), encoding="utf-8")
+
+
+def phone_host() -> str | None:
+    """This PC's Tailscale HTTPS name, e.g. my-laptop.tail1234.ts.net."""
+    exe = shutil.which("tailscale") or (str(TAILSCALE) if TAILSCALE.exists() else None)
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "status", "--json"], capture_output=True, text=True,
+                             timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        name = json.loads(out.stdout)["Self"]["DNSName"].rstrip(".")
+        return name or None
+    except Exception:
+        return None
+
+
+class Pairing:
+    def __init__(self):
+        self.code, self.expires, self.tries = None, 0.0, 0
+        self.lock = threading.Lock()
+
+    def start(self) -> dict:
+        with self.lock:
+            self.code = f"{secrets.randbelow(10**6):06d}"
+            self.expires, self.tries = time.time() + 600, 0
+        host = phone_host()
+        return {"code": self.code, "expires": self.expires,
+                "url": f"https://{host}/" if host else None, "host": host}
+
+    def redeem(self, code: str, name: str) -> str | None:
+        with self.lock:
+            if not self.code or time.time() > self.expires:
+                return None
+            self.tries += 1
+            if self.tries > 5:
+                self.code = None          # too many guesses: this code is dead
+                return None
+            if not secrets.compare_digest(str(code).strip(), self.code):
+                return None
+            self.code = None              # one use only
+        key = secrets.token_urlsafe(32)
+        d = _devices()
+        d["devices"].append({"id": secrets.token_hex(4), "name": (name or "iPhone")[:40],
+                             "hash": _h(key), "paired": store.today(), "last_seen": store.today()})
+        _save_devices(d)
+        return key
+
+
+def device_ok(key: str) -> bool:
+    if not key:
+        return False
+    d, hk, hit = _devices(), _h(key), False
+    for dev in d["devices"]:
+        if secrets.compare_digest(dev["hash"], hk):
+            hit = True
+            if dev.get("last_seen") != store.today():
+                dev["last_seen"] = store.today()
+                _save_devices(d)
+            break
+    return hit
+
+
+# ---------------------------------------------------------------- conversation session
+class Session:
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.events: list[dict] = []
+        self.busy = False
+        self.task: dict | None = None
+        self.pending: dict[str, dict] = {}
+        self.ids = itertools.count(1)
+        self.stop = threading.Event()
+        self.new_conversation()
+
+    def new_conversation(self):
+        from .chat import Lulu
+        self.lulu = Lulu()
+        with self.cond:
+            self.epoch = secrets.token_hex(4)   # windows notice a new conversation by this
+            self.events = []
+            self.cond.notify_all()
+
+    # bridge used by ui.py
+    def emit(self, event: dict) -> None:
+        with self.cond:
+            event["seq"] = len(self.events)
+            event["at"] = time.time()
+            self.events.append(event)
+            self.cond.notify_all()
+
+    def ask(self, question: dict):
+        if self.stop.is_set():
+            return _declined(question.get("kind"))
+        qid = f"q{next(self.ids)}"
+        slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind")}
+        self.pending[qid] = slot
+        self.emit({"type": "ask", "id": qid, **question})
+        slot["done"].wait()
+        self.pending.pop(qid, None)
+        return slot["answer"]
+
+    def answer(self, qid: str, answer) -> bool:
+        slot = self.pending.get(qid)
+        if not slot or slot["done"].is_set():
+            return False
+        slot["answer"] = answer
+        self.emit({"type": "answered", "id": qid, "answer": answer})
+        slot["done"].set()
+        return True
+
+    def abort(self) -> None:
+        if not self.busy:
+            return
+        self.stop.set()
+        self.emit({"type": "stopping"})          # wakes every window so it can show "Stopping..."
+        for qid, slot in list(self.pending.items()):   # a stop counts as "no" to every open question
+            self.answer(qid, _declined(slot["kind"]))
+
+    def start_turn(self, text: str) -> bool:
+        with self.cond:
+            if self.busy:
+                return False
+            self.busy = True
+        self.stop.clear()
+        self.task = {"title": text[:120], "started": time.time()}
+        self.emit({"type": "user", "text": text})
+        threading.Thread(target=self._turn, args=(text,), daemon=True).start()
+        return True
+
+    def _turn(self, text: str):
+        s = self
+
+        class WindowHooks:
+            def text(self, t): s.emit({"type": "assistant", "text": t})
+            def tool_start(self, tid, name, label, detail):
+                s.emit({"type": "tool_start", "id": tid, "name": name, "label": label, "detail": detail})
+            def tool_end(self, tid, ok, output):
+                s.emit({"type": "tool_end", "id": tid, "ok": ok, "output": output})
+            def stopped(self): return s.stop.is_set()
+
+        try:
+            self.lulu.turn(text, WindowHooks())
+            if self.stop.is_set():
+                self.emit({"type": "aborted"})
+        except Exception as e:
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(traceback.format_exc() + "\n")
+            self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
+        finally:
+            with self.cond:
+                self.busy = False
+            self.task = None
+            self.emit({"type": "done"})
+
+    def wait_events(self, since: int, timeout: float = 25.0) -> list[dict]:
+        with self.cond:
+            if since > len(self.events):        # conversation was reset under this window
+                return []
+            if len(self.events) == since:
+                self.cond.wait(timeout)
+            return self.events[since:]
+
+
+def _declined(kind):
+    return [] if kind == "multi" else ("ok" if kind == "continue" else "no")
+
+
+SESSION: Session | None = None
+PAIRING = Pairing()
+
+
+# ---------------------------------------------------------------- data for the panels
+def _mtime(p: Path):
+    return p.stat().st_mtime if p.exists() else None
+
+
+def status() -> dict:
+    g = store.load("grades") or {}
+    return {"gpa": g.get("gpa"), "models": models.load(),
+            "available": {k: {"id": v["id"], "price": v["price"], "note": v["note"]}
+                          for k, v in models.MODELS.items()},
+            "tasks": models.TASKS}
+
+
+def state() -> dict:
+    pending = [e for e in SESSION.events if e["type"] == "ask" and e["id"] in SESSION.pending]
+    steps = [e for e in SESSION.events if e["type"] in ("tool_start", "tool_end")][-40:]
+    return {"busy": SESSION.busy, "task": SESSION.task, "pending": pending, "steps": steps}
+
+
+def memory() -> dict:
+    gh = store.load("github") or {"repos": []}
+    repos = [{k: r.get(k) for k in ("name", "description", "language", "pushed_at", "private", "url")}
+             for r in gh["repos"]
+             if not confidential.is_confidential(f"{r['name']} {r.get('description', '')}")]
+    return {"profile": store.profile_text(), "grades": store.load("grades"),
+            "notes": store.notes_public(), "github": {"synced": gh.get("synced"), "repos": repos}}
+
+
+def digests() -> dict:
+    def read(name):
+        p = DIGESTS / name
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+    return {"jobs": read("jobs_latest.md"), "jobs_updated": _mtime(DIGESTS / "jobs_latest.md"),
+            "research": read("research_latest.md"),
+            "research_updated": _mtime(DIGESTS / "research_latest.md")}
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    @property
+    def host(self) -> str:
+        return self.headers.get("Host", "").lower()
+
+    def is_local(self) -> bool:
+        return self.host in LOCAL_HOSTS
+
+    def is_phone_host(self) -> bool:
+        # Tailscale serve forwards https://<pc>.<tailnet>.ts.net to us with that Host.
+        return self.host.split(":")[0].endswith(".ts.net")
+
+    def authed(self) -> bool:
+        if self.is_local():
+            return secrets.compare_digest(self.headers.get("X-Lulu-Token", ""), TOKEN)
+        if self.is_phone_host():
+            return device_ok(self.headers.get("X-Lulu-Device", ""))
+        return False
+
+    def send(self, code: int, body, ctype="application/json", cache="no-store"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self) -> dict:
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    # static files + index.html with the desktop token
+    def static(self, path: str):
+        if not WEB.exists():
+            return self.send(500, b"Lulu's interface isn't built yet (run npm run build in web/).",
+                             "text/plain")
+        rel = path.lstrip("/") or "index.html"
+        f = (WEB / rel).resolve()
+        if WEB.resolve() not in f.parents and f != WEB.resolve() or not f.is_file():
+            f = WEB / "index.html"          # single-page app: unknown paths get the app
+        if f.name == "index.html":
+            html = f.read_text(encoding="utf-8").replace(
+                "__LULU_TOKEN__", TOKEN if self.is_local() else "")
+            return self.send(200, html.encode(), "text/html; charset=utf-8")
+        ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        cache = "public, max-age=31536000, immutable" if "/assets/" in f.as_posix() else "no-cache"
+        return self.send(200, f.read_bytes(), ctype, cache)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/api/ping":
+            return self.send(200, {"lulu": True})
+        if not (self.is_local() or self.is_phone_host()):
+            return self.send(403, {"error": "forbidden"})
+        if not url.path.startswith("/api/"):
+            return self.static(url.path)
+        if not self.authed():
+            return self.send(401, {"error": "not paired"})
+        q = parse_qs(url.query)
+        routes = {
+            "/api/status": status, "/api/state": state, "/api/memory": memory,
+            "/api/digests": digests,
+            "/api/applications": lambda: {"rows": store.tracker_rows()},
+        }
+        if url.path == "/api/events":
+            since = int(q.get("since", ["0"])[0])
+            evs = SESSION.wait_events(since)
+            return self.send(200, {"events": evs, "busy": SESSION.busy, "epoch": SESSION.epoch,
+                                   "stopping": SESSION.busy and SESSION.stop.is_set()})
+        if url.path == "/api/devices" and self.is_local():
+            return self.send(200, {"devices": [{k: v for k, v in d.items() if k != "hash"}
+                                               for d in _devices()["devices"]],
+                                   "host": phone_host()})
+        if url.path in routes:
+            return self.send(200, routes[url.path]())
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if not (self.is_local() or self.is_phone_host()):
+            return self.send(403, {"error": "forbidden"})
+        if path == "/api/pair" and self.is_phone_host():      # the one unauthenticated call
+            b = self.body()
+            key = PAIRING.redeem(str(b.get("code", "")), str(b.get("name", "")))
+            return self.send(200 if key else 403, {"key": key} if key else {"error": "wrong or expired code"})
+        if not self.authed():
+            return self.send(401, {"error": "not paired"})
+        b = self.body()
+        if path == "/api/chat":
+            text = str(b.get("text", "")).strip()
+            if not text:
+                return self.send(400, {"error": "empty"})
+            ok = SESSION.start_turn(text)
+            return self.send(200 if ok else 409, {"ok": ok})
+        if path == "/api/answer":
+            return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})
+        if path == "/api/abort":
+            SESSION.abort()
+            return self.send(200, {"ok": True})
+        if path == "/api/new":
+            if SESSION.busy:
+                return self.send(409, {"ok": False})
+            SESSION.new_conversation()
+            return self.send(200, {"ok": True})
+        if path == "/api/models":
+            try:
+                models.set_model(str(b.get("task")), str(b.get("model")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, status())
+        # desktop-only controls
+        if self.is_local():
+            if path == "/api/pair/start":
+                return self.send(200, PAIRING.start())
+            if path == "/api/devices/revoke":
+                d = _devices()
+                d["devices"] = [x for x in d["devices"] if x["id"] != b.get("id")]
+                _save_devices(d)
+                return self.send(200, {"ok": True})
+            if path == "/api/quit":
+                self.send(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+        self.send(404, {"error": "not found"})
+
+
+def open_window():
+    url = f"http://127.0.0.1:{PORT}/"
+    if EDGE.exists():
+        subprocess.Popen([str(EDGE), f"--app={url}", "--window-size=1280,860"])
+    else:
+        webbrowser.open(url)
+
+
+def already_running() -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/ping", timeout=1) as r:
+            return json.loads(r.read()).get("lulu", False)
+    except Exception:
+        return False
+
+
+def main():
+    global SESSION
+    if already_running():
+        open_window()
+        return
+    SESSION = Session()
+    ui.use_window(SESSION)
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server.daemon_threads = True
+    if "--no-window" not in sys.argv:
+        open_window()
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write(traceback.format_exc() + "\n")
+        raise
+# Cups_Y1106

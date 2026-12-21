@@ -1,0 +1,124 @@
+"""Lulu command line.
+
+  lulu                      chat with Lulu
+  lulu grades               re-read the newest transcript, show grades and GPA
+  lulu resume               sync GitHub, propose resume edits, apply the ones you approve
+  lulu jobs ["focus"]       scan for new jobs / internships / PhD openings
+  lulu research ["focus"]   newest papers + research ideas
+  lulu apply <url>          prepare and fill an application; submits only after your "yes"
+  lulu apply                pick from the latest job radar
+  lulu cal "text"           add events you describe to Google Calendar and Outlook
+  lulu remember "fact"      save something for Lulu to remember
+  lulu export               refresh the Claude Project files for your iPhone
+  lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
+  lulu vault init           create the encrypted vault (asks for a passphrase)
+  lulu vault push / pull    lock the latest memory into the vault / unlock inbox messages
+  lulu model                show which Claude model each task uses
+  lulu model <task|all> <opus|sonnet|haiku|fable>   change it, e.g. lulu model jobs sonnet
+"""
+from __future__ import annotations
+
+import sys
+
+
+def main(argv: list[str]) -> None:
+    cmd, rest = (argv[0], argv[1:]) if argv else ("chat", [])
+    arg = " ".join(rest)
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+    elif cmd == "chat":
+        from .chat import repl
+        repl()
+    elif cmd == "grades":
+        from . import grades
+        print(grades.report(grades.refresh()))
+    elif cmd == "resume":
+        from . import grades, resume
+        grades.refresh()
+        resume.interactive_update()
+    elif cmd == "jobs":
+        from . import jobs
+        from .config import DIGESTS
+        jobs.scan(arg)
+        print((DIGESTS / "jobs_latest.md").read_text(encoding="utf-8"))
+    elif cmd == "research":
+        from . import research
+        from .config import DIGESTS
+        research.digest(arg)
+        print((DIGESTS / "research_latest.md").read_text(encoding="utf-8"))
+    elif cmd == "apply":
+        from . import apply, store
+        url = arg
+        if not url:
+            latest = store.load("jobs_latest", [])
+            if not latest:
+                sys.exit("No job radar yet. Run `lulu jobs` first, or give a URL.")
+            for i, o in enumerate(latest, 1):
+                print(f"[{i}] {o['role']} - {o['company']} (fit {o['fit_score']}/10)")
+            picks = input("Which ones? (e.g. 1,4): ")
+            urls = [latest[int(x) - 1]["url"] for x in picks.replace(" ", "").split(",")
+                    if x.isdigit() and 0 < int(x) <= len(latest)]
+        else:
+            urls = [url]
+        for u in urls:
+            apply.run(u)
+    elif cmd == "cal":
+        from . import calendar_tool
+        calendar_tool.add(arg or input("What should go on the calendar? "))
+    elif cmd == "remember":
+        from . import store
+        store.remember(arg)
+        print("Saved.")
+    elif cmd == "export":
+        from . import export
+        from .config import EXPORT
+        export.run()
+        print(f"Updated files in {EXPORT}\nUpload them to your 'Lulu' Claude Project "
+              "(replace the old ones).")
+    elif cmd == "daily":
+        daily()
+    elif cmd == "vault":
+        from . import vault
+        sub = rest[0] if rest else "help"
+        if sub == "init":
+            vault.init()
+        elif sub == "push":
+            vault.push()
+        elif sub == "pull":
+            got = vault.pull_inbox()
+            print(f"{len(got)} message(s) from the inbox." if got else "Inbox empty.")
+        elif sub == "set" and len(rest) == 2 and rest[1] in ("github_token", "anthropic_api_key", "ntfy_topic"):
+            vault.set_secret(rest[1])
+        else:
+            print("lulu vault init | push | pull | set github_token")
+    elif cmd == "model":
+        from . import models
+        if len(rest) == 2:
+            try:
+                models.set_model(rest[0].lower(), rest[1])
+            except ValueError as e:
+                sys.exit(str(e))
+        elif rest:
+            sys.exit("Usage: lulu model <task|all> <opus|sonnet|haiku|fable>")
+        print(models.describe())
+    else:
+        print(__doc__)
+        sys.exit(f"Unknown command: {cmd}")
+
+
+def daily() -> None:
+    """Unattended run: reads and searches only. Never applies or edits the resume."""
+    from . import export, github_sync, grades, jobs, research
+    steps = [("grades", lambda: grades.refresh()), ("github", github_sync.sync),
+             ("jobs", jobs.scan), ("research", research.digest), ("export", export.run)]
+    for name, fn in steps:
+        try:
+            fn()
+            print(f"✓ {name}")
+        except Exception as e:
+            print(f"✗ {name}: {type(e).__name__}: {e}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
+# Cups_Y1106

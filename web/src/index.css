@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+/* Palette: dark space base, space blue surfaces, pink reserved for actions/active/focus. */
+@theme {
+  --color-canvas: #0b0f2a;
+  --color-surface: #0f1436;
+  --color-raised: #151b45;
+  --color-overlay: #1a2152;
+  --color-line: #222a5c;
+  --color-line-strong: #323c7c;
+  --color-ink: #e9ebff;
+  --color-ink-2: #b9bee3;
+  --color-mute: #8a90bf;
+  --color-faint: #5d6394;
+  --color-space: #23306e;
+  --color-space-hover: #2c3b84;
+  --color-accent: #ff7ac6;
+  --color-accent-hover: #ff94d2;
+  --color-accent-ink: #22091a;
+  --color-ok: #5bcf9b;
+  --color-warn: #efb54d;
+  --color-bad: #f07a7d;
+
+  --font-sans: "Inter Variable", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    font-size: 13.5px;
+    line-height: 1.5;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (max-width: 767px) { body { font-size: 15px; } }
+  ::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; border-radius: 4px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 8px; border: 3px solid var(--color-canvas); }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+}
+
+@utility num { font-variant-numeric: tabular-nums; }
+@utility safe-b { padding-bottom: env(safe-area-inset-bottom); }
+@utility safe-t { padding-top: env(safe-area-inset-top); }
+
+/* Chat prose: tight rhythm, compact tables. */
+.prose-lulu { font-size: 14px; line-height: 1.6; color: var(--color-ink); }
+@media (max-width: 767px) { .prose-lulu { font-size: 15px; } }
+.prose-lulu > * + * { margin-top: 0.6em; }
+.prose-lulu h1, .prose-lulu h2, .prose-lulu h3, .prose-lulu h4 {
+  font-weight: 600; letter-spacing: -0.01em; margin-top: 1.1em; line-height: 1.3; }
+.prose-lulu h1 { font-size: 1.15em; } .prose-lulu h2 { font-size: 1.08em; } .prose-lulu h3, .prose-lulu h4 { font-size: 1em; }
+.prose-lulu ul, .prose-lulu ol { padding-left: 1.25em; }
+.prose-lulu ul { list-style: disc; } .prose-lulu ol { list-style: decimal; }
+.prose-lulu li + li { margin-top: 0.2em; }
+.prose-lulu li::marker { color: var(--color-faint); }
+.prose-lulu strong { font-weight: 600; color: #fff; }
+.prose-lulu a { color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-line-strong);
+  text-underline-offset: 2px; transition: text-decoration-color 150ms var(--ease-out); }
+.prose-lulu a:hover { text-decoration-color: var(--color-accent); }
+.prose-lulu :not(pre) > code { font-family: var(--font-mono); font-size: 0.86em; background: var(--color-raised);
+  border: 1px solid var(--color-line); border-radius: 4px; padding: 0.05em 0.35em; }
+.prose-lulu table { border-collapse: collapse; font-size: 0.93em; font-variant-numeric: tabular-nums; display: block; overflow-x: auto; }
+.prose-lulu th { text-align: left; font-weight: 500; color: var(--color-mute); border-bottom: 1px solid var(--color-line-strong); }
+.prose-lulu th, .prose-lulu td { padding: 0.3em 0.9em 0.3em 0; white-space: nowrap; }
+.prose-lulu td { border-bottom: 1px solid var(--color-line); }
+.prose-lulu blockquote { border-left: 2px solid var(--color-line-strong); padding-left: 0.8em; color: var(--color-ink-2); }
+.prose-lulu hr { border-color: var(--color-line); }
+/* Cups_Y1106 */

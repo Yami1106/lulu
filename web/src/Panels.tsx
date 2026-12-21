@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import QRCode from 'qrcode'
+import { Delete02Icon, LinkSquare02Icon, StopIcon } from '@hugeicons/core-free-icons'
+import StatusMark from './rb/StatusMark'
+import CountUp from './rb/CountUp'
+import { api, forgetDevice, isDesktop, type Status } from './api'
+import { Button, Icon, Markdown, SectionLabel, timeAgo } from './ui'
+import { fmtDuration, useElapsed, type Lulu } from './useLulu'
+
+function useData<T>(path: string, deps: unknown[] = []) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState('')
+  const load = useCallback(() => {
+    api<T>(path).then(setData).catch(e => setError(String(e.message ?? e)))
+  }, [path])
+  useEffect(load, [load, ...deps]) // eslint-disable-line react-hooks/exhaustive-deps
+  return { data, error, reload: load }
+}
+
+function Tabs<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex gap-0.5 p-0.5 rounded-md bg-surface border border-line w-fit">
+      {options.map(([v, label]) => (
+        <button key={v} onClick={() => onChange(v)}
+          className={`h-7 max-md:h-8 px-2.5 rounded-[5px] text-[12.5px] max-md:text-[14px] transition-colors duration-150 ${
+            value === v ? 'bg-raised text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]' : 'text-mute hover:text-ink'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function PanelHeader({ title, right, sub }: { title: string; right?: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 h-12 px-5 max-md:px-4 border-b border-line shrink-0">
+      <h1 className="text-[14px] max-md:text-[16px] font-semibold tracking-[-0.01em]">{title}</h1>
+      {sub && <span className="text-faint text-[12px] font-mono num">{sub}</span>}
+      <div className="ml-auto flex items-center gap-2">{right}</div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ Tasks & approvals */
+export function TasksPanel({ lulu, onReview, wide = false }: { lulu: Lulu; onReview: (id: string) => void; wide?: boolean }) {
+  const elapsed = useElapsed(lulu.turnStart, lulu.busy)
+  const steps = lulu.steps.slice(-12).reverse()
+  return (
+    <div className={`flex flex-col ${wide ? '' : 'text-[12.5px]'}`}>
+      <SectionLabel>Now</SectionLabel>
+      <div className="px-3 pb-3">
+        {lulu.busy ? (
+          <div className="flex items-start gap-2.5">
+            <StatusMark status="running" size={16} color="var(--color-accent)" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-ink">{lulu.title}</div>
+              <div className="font-mono num text-[11px] text-faint">{fmtDuration(elapsed)}</div>
+            </div>
+            <Button size="sm" disabled={lulu.stopping} onClick={() => lulu.abort()}><Icon icon={StopIcon} size={12} />{lulu.stopping ? 'Stopping…' : 'Stop'}</Button>
+          </div>
+        ) : <div className="text-faint">Idle</div>}
+      </div>
+
+      <SectionLabel right={lulu.pending.length > 0 &&
+        <span className="font-mono num text-accent normal-case tracking-normal">{lulu.pending.length}</span>}>
+        Waiting for you
+      </SectionLabel>
+      <div className="px-3 pb-3 flex flex-col gap-2">
+        {lulu.pending.length === 0 && <div className="text-faint">Nothing to approve</div>}
+        {lulu.pending.map(p => (
+          <div key={p.key} className="rounded-md border border-line-strong bg-surface p-2.5">
+            <div className="text-ink leading-snug">{p.ask.question}</div>
+            <div className="flex gap-1.5 mt-2">
+              {p.ask.kind === 'yesno' && !/^Allow Lulu to read/i.test(p.ask.question) && !/^Submit/i.test(p.ask.question) ? (<>
+                <Button size="sm" variant="primary" onClick={() => lulu.answer(p.ask.id, 'yes')}>{p.ask.yes ?? 'Yes'}</Button>
+                <Button size="sm" onClick={() => lulu.answer(p.ask.id, 'no')}>{p.ask.no ?? 'No'}</Button>
+              </>) : <Button size="sm" variant="primary" onClick={() => onReview(p.ask.id)}>Review</Button>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <SectionLabel>Steps</SectionLabel>
+      <div className="px-3 pb-4 flex flex-col">
+        {steps.length === 0 && <div className="text-faint">No steps yet</div>}
+        {steps.map(s => {
+          const status = s.ended === undefined ? 'running' : s.ok === false ? 'failed' : 'done'
+          return (
+            <div key={s.key} className="flex items-center gap-2 h-7">
+              <StatusMark status={status} size={13} color="var(--color-mute)" doneColor="var(--color-ok)" errorColor="var(--color-bad)" />
+              <span className="truncate flex-1 text-ink-2">{s.label}</span>
+              <span className="font-mono num text-[11px] text-faint">{s.ended ? fmtDuration(s.ended - s.started) : '…'}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ Memory */
+type Course = { code: string; title: string; grade: string; credits: number }
+type Grades = { gpa: number; credits_earned: number; print_date: string;
+  semesters: { semester: string; stated_term_gpa: number; courses: Course[] }[] }
+type Memory = { profile: string; notes: string; grades: Grades | null;
+  github: { synced: string | null; repos: { name: string; description: string; language: string | null; pushed_at: string; private: boolean; url: string }[] } }
+
+export function MemoryView() {
+  const { data } = useData<Memory>('/api/memory')
+  const [tab, setTab] = useState<'grades' | 'profile' | 'notes' | 'github'>('grades')
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <PanelHeader title="Memory" right={<Tabs value={tab} onChange={setTab}
+        options={[['grades', 'Grades'], ['profile', 'Profile'], ['notes', 'Notes'], ['github', 'GitHub']]} />} />
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-[860px] mx-auto px-5 max-md:px-4 py-5">
+          {!data ? <div className="text-faint">Loading…</div> : tab === 'grades' ? <GradesTable g={data.grades} />
+            : tab === 'profile' ? (
+              <pre className="font-mono text-[12px] max-md:text-[12.5px] leading-relaxed text-ink-2 whitespace-pre-wrap">{data.profile}</pre>)
+            : tab === 'notes' ? (data.notes ? <Markdown text={data.notes} /> : <div className="text-faint">No saved notes. Tell Lulu “remember …”.</div>)
+            : <RepoList gh={data.github} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function GradesTable({ g }: { g: Grades | null }) {
+  if (!g) return <div className="text-faint">No transcript loaded yet.</div>
+  return (
+    <div>
+      <div className="flex items-baseline gap-6 pb-4 border-b border-line">
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.06em] text-faint">Cumulative GPA</div>
+          <div className="text-[28px] font-semibold num tracking-[-0.02em]"><CountUp to={g.gpa} decimals={2} duration={0.8} /></div>
+        </div>
+        <div><div className="text-[11px] uppercase tracking-[0.06em] text-faint">Credits</div>
+          <div className="text-[28px] font-semibold num">{g.credits_earned}</div></div>
+        <div className="ml-auto text-faint font-mono text-[11px]">transcript {g.print_date}</div>
+      </div>
+      {g.semesters.map(s => (
+        <div key={s.semester} className="pt-4">
+          <div className="flex justify-between text-[12px] text-mute pb-1">
+            <span className="font-medium text-ink-2">{s.semester}</span>
+            <span className="font-mono num">term {s.stated_term_gpa?.toFixed(2)}</span>
+          </div>
+          {s.courses.map(c => (
+            <div key={c.code} className="grid grid-cols-[84px_1fr_32px_40px] max-md:grid-cols-[72px_1fr_28px] items-center h-8 border-b border-line text-[13px]">
+              <span className="font-mono text-[12px] text-mute">{c.code}</span>
+              <span className="truncate">{c.title}</span>
+              <span className={`font-mono text-right ${c.grade.startsWith('A') ? 'text-ok' : 'text-ink'}`}>{c.grade}</span>
+              <span className="font-mono num text-right text-faint max-md:hidden">{c.credits}cr</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function RepoList({ gh }: { gh: Memory['github'] }) {
+  return (
+    <div>
+      <div className="text-faint text-[12px] pb-2">Synced {gh.synced ?? 'never'} · {gh.repos.length} repos · confidential repos hidden</div>
+      {gh.repos.map(r => (
+        <a key={r.name} href={r.url} target="_blank" rel="noreferrer"
+          className="grid grid-cols-[1fr_auto] gap-x-4 py-2 border-b border-line hover:bg-surface transition-colors duration-150 px-1 -mx-1 rounded-sm">
+          <span className="font-mono text-[12.5px] text-ink truncate">{r.name}{r.private && <span className="text-faint"> · private</span>}</span>
+          <span className="font-mono num text-[11px] text-faint">{r.pushed_at?.slice(0, 10)}</span>
+          <span className="text-mute text-[12.5px] truncate">{r.description || '—'}</span>
+          <span className="text-faint text-[11px] text-right">{r.language ?? ''}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ Applications */
+type Row = Record<string, string>
+const bucket = (s: string) => /^submitted/i.test(s) ? 'submitted' : /skip|not submitted|declined|reject/i.test(s) ? 'closed' : 'open'
+
+export function ApplicationsView() {
+  const { data, reload } = useData<{ rows: Row[] }>('/api/applications')
+  const [q, setQ] = useState('')
+  const [f, setF] = useState<'all' | 'submitted' | 'open' | 'closed'>('all')
+  const rows = useMemo(() => (data?.rows ?? []).filter(r =>
+    (f === 'all' || bucket(r.Status ?? '') === f) &&
+    (!q || Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))), [data, q, f])
+  const count = (b: string) => (data?.rows ?? []).filter(r => b === 'all' || bucket(r.Status ?? '') === b).length
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <PanelHeader title="Applications" sub={`${rows.length}/${data?.rows.length ?? 0}`}
+        right={<Button size="sm" variant="ghost" onClick={reload}>Refresh</Button>} />
+      <div className="flex flex-wrap items-center gap-2 px-5 max-md:px-4 py-2.5 border-b border-line">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter company, role, status…"
+          className="h-7 max-md:h-9 w-64 max-md:w-full bg-surface border border-line rounded-md px-2.5 text-[12.5px] max-md:text-[15px] outline-none focus:border-accent transition-colors duration-150 placeholder:text-faint" />
+        <Tabs value={f} onChange={setF} options={[
+          ['all', `All ${count('all')}`], ['submitted', `Submitted ${count('submitted')}`],
+          ['open', `Open ${count('open')}`], ['closed', `Closed ${count('closed')}`]]} />
+      </div>
+      <div className="flex-1 overflow-auto">
+        <table className="w-full text-[12.5px] max-md:hidden">
+          <thead className="sticky top-0 bg-canvas">
+            <tr className="text-left text-faint border-b border-line">
+              {['#', 'Company', 'Role', 'Type', 'Location', 'Status', ''].map(h =>
+                <th key={h} className="font-medium px-3 first:pl-5 h-8">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-b border-line hover:bg-surface transition-colors duration-150">
+                <td className="pl-5 px-3 h-9 font-mono num text-faint">{r.Priority}</td>
+                <td className="px-3 text-ink">{r.Company}</td>
+                <td className="px-3 text-ink-2 max-w-[320px] truncate">{r.Role}</td>
+                <td className="px-3 text-mute">{r.Type}</td>
+                <td className="px-3 text-mute truncate max-w-[160px]">{r.Location}</td>
+                <td className="px-3"><StatusDot s={r.Status ?? ''} /></td>
+                <td className="px-3">{r.Link && <a href={r.Link} target="_blank" rel="noreferrer" className="text-faint hover:text-ink"><Icon icon={LinkSquare02Icon} size={14} /></a>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="md:hidden divide-y divide-line">
+          {rows.map((r, i) => (
+            <a key={i} href={r.Link || undefined} target="_blank" rel="noreferrer" className="block px-4 py-3">
+              <div className="flex justify-between gap-3"><span className="font-medium">{r.Company}</span><StatusDot s={r.Status ?? ''} short /></div>
+              <div className="text-ink-2 text-[14px]">{r.Role}</div>
+              <div className="text-faint text-[13px]">{[r.Type, r.Location].filter(Boolean).join(' · ')}</div>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StatusDot({ s, short }: { s: string; short?: boolean }) {
+  const b = bucket(s)
+  const color = b === 'submitted' ? 'bg-ok' : b === 'closed' ? 'bg-faint' : 'bg-warn'
+  return (
+    <span className="inline-flex items-center gap-1.5 text-ink-2 whitespace-nowrap">
+      <span className={`size-1.5 rounded-full ${color}`} />
+      <span className={`truncate ${short ? 'max-w-[120px] text-[13px]' : 'max-w-[260px]'}`}>{s || '—'}</span>
+    </span>
+  )
+}
+
+/* ------------------------------------------------------------ Digests */
+export function DigestsView({ run }: { run: (prompt: string) => void }) {
+  const { data } = useData<{ jobs: string; jobs_updated: number | null; research: string; research_updated: number | null }>('/api/digests')
+  const [tab, setTab] = useState<'jobs' | 'research'>('jobs')
+  const updated = tab === 'jobs' ? data?.jobs_updated : data?.research_updated
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <PanelHeader title="Digests" sub={`updated ${timeAgo(updated)}`} right={<>
+        <Tabs value={tab} onChange={setTab} options={[['jobs', 'Job radar'], ['research', 'Research']]} />
+        <Button size="sm" onClick={() => run(tab === 'jobs' ? 'Scan for new jobs and PhD openings that fit me.' : "Give me today's research digest.")}>Run again</Button>
+      </>} />
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-[820px] mx-auto px-5 max-md:px-4 py-5">
+          {!data ? <div className="text-faint">Loading…</div>
+            : (tab === 'jobs' ? data.jobs : data.research)
+              ? <Markdown text={tab === 'jobs' ? data.jobs : data.research} />
+              : <div className="text-faint">Not run yet.</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ Settings */
+type Device = { id: string; name: string; paired: string; last_seen: string }
+
+export function SettingsView({ status, onStatus }: { status: Status | null; onStatus: (s: Status) => void }) {
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <PanelHeader title="Settings" />
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-[720px] mx-auto px-5 max-md:px-4 py-5 flex flex-col gap-8">
+          <section>
+            <h2 className="text-[13px] font-semibold pb-1">Models</h2>
+            <p className="text-mute text-[12.5px] pb-3">Which Claude model each task uses. Cheaper models cost less per run.</p>
+            <div className="border border-line rounded-md divide-y divide-line">
+              {status && Object.entries(status.tasks).map(([task, label]) => (
+                <div key={task} className="flex items-center gap-3 px-3 h-11">
+                  <span className="font-mono text-[12px] w-20 text-ink">{task}</span>
+                  <span className="text-mute text-[12.5px] flex-1 truncate max-md:hidden">{label}</span>
+                  <select value={status.models[task]}
+                    onChange={async e => onStatus(await api<Status>('/api/models', { task, model: e.target.value }))}
+                    className="h-7 max-md:h-9 bg-surface border border-line rounded-md px-2 text-[12.5px] max-md:text-[15px] outline-none focus:border-accent">
+                    {Object.entries(status.available).map(([k, v]) => <option key={k} value={k}>{k} · {v.price.split(' / ')[0]}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </section>
+          {isDesktop ? <PhonePairing /> : (
+            <section>
+              <h2 className="text-[13px] font-semibold pb-1">This phone</h2>
+              <p className="text-mute text-[13px] pb-3">Unpair to stop this phone from reaching Lulu. You can pair again from the desktop.</p>
+              <Button onClick={() => { forgetDevice(); location.reload() }}>Unpair this phone</Button>
+            </section>
+          )}
+          {isDesktop && (
+            <section>
+              <h2 className="text-[13px] font-semibold pb-1">Lulu</h2>
+              <Button onClick={async () => { if (confirm('Quit Lulu? Start her again from the Lulu icon.')) { await api('/api/quit', {}); window.close() } }}>Quit Lulu</Button>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PhonePairing() {
+  const { data, reload } = useData<{ devices: Device[]; host: string | null }>('/api/devices')
+  const [pair, setPair] = useState<{ code: string; expires: number; url: string | null } | null>(null)
+  const [qr, setQr] = useState('')
+  const left = useElapsed(pair ? pair.expires : null, !!pair)   // counts up past "expires"; shown as remaining below
+  const remaining = pair ? Math.max(0, pair.expires - Date.now() / 1000) : 0
+  void left
+  const start = async () => {
+    const p = await api<{ code: string; expires: number; url: string | null }>('/api/pair/start', {})
+    setPair(p)
+    setQr(p.url ? await QRCode.toDataURL(p.url, { margin: 1, width: 360, color: { dark: '#0b0f2a', light: '#ffffff' } }) : '')
+  }
+  return (
+    <section>
+      <h2 className="text-[13px] font-semibold pb-1">iPhone</h2>
+      {!data?.host ? (
+        <div className="text-mute text-[13px] leading-relaxed">
+          The private link isn't set up yet. Install <span className="text-ink">Tailscale</span> on this PC and your iPhone,
+          sign in to the same account on both, then come back here. (Your Lulu README has the steps.)
+        </div>
+      ) : (
+        <>
+          <p className="text-mute text-[12.5px] pb-3">
+            Scan with the iPhone Camera. Safari opens Lulu at <span className="font-mono text-ink-2">{data.host}</span>, which only your Tailscale devices can reach.
+          </p>
+          {!pair || remaining <= 0 ? <Button variant="primary" onClick={start}>Show pairing QR code</Button> : (
+            <div className="flex gap-5 max-md:flex-col">
+              {qr && <img src={qr} alt="QR code to open Lulu on your phone" className="size-44 rounded-md border border-line bg-white p-1.5" />}
+              <div className="text-[13px] leading-relaxed">
+                <ol className="list-decimal pl-4 space-y-1 text-ink-2">
+                  <li>Scan the code with the Camera app and open the link.</li>
+                  <li>Tap <span className="text-ink">Share</span> → <span className="text-ink">Add to Home Screen</span>.</li>
+                  <li>Open Lulu from your Home Screen and enter this code:</li>
+                </ol>
+                <div className="font-mono num text-[30px] tracking-[0.18em] text-ink pt-2">{pair.code.slice(0, 3)} {pair.code.slice(3)}</div>
+                <div className="font-mono num text-[11px] text-faint">expires in {Math.floor(remaining / 60)}:{String(Math.floor(remaining % 60)).padStart(2, '0')} · one use</div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      <div className="pt-5">
+        <div className="text-[11px] uppercase tracking-[0.06em] text-faint pb-1.5">Paired devices</div>
+        {(data?.devices ?? []).length === 0 ? <div className="text-faint text-[12.5px]">None</div> : (
+          <div className="border border-line rounded-md divide-y divide-line">
+            {data!.devices.map(d => (
+              <div key={d.id} className="flex items-center gap-3 px-3 h-10 text-[12.5px]">
+                <span className="text-ink">{d.name}</span>
+                <span className="font-mono num text-[11px] text-faint">paired {d.paired} · seen {d.last_seen}</span>
+                <button className="ml-auto text-faint hover:text-bad transition-colors duration-150" aria-label={`Revoke ${d.name}`}
+                  onClick={async () => { await api('/api/devices/revoke', { id: d.id }); reload() }}>
+                  <Icon icon={Delete02Icon} size={14} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+// Cups_Y1106

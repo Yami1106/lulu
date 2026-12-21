@@ -1,0 +1,252 @@
+"""Lulu's encrypted vault: everything personal, safe to keep in a public repo.
+
+Files (in vault/, committed to GitHub):
+  lulu.vault.json   AES-256-GCM, key from your passphrase (PBKDF2-SHA256, 600k rounds).
+                    Holds your profile, private settings, memory, resume, tracker, secrets,
+                    and the private half of the inbox key.
+  inbox.pub.json    Public RSA-3072 key. Anyone (e.g. the scheduled cloud scans) can lock a
+                    message for you with it; only your vault can unlock it.
+  inbox/*.json      Locked messages: digests from the cloud, tasks queued for the laptop.
+  seen.json         One-way hashes of jobs/papers already seen (reveal nothing).
+
+The same format is read by the phone app with the browser's built-in WebCrypto.
+"""
+from __future__ import annotations
+
+import base64
+import getpass
+import hashlib
+import json
+import os
+import secrets
+import time
+from pathlib import Path
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+from .config import DATA, DIGESTS, JOB_TRACKER, MEMORY, PROFILE_FILE, RESUME_DIR, ROOT
+
+VAULT_DIR = ROOT / "vault"
+VAULT = VAULT_DIR / "lulu.vault.json"
+PUBKEY = VAULT_DIR / "inbox.pub.json"
+INBOX = VAULT_DIR / "inbox"
+SEEN = VAULT_DIR / "seen.json"
+QUEUE = DATA / "queue"
+AAD = b"lulu-vault-v1"
+ITERATIONS = 600_000
+KEYRING = ("lulu-vault", "passphrase")
+
+
+def b64(b: bytes) -> str:
+    return base64.b64encode(b).decode()
+
+
+def unb64(s: str) -> bytes:
+    return base64.b64decode(s)
+
+
+# ---------------------------------------------------------------- symmetric (passphrase)
+def _derive(passphrase: str, salt: bytes, iterations: int = ITERATIONS) -> bytes:
+    return PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
+                      iterations=iterations).derive(passphrase.encode("utf-8"))
+
+
+def seal(payload: dict, passphrase: str) -> dict:
+    salt, iv = os.urandom(16), os.urandom(12)
+    ct = AESGCM(_derive(passphrase, salt)).encrypt(iv, json.dumps(payload).encode(), AAD)
+    return {"v": 1, "kdf": {"name": "PBKDF2", "hash": "SHA-256", "iterations": ITERATIONS,
+                            "salt": b64(salt)},
+            "alg": "AES-256-GCM", "iv": b64(iv), "ct": b64(ct), "updated": int(time.time())}
+
+
+def unseal(blob: dict, passphrase: str) -> dict:
+    key = _derive(passphrase, unb64(blob["kdf"]["salt"]), blob["kdf"]["iterations"])
+    return json.loads(AESGCM(key).decrypt(unb64(blob["iv"]), unb64(blob["ct"]), AAD))
+
+
+# ---------------------------------------------------------------- inbox (public-key)
+def new_inbox_keys() -> tuple[str, str]:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    priv = key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.DER,
+                                        serialization.PublicFormat.SubjectPublicKeyInfo)
+    return b64(priv), b64(pub)
+
+
+_OAEP = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+
+
+def lock_for_inbox(message: dict, pub_spki_b64: str) -> dict:
+    """Encrypt a message so only the vault owner can read it (RSA-OAEP-256 + AES-256-GCM)."""
+    pub = serialization.load_der_public_key(unb64(pub_spki_b64))
+    key, iv = AESGCM.generate_key(256), os.urandom(12)
+    return {"v": 1, "alg": "RSA-OAEP-256+A256GCM", "ek": b64(pub.encrypt(key, _OAEP)),
+            "iv": b64(iv), "ct": b64(AESGCM(key).encrypt(iv, json.dumps(message).encode(), None))}
+
+
+def unlock_inbox(item: dict, priv_pkcs8_b64: str) -> dict:
+    priv = serialization.load_der_private_key(unb64(priv_pkcs8_b64), password=None)
+    key = priv.decrypt(unb64(item["ek"]), _OAEP)
+    return json.loads(AESGCM(key).decrypt(unb64(item["iv"]), unb64(item["ct"]), None))
+
+
+def post_to_inbox(kind: str, message: dict) -> Path:
+    """Drop a locked message in vault/inbox (used by the cloud scans and the laptop)."""
+    INBOX.mkdir(parents=True, exist_ok=True)
+    pub = json.loads(PUBKEY.read_text())["spki"]
+    path = INBOX / f"{int(time.time())}-{kind}-{secrets.token_hex(3)}.json"
+    path.write_text(json.dumps(lock_for_inbox({"kind": kind, **message}, pub)), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------- passphrase handling
+def passphrase(ask: bool = False) -> str:
+    import keyring
+    if not ask:
+        saved = keyring.get_password(*KEYRING)
+        if saved:
+            return saved
+    return getpass.getpass("Lulu vault passphrase: ")
+
+
+def strong_enough(p: str) -> str | None:
+    if len(p) < 16:
+        return "Use at least 16 characters (e.g. 4+ random words)."
+    if len(set(p)) < 8:
+        return "Too repetitive."
+    return None
+
+
+# ---------------------------------------------------------------- what goes in the vault
+def _read(p: Path) -> str | None:
+    return p.read_text(encoding="utf-8") if p.exists() else None
+
+
+def collect() -> dict:
+    files = {}
+    for p in [PROFILE_FILE, DATA / "private.yaml", DATA / "settings.yaml", MEMORY / "notes.md",
+              RESUME_DIR / "resume.html"]:
+        if (t := _read(p)) is not None:
+            files[p.relative_to(ROOT).as_posix()] = t
+    for p in sorted(MEMORY.glob("*.json")):
+        files[p.relative_to(ROOT).as_posix()] = p.read_text(encoding="utf-8")
+    for p in sorted(DIGESTS.glob("*_latest.md")):
+        files[p.relative_to(ROOT).as_posix()] = p.read_text(encoding="utf-8")
+    if (t := _read(JOB_TRACKER)) is not None:
+        files["tracker.csv"] = t
+    return files
+
+
+def _api_key_from_this_pc() -> str:
+    k = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not k and os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+                k = winreg.QueryValueEx(h, "ANTHROPIC_API_KEY")[0]
+        except OSError:
+            pass
+    return k
+
+
+def write_seen(payload: dict) -> None:
+    """One-way hashes so cloud scans can skip what you've seen without reading your data."""
+    def h(s: str) -> str:
+        return hashlib.sha256(s.strip().lower().encode()).hexdigest()[:20]
+    files = payload["files"]
+    urls = json.loads(files.get("data/memory/jobs_seen.json", "[]"))
+    papers = json.loads(files.get("data/memory/papers_seen.json", "[]"))
+    tracked = []
+    import csv, io
+    for r in csv.DictReader(io.StringIO(files.get("tracker.csv", ""))):
+        tracked += [h(r.get("Link", "")), h(f"{r.get('Company','')}|{r.get('Role','')}")]
+    SEEN.write_text(json.dumps({"jobs": sorted({h(u) for u in urls} | set(tracked)),
+                                "papers": sorted(h(p) for p in papers)}), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- commands
+def init() -> None:
+    import keyring
+    if VAULT.exists():
+        print("A vault already exists. Use `lulu vault push` to update it.")
+        return
+    print("Choose a passphrase for Lulu's vault. It locks everything personal.\n"
+          "Nobody can recover it for you, so store it in your password manager.")
+    while True:
+        p1 = getpass.getpass("New passphrase: ")
+        if (why := strong_enough(p1)):
+            print(why); continue
+        if getpass.getpass("Repeat it: ") != p1:
+            print("They didn't match."); continue
+        break
+    priv, pub = new_inbox_keys()
+    payload = {"files": collect(), "inbox_private_key": priv,
+               "secrets": {"anthropic_api_key": _api_key_from_this_pc(),
+                           "ntfy_topic": "lulu-" + secrets.token_urlsafe(18),
+                           "github_token": ""}}
+    VAULT_DIR.mkdir(exist_ok=True); INBOX.mkdir(exist_ok=True)
+    PUBKEY.write_text(json.dumps({"alg": "RSA-OAEP-256", "spki": pub}), encoding="utf-8")
+    VAULT.write_text(json.dumps(seal(payload, p1)), encoding="utf-8")
+    write_seen(payload)
+    keyring.set_password(*KEYRING, p1)
+    print(f"Vault created ({len(payload['files'])} files locked). Passphrase saved in Windows Credential Manager.")
+
+
+def open_vault(p: str | None = None) -> dict:
+    return unseal(json.loads(VAULT.read_text()), p or passphrase())
+
+
+def push() -> None:
+    """Re-lock the vault with the laptop's current memory (keeps secrets and keys)."""
+    p = passphrase()
+    payload = open_vault(p)
+    payload["files"] = collect()
+    if not payload["secrets"].get("anthropic_api_key"):
+        payload["secrets"]["anthropic_api_key"] = _api_key_from_this_pc()
+    VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
+    write_seen(payload)
+    print(f"Vault updated: {len(payload['files'])} files locked.")
+
+
+def set_secret(name: str) -> None:
+    p = passphrase()
+    payload = open_vault(p)
+    payload["secrets"][name] = getpass.getpass(f"{name} (input hidden): ").strip()
+    VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
+    print(f"Saved {name} in the vault.")
+
+
+def pull_inbox() -> list[dict]:
+    """Unlock messages from the cloud / phone and file them; returns what arrived."""
+    if not INBOX.exists():
+        return []
+    payload = open_vault()
+    got = []
+    for f in sorted(INBOX.glob("*.json")):
+        msg = unlock_inbox(json.loads(f.read_text()), payload["inbox_private_key"])
+        kind = msg.get("kind")
+        if kind in ("jobs_digest", "research_digest") and msg.get("markdown"):
+            (DIGESTS / f"{'jobs' if kind == 'jobs_digest' else 'research'}_latest.md").write_text(
+                msg["markdown"], encoding="utf-8")
+        elif kind == "laptop_task":
+            QUEUE.mkdir(parents=True, exist_ok=True)
+            (QUEUE / f.name).write_text(json.dumps(msg, indent=2), encoding="utf-8")
+        got.append(msg)
+        f.unlink()
+    return got
+
+
+def notify(text: str, title: str = "Lulu", priority: str = "default") -> None:
+    """Push a short, non-identifying notification via ntfy to the owner's phone."""
+    import urllib.request
+    topic = open_vault()["secrets"].get("ntfy_topic")
+    if not topic:
+        return
+    req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=text.encode(), method="POST",
+                                 headers={"Title": title, "Priority": priority, "Tags": "crescent_moon"})
+    urllib.request.urlopen(req, timeout=15).read()
+# Cups_Y1106

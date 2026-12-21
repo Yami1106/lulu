@@ -1,0 +1,14 @@
+# Personal data is NEVER committed in plain form. The encrypted vault/ carries it instead.
+data/
+export/
+*.env
+.env*
+
+# Built or installed files
+lulu/webdist/
+web/node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.venv/
+# Cups_Y1106
