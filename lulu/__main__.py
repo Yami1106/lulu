@@ -13,6 +13,7 @@
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
   lulu style ...            learn your writing style; draft in your voice (lulu style help)
   lulu pair                 show a QR + code to pair a phone
+  lulu presence setup [wifi-address] | watch | status | on | off   home Wi-Fi: is your phone at home
   lulu vault init           create the encrypted vault (asks for a passphrase)
   lulu vault push / pull    lock the latest memory into the vault / unlock inbox messages
   lulu model                show which Claude model each task uses
@@ -87,6 +88,9 @@ def main(argv: list[str]) -> None:
                      priority=rest[1] if len(rest) > 1 else "default")
     elif cmd == "pair":
         pair_phone()
+    elif cmd == "presence":
+        from . import presence
+        presence.cli(rest)
     elif cmd == "vault":
         from . import vault
         sub = rest[0] if rest else "help"

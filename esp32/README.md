@@ -19,7 +19,7 @@ idf.py build
 idf.py -p /dev/lulu-esp32 -b 921600 flash
 ```
 
-Rebuild and flash again after changing `secrets.h` or `model_data.cc`.
+Rebuild and flash again after changing `secrets.h` or `model_data.cc`. After creating `secrets.h` the first time, run `touch main/wifi.c` first: the build doesn't notice a newly added header.
 
 ## Serial protocol (921600 baud, one line per message)
 

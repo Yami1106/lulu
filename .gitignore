@@ -19,4 +19,6 @@ esp32/**/managed_components/
 esp32/**/secrets.h
 ml/.venv/
 *.tflite
+# Unsloth writes compiled kernels here when training
+unsloth_compiled_cache/
 # Cups_Y1106

@@ -384,6 +384,13 @@ Protocol:
   hop 50; per-window `(x - mean) / (std + 1e-3)` over all values; int8 input; output either one
   P(present) or softmax over `[away, present]`. Defined in `ml/presence/common.py` and `main/model.cc`.
 
+- **Presence: paused (2026-12-21).** Owner decided it isn't needed; notifications reach the phone
+  anywhere via ntfy regardless. CSI presence on the ESP32 was dropped (no data recorded); Bluetooth
+  presence was tried and dropped (iPhone rotates its BLE address and the classic-only pairing gave no
+  IRK, so it couldn't be tracked). `lulu/presence.py` now does home-Wi-Fi detection (Tailscale LAN path
+  or the phone's Wi-Fi address) and is turned off (`lulu presence off`). The ESP32 firmware stays as is;
+  its new job is still open.
+
 ### Milestones (do in order, check each with the owner)
 
 1. Firmware streams `RAW` CSI over serial; `collect.py` saves it. Plot amplitude heatmaps for

@@ -248,7 +248,8 @@ def status() -> dict:
 def state() -> dict:
     pending = [e for e in SESSION.events if e["type"] == "ask" and e["id"] in SESSION.pending]
     steps = [e for e in SESSION.events if e["type"] in ("tool_start", "tool_end")][-40:]
-    return {"busy": SESSION.busy, "task": SESSION.task, "pending": pending, "steps": steps}
+    return {"busy": SESSION.busy, "task": SESSION.task, "pending": pending, "steps": steps,
+            "presence": PRESENCE.state() if PRESENCE else {"state": "off"}}
 
 
 def memory() -> dict:
@@ -420,6 +421,23 @@ def already_running() -> bool:
         return False
 
 
+PRESENCE = None
+
+
+def _start_presence() -> None:
+    """Home Wi-Fi phone presence (lulu/presence.py); only once `lulu presence setup` has run."""
+    global PRESENCE
+    try:
+        from . import presence
+        PRESENCE = presence.Presence()
+        PRESENCE.listeners.append(lambda old, new: SESSION.emit({"type": "presence", "state": new}))
+        PRESENCE.start()
+    except Exception:
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write("presence: " + traceback.format_exc() + "\n")
+        PRESENCE = None
+
+
 def main():
     global SESSION
     if already_running():
@@ -427,6 +445,7 @@ def main():
         return
     SESSION = Session()
     ui.use_window(SESSION)
+    _start_presence()
     TOKEN_FILE.write_text(TOKEN, encoding="utf-8")
     try:
         os.chmod(TOKEN_FILE, 0o600)
