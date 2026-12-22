@@ -3,25 +3,25 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 
-/* Palette: deep space navy, starlight text, pink reserved for actions/active/focus.
-   Text is brighter than the first space palette so replies are easy to read over the dark blue. */
+/* Palette: deep violet nebula, starlight text, pink reserved for actions/active/focus, teal as a cool second glow.
+   Text stays bright so replies read easily over the dark violet. */
 @theme {
-  --color-canvas: #0b0f2a;
-  --color-surface: #10153a;
-  --color-raised: #182050;
-  --color-overlay: #1e2760;
-  --color-line: #273170;
-  --color-line-strong: #3a4592;
-  --color-ink: #f5f6ff;
-  --color-ink-2: #d3d7f5;
-  --color-mute: #a3a9d8;
-  --color-faint: #747bb3;
-  --color-space: #23306e;
-  --color-space-hover: #2c3b84;
+  --color-canvas: #130b26;
+  --color-surface: #1a1033;
+  --color-raised: #241745;
+  --color-overlay: #2c1d54;
+  --color-line: #36265f;
+  --color-line-strong: #4f3a85;
+  --color-ink: #f7f3ff;
+  --color-ink-2: #d9d0f2;
+  --color-mute: #ab9fd2;
+  --color-faint: #7f72aa;
+  --color-space: #34245f;
+  --color-space-hover: #3f2d72;
   --color-accent: #ff7ac6;
   --color-accent-hover: #ff94d2;
   --color-accent-ink: #22091a;
-  --color-ok: #62dba5;
+  --color-ok: #5fe0c0;
   --color-warn: #f3bf5a;
   --color-bad: #ff8a8d;
 
@@ -60,8 +60,9 @@
       radial-gradient(1px 1px at 35% 6%, #fff 50%, transparent 51%),
       radial-gradient(1px 1px at 86% 93%, #fff 50%, transparent 51%),
       radial-gradient(60vmax 40vmax at 85% 0%, rgba(255,122,198,0.07), transparent 70%),
-      radial-gradient(70vmax 50vmax at 0% 100%, rgba(90,120,255,0.09), transparent 70%);
-    background-size: 340px 340px, 420px 420px, 520px 520px, 380px 380px, 460px 460px, 560px 560px, 300px 300px, 480px 480px, 400px 400px, 620px 620px, 100% 100%, 100% 100%;
+      radial-gradient(70vmax 50vmax at 0% 100%, rgba(80,210,220,0.08), transparent 70%),
+      radial-gradient(50vmax 35vmax at 45% 55%, rgba(150,90,255,0.06), transparent 70%);
+    background-size: 340px 340px, 420px 420px, 520px 520px, 380px 380px, 460px 460px, 560px 560px, 300px 300px, 480px 480px, 400px 400px, 620px 620px, 100% 100%, 100% 100%, 100% 100%;
     opacity: 0.8;
   }
   body::after {

@@ -78,7 +78,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
         <Galaxy density={0.9} glowIntensity={0.35} starColors={['#ffd6ef', '#ff7ac6', '#cfe0ff', '#ffffff']}
           starSize={1.15} twinkleIntensity={0.35} clickWarp={false}
           rotationSpeed={0.02} starSpeed={0.2} speed={0.4} mouseInteraction={false} transparent dpr={1}
-          backgroundColor="#0b0f2a" />
+          backgroundColor="#130b26" />
       </div>
       <div className="relative h-full flex flex-col justify-center px-6 safe-t safe-b max-w-[420px] mx-auto">
         <img src="/icon-192.png" alt="" className="size-14 rounded-[14px] mb-5" />
