@@ -68,6 +68,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Spelling + grammar checks on every email and document Lulu writes (2026-12-22, `lulu/grammar.py`):
+  aspell and LanguageTool must agree on a spelling fix, then LanguageTool's grammar rules fix clear
+  mistakes only (one possible fix, never style or tone). No AI anywhere in either check: the old
+  local-Qwen spelling confirmation is gone. New dependency `language_tool_python` (Java needed);
+  on another machine run `pip install -r requirements.txt`, and LanguageTool (~250 MB) downloads
+  itself on first use. Details under *Spelling and grammar* below.
 - Memory page, *Academics* tab (was *Grades*): Masters grades, then the undergraduate record from
   `data/memory/academics.json` (CGPA, credits, classification, each semester folded with its SGPA;
   tap to see the subjects), school marks and certificates. Served by `/api/memory` as `academics`
@@ -241,7 +247,7 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_summarize, test_outlook, test_jobs,
+                 test_style_retrain, test_spelling, test_grammar, test_summarize, test_outlook, test_jobs,
                  test_vault, test_academics, test_library, test_mail_import
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
@@ -489,7 +495,7 @@ Qwen model: the style model writes *as* the owner, not as an assistant.
 
 Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
 Ollama and the default model are present), `python -m tests.test_style_retrain` and
-`python -m tests.test_spelling`.
+`python -m tests.test_spelling` and `python -m tests.test_grammar`.
 
 **Status (2026-12-21):** deployed (f02706b). Ollama is installed and enabled on the server with
 `qwen3:4b-instruct-2507-q4_K_M`; live checks pass (tool call, `.tex` attachment, protected prompt
@@ -590,13 +596,26 @@ lulu style profile
 Drafting works right away: in the app, ask "write an email to … in my style", or run
 `lulu style draft "email to Prof. X asking about RA openings"`. Check any text with `lulu style lint FILE`.
 
-**Spelling (since 2026-12-21):** every draft goes through `lulu/spelling.py` before it's
-returned, and so does the training copy of the owner's prompts (below). It fixes plain misspellings only (recieve, teh, datset, definately) and keeps lowercase,
-"i", "dont", "im", British spellings, names, acronyms, technical terms, code and URLs. Two checks
-must agree: aspell (US and British dictionaries, plus the owner's document vocabulary and the
-request's words) and the local Qwen correcting the phrase by itself at temperature 0 (local only).
-It would rather miss a typo than change a real word; no local model means no changes. The draft
-result lists what was fixed (`spelling_fixed`). Test: `python -m tests.test_spelling`.
+**Spelling and grammar (since 2026-12-22, `lulu/grammar.py`):** every email and document Lulu
+writes (draft_in_my_style, rewrite_in_my_style) goes through two checks, in order, with no AI
+model at all (the owner asked for library-only checks):
+1. *Spelling* (`lulu/spelling.py`): aspell (US and British dictionaries, plus the owner's document
+   vocabulary and the request's words) proposes a fix, and it is applied only if LanguageTool's
+   dictionary makes the same correction first. Keeps lowercase, "dont", "im", British spellings,
+   names, acronyms, technical terms, code and URLs. Words only one dictionary flags are reported
+   (`spelling_unsure`), not changed. The training copy of the owner's prompts uses the same fix.
+2. *Grammar*: LanguageTool rules for clear mistakes only (GRAMMAR, CONFUSED_WORDS, CASING,
+   PUNCTUATION, MISC categories, plus lowercase "i" and space-before-comma). Style, wordiness,
+   formality, typography and British/US rules are never used, so the tone stays the owner's. A
+   fix is made only when the rule has exactly one replacement; two rounds (one fix can expose
+   another). The rest is reported (`grammar_left`). Code, LaTeX, URLs and emails are skipped.
+The result lists `spelling_fixed`, `grammar_fixed` and what's left; the chat shows it in one
+"(Spelling and grammar check: ...)" line under the draft. Normal chat replies are not checked.
+LanguageTool 6.8 runs as a local Java server (`language_tool_python`, files in
+`~/.cache/language_tool_python`, ~400 MB, downloaded once with the owner's OK; Java 21 is on the
+server). Its public web API is never used. It starts on first use (~3 s) and stops after 10 idle
+minutes. Without Java or the package, nothing is changed. Tests: `python -m tests.test_grammar`,
+`python -m tests.test_spelling`.
 
 ### 3. Fine-tune a local model (server GPU, RTX 4050 6 GB)
 

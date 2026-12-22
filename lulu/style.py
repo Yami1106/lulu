@@ -409,7 +409,7 @@ def _style_brief(prof: dict) -> str:
 def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str = "writing") -> dict:
     """Shared by draft() and rewrite(): examples of the owner's writing + their measured style go
     to the writing model (lulu-style, local only), then the AI-tells check and the spelling fix."""
-    from . import llm, spelling
+    from . import grammar, llm
     prof = profile()
     # Corpus examples go only to a local model once one is configured (llm.py privacy route);
     # then local-only sources (university mail) can be used as examples too.
@@ -447,11 +447,11 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
     if kind == "email" and not prof["samples"]["emails"]:
         issues.append("No sent emails imported yet, so this is guessed from your documents. "
                       "Import your sent mail (lulu style import-outlook) for a closer match.")
-    # The style model learned the owner's typos along with their voice: fix plain misspellings only.
-    text, fixed = spelling.fix(text, keep=keep)
-    confidential.assert_clean(text, "The draft")
-    return {"text": text, "issues_left": issues, "spelling_fixed": [f"{a} -> {b}" for a, b in fixed],
-            "examples_used": [e["subject"] for e in examples]}
+    # The style model learned the owner's typos along with their voice: spelling, then grammar
+    # (lulu/grammar.py: rule-based, no AI; clear mistakes only, tone untouched).
+    checked = grammar.proofread(text, keep=keep)
+    confidential.assert_clean(checked["text"], "The draft")
+    return {**checked, "issues_left": issues, "examples_used": [e["subject"] for e in examples]}
 
 
 def draft(request: str, kind: str = "email") -> dict:
@@ -471,13 +471,12 @@ def rewrite(text: str, how: str = "", kind: str = "email") -> dict:
     if rewrite_trained():
         # lulu-style was trained on rewrite pairs (ml/style/prepare.py) and passed the fact check:
         # ask it exactly the way it was trained, then the usual checks.
-        from . import llm, spelling
+        from . import grammar, llm
         out = llm.ask("writing", REWRITE_INSTRUCTION + text
                       + (f"\n\n(Also: {how.strip()}.)" if how.strip() else ""), effort="medium", private=True)
-        out, fixed = spelling.fix(out, keep=text + " " + how)
-        confidential.assert_clean(out, "The draft")
-        return {"text": out, "issues_left": lint(out), "spelling_fixed": [f"{a} -> {b}" for a, b in fixed],
-                "examples_used": []}
+        checked = grammar.proofread(out, keep=text + " " + how)
+        confidential.assert_clean(checked["text"], "The draft")
+        return {**checked, "issues_left": lint(checked["text"]), "examples_used": []}
     # Until then the plain local model rewrites (it keeps the facts), guided by the owner's examples.
     # The first lulu-style invented names and dates when asked to rewrite.
     return _in_my_voice(task, text, kind, text + " " + how, "chat")

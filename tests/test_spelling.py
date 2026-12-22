@@ -1,11 +1,11 @@
 """Spelling fixes on Lulu's drafts: plain typos fixed, the owner's voice and technical terms kept.
 
   python -m tests.test_spelling
-Needs aspell (skipped without it). The live part runs when Ollama has the default local model.
+Needs aspell (skipped without it). The live part runs when LanguageTool is installed (pip install language_tool_python + Java).
 """
 from unittest import mock
 
-from lulu import llm, models, ollama, spelling
+from lulu import grammar, llm, spelling
 
 
 def test_filters():
@@ -27,26 +27,29 @@ def test_filters():
     print("filters ok: typos only; casual forms, names, acronyms, British spelling, URLs, code kept")
 
 
-def test_model_veto():
-    """A fix is applied only when the local model makes the same correction on its own."""
-    def fake_ask(task, prompt, **kw):
-        assert task == "chat" and kw.get("private") is True     # never leaves the machine
-        phrase = prompt.split("\n\n", 1)[1]
-        return phrase.replace("reuslts", "results")             # agrees on one, not on "voxel"
+class _M:                                  # a LanguageTool match, as grammar.matches returns
+    def __init__(self, text, word, first):
+        self.rule_id, self.offset, self.error_length = "MORFOLOGIK_RULE_EN_US", text.index(word), len(word)
+        self.replacements = [first]
+
+
+def test_dictionary_veto():
+    """A fix is applied only when LanguageTool's dictionary makes the same correction. No AI."""
+    t = "the voxel grid and the reuslts"
     with mock.patch.object(spelling, "_own_vocabulary", return_value=frozenset()), \
-         mock.patch.object(llm, "local_configured", return_value=True), \
-         mock.patch.object(llm, "ask", side_effect=fake_ask):
-        text, fixed = spelling.fix("the voxel grid and the reuslts")
+         mock.patch.object(grammar, "matches", return_value=[_M(t, "reuslts", "results"), _M(t, "voxel", "vex")]), \
+         mock.patch.object(llm, "ask", side_effect=AssertionError("no AI in the spelling check")):
+        text, fixed, unsure = spelling.check(t)
     assert text == "the voxel grid and the results" and fixed == [("reuslts", "results")], (text, fixed)
-    with mock.patch.object(llm, "local_configured", return_value=False):
-        assert spelling.fix("the reuslts")[1] == [], "no local model: nothing changed"
-    print("model veto ok: only agreed fixes, local only, nothing without a local model")
+    assert unsure == ["voxel (vex?)"], unsure
+    with mock.patch.object(grammar, "matches", return_value=[]):
+        assert spelling.fix("the reuslts")[1] == [], "LanguageTool can't run: nothing changed"
+    print("dictionary veto ok: only fixes both dictionaries agree on; the rest reported as unsure")
 
 
 def test_live():
-    s = models.local_settings()
-    if not s or not ollama.ping(s["url"]):
-        print("live: skipped (Ollama not running)")
+    if not grammar.available():
+        print("live: skipped (LanguageTool not installed)")
         return
     with mock.patch.object(spelling, "_own_vocabulary", return_value=frozenset()):
         text, fixed = spelling.fix("wont, cant, thats ok. the datset loader and the rosbag topics, the "
@@ -62,7 +65,7 @@ def main():
     if not spelling.available():
         print("aspell not installed: skipped")
         return
-    test_filters(); test_model_veto(); test_live()
+    test_filters(); test_dictionary_veto(); test_live()
     print("ALL SPELLING TESTS PASSED")
 
 

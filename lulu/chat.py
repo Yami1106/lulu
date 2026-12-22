@@ -57,7 +57,8 @@ TOOLS = [
 
 SYSTEM = """You are Lulu, {owner}'s personal assistant. You do five things:
 1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
-   (draft_in_my_style). Give the result back as is, in a fenced block, without commentary.
+   (draft_in_my_style). Give the result back as is, in a fenced block, without commentary;
+   copy any "(Spelling and grammar check: ...)" line from the tool, unchanged, under the block.
 2. Their Outlook calendar: add events they describe (add_calendar_events); to change or delete,
    first list the days involved (calendar_events), then use the event's ref.
 3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
@@ -82,6 +83,15 @@ Rules:
 {first}'s profile:
 {profile}
 """
+
+
+def _with_notes(d: dict) -> str:
+    """A draft/rewrite result for the model: the text, then what the checks did or flagged."""
+    from . import grammar
+    notes = [n for n in (grammar.summary(d),
+                         ("(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else "")
+             if n]
+    return d["text"] + ("\n\n" + "\n".join(notes) if notes else "")
 
 
 def _run_tool(name: str, args: dict) -> str:
@@ -118,13 +128,11 @@ def _run_tool(name: str, args: dict) -> str:
     if name == "rewrite_in_my_style":
         from . import style
         d = style.rewrite(args["text"], args.get("how", ""), args.get("kind", "email"))
-        note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
-        return d["text"] + note
+        return _with_notes(d)
     if name == "draft_in_my_style":
         from . import style
         d = style.draft(args["request"], args.get("kind", "email"))
-        note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
-        return d["text"] + note
+        return _with_notes(d)
     if name == "send_document":
         return library.give(args.get("query", ""), bool(args.get("all")))
     if name == "academic_records":

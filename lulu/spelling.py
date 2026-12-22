@@ -5,7 +5,8 @@ can carry one now and then. This corrects those on the way out instead of cleani
 data. It runs on this machine only (aspell + the system dictionary), nothing goes to any AI.
 
 What it changes: a lowercase word the dictionary doesn't know, whose best suggestion is one or two
-keystrokes away, e.g. teh -> the, recieve -> receive, and the local model agrees.
+keystrokes away, e.g. teh -> the, recieve -> receive, and LanguageTool's dictionary makes the
+same correction (two independent dictionaries must agree; no AI model is involved).
 What it leaves alone, on purpose:
   - casual forms the owner uses: "i", "dont", "im" (only the apostrophe or case would change);
   - names and anything capitalised (aspell would turn "Gajera" into "Camera"), acronyms, words
@@ -14,10 +15,9 @@ What it leaves alone, on purpose:
   - British spellings (colour, optimise): a word must be wrong in US and British English;
   - short words (4 letters or fewer) unless two letters are swapped ("teh"), so acronyms like
     "ekf" stay; and any fix that changes the first letter ("rosbag" -> "nosebag");
-  - any fix the local model doesn't make on its own when asked to correct the phrase (aspell
-    alone would turn "voxel" into "vowel"). Local only (private=True); without a local model
-    nothing is changed.
-Without aspell it does nothing.
+  - any fix LanguageTool doesn't make the same way (aspell alone would turn "voxel" into
+    "vowel"); those are reported as "unsure" instead. Without LanguageTool nothing is changed.
+Without aspell it does nothing. LanguageTool runs locally (lulu/grammar.py); nothing leaves the machine.
 """
 from __future__ import annotations
 
@@ -120,40 +120,30 @@ def _context(text: str, word: str, around: int = 6) -> str:
     return word
 
 
-def _confirm(text: str, changes: dict[str, str]) -> dict[str, str]:
-    """Second opinion from the local model: it corrects the phrase on its own, and a fix is kept only
-    if it made the same change. (Asked yes/no, a 4B model is unreliable; asked to correct, it got
-    15 of 15 typos and technical terms right in testing.) Local only: private=True."""
-    from . import llm
-    if not llm.local_configured():
-        return {}
-    ok = {}
-    for w, r in changes.items():
-        # one doubtful word per question: the others are shown already corrected (several typos
-        # in one phrase make a small model skip some)
-        others = [k for k in changes if k != w]
-        shown = re.sub(r"\b(" + "|".join(map(re.escape, others)) + r")\b", lambda m: changes[m.group(1)],
-                       text) if others else text
-        for around in (3, 7):              # a short and a longer view; either one agreeing is enough
-            try:
-                out = llm.ask("chat", "Fix only spelling mistakes in this text. Keep technical terms, "
-                              "names, lowercase and slang exactly as written. Return only the text.\n\n"
-                              + _context(shown, w, around), effort="low", max_tokens=80, private=True,
-                              temperature=0)
-            except Exception:
-                break                       # can't check: leave the word as written
-            words = set(re.findall(r"[a-z']+", out.lower()))
-            if r.lower() in words and w not in words:
-                ok[w] = r
-                break
-    return ok
+def _confirm(text: str, changes: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """Second opinion from a second dictionary: LanguageTool's spelling rule must flag the word and
+    offer the same correction first. Returns (agreed fixes, words only one dictionary was sure of)."""
+    from . import grammar
+    lt = {}
+    for m in grammar.matches(text):
+        if m.rule_id.startswith("MORFOLOGIK_RULE") and m.replacements:
+            lt.setdefault(text[m.offset:m.offset + m.error_length], m.replacements[0])
+    ok = {w: r for w, r in changes.items() if lt.get(w) == r}
+    unsure = [f"{w} ({lt.get(w) or r}?)" for w, r in changes.items() if w not in ok and w in lt]
+    return ok, unsure
 
 
 def fix(text: str, keep: str = "", confirm: bool = True) -> tuple[str, list[tuple[str, str]]]:
     """Return (corrected text, [(wrong, right), ...]). `keep`: extra text whose words are
-    accepted as they are (the request, the examples). confirm=False skips the model check."""
+    accepted as they are (the request, the examples). confirm=False skips LanguageTool's check."""
+    out, done, _ = check(text, keep, confirm)
+    return out, done
+
+
+def check(text: str, keep: str = "", confirm: bool = True) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """fix(), plus the words that look misspelled but the two dictionaries disagreed on."""
     if not text or not available():
-        return text, []
+        return text, [], []
     masked = _SKIP_SPANS.sub(lambda m: " " * len(m.group(0)), text)
     found = {m.group(0) for m in _WORD.finditer(masked) if len(m.group(0)) >= 3}
     allowed = _own_vocabulary() | {w.lower() for w in re.findall(r"[A-Za-z']+", keep)}
@@ -162,10 +152,11 @@ def fix(text: str, keep: str = "", confirm: bool = True) -> tuple[str, list[tupl
     for w, sugg in _suggestions(found).items():
         if (s := _pick(w, sugg)):
             changes[w] = s
+    unsure = []
     if changes and confirm:
-        changes = _confirm(text, changes)
+        changes, unsure = _confirm(text, changes)
     if not changes:
-        return text, []
+        return text, [], unsure
     out, done = [], []
     pos = 0
     for m in _WORD.finditer(masked):
@@ -177,6 +168,6 @@ def fix(text: str, keep: str = "", confirm: bool = True) -> tuple[str, list[tupl
             if (w, changes[w]) not in done:
                 done.append((w, changes[w]))
     out.append(text[pos:])
-    return "".join(out), done
+    return "".join(out), done, unsure
 
 # Cups_Y1106
