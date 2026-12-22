@@ -1,0 +1,188 @@
+"""The owner's Outlook calendar through Microsoft Graph (issue #7): read, create, change, delete.
+
+Sign-in is OAuth's device-code flow: `lulu outlook connect` shows a short code; the owner opens
+Microsoft's own page (microsoft.com/devicelogin), types it and signs in there. Lulu never sees the
+password; it keeps only the tokens Microsoft gives it, in data/outlook_token.json (owner-only file,
+git-ignored, server only). `lulu outlook disconnect` deletes them.
+
+Needs, once (owner): a free app registration in the Microsoft Entra admin center
+(entra.microsoft.com > App registrations > New registration; supported accounts: personal and
+work/school; Authentication > Allow public client flows: Yes; API permissions: Microsoft Graph,
+delegated, Calendars.ReadWrite and offline_access), and its Application (client) ID in
+data/private.yaml:
+
+    outlook:
+      client_id: 00000000-0000-0000-0000-000000000000
+      tenant: common          # or consumers (personal accounts only) or your organization's
+
+A university account may need its IT admin to allow the app; a personal Outlook account works.
+Every change is shown to the owner and approved in the app first (lulu/calendar_tool.py).
+Uses only the standard library.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import yaml
+
+from .config import DATA, TIMEZONE
+
+LOGIN = "https://login.microsoftonline.com"
+GRAPH = "https://graph.microsoft.com/v1.0"
+SCOPES = "offline_access Calendars.ReadWrite"
+TOKEN_FILE = DATA / "outlook_token.json"
+
+
+class OutlookError(Exception):
+    pass
+
+
+def settings() -> dict | None:
+    try:
+        d = yaml.safe_load((DATA / "private.yaml").read_text(encoding="utf-8")) or {}
+    except OSError:
+        return None
+    o = d.get("outlook") or {}
+    return {"client_id": str(o["client_id"]), "tenant": str(o.get("tenant", "common"))} if o.get("client_id") else None
+
+
+def connected() -> bool:
+    return settings() is not None and TOKEN_FILE.exists()
+
+
+def _post_form(url: str, fields: dict) -> dict:
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode(),
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read())
+        except ValueError:
+            raise OutlookError(f"Microsoft sign-in error {e.code}") from None
+
+
+def _save(tok: dict) -> None:
+    tok["expires_at"] = time.time() + int(tok.get("expires_in", 3600)) - 120
+    TOKEN_FILE.write_text(json.dumps(tok), encoding="utf-8")
+    try:
+        os.chmod(TOKEN_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def connect(show=print, timeout: float = 900) -> str:
+    """Device-code sign-in. show(message) tells the owner where to go and which code to type."""
+    s = settings()
+    if not s:
+        raise OutlookError("No Outlook app set up yet: add outlook.client_id to data/private.yaml "
+                           "(see lulu/outlook.py for the one-time steps).")
+    base = f"{LOGIN}/{s['tenant']}/oauth2/v2.0"
+    dc = _post_form(f"{base}/devicecode", {"client_id": s["client_id"], "scope": SCOPES})
+    if "device_code" not in dc:
+        raise OutlookError(dc.get("error_description") or dc.get("error") or "Couldn't start the sign-in.")
+    show(dc.get("message") or f"Open {dc['verification_uri']} and enter {dc['user_code']}")
+    interval, end = int(dc.get("interval", 5)), time.time() + min(timeout, int(dc.get("expires_in", 900)))
+    while time.time() < end:
+        time.sleep(interval)
+        tok = _post_form(f"{base}/token", {"client_id": s["client_id"], "device_code": dc["device_code"],
+                                           "grant_type": "urn:ietf:params:oauth:grant-type:device_code"})
+        if "access_token" in tok:
+            _save(tok)
+            return "Connected to Outlook."
+        err = tok.get("error")
+        if err == "slow_down":
+            interval += 5
+        elif err != "authorization_pending":
+            raise OutlookError(tok.get("error_description") or err or "Sign-in failed.")
+    raise OutlookError("The sign-in code expired; run `lulu outlook connect` again.")
+
+
+def disconnect() -> None:
+    TOKEN_FILE.unlink(missing_ok=True)
+
+
+def _access_token() -> str:
+    s = settings()
+    if not s or not TOKEN_FILE.exists():
+        raise OutlookError("Outlook isn't connected; run `lulu outlook connect` on the server.")
+    tok = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
+    if time.time() < tok.get("expires_at", 0):
+        return tok["access_token"]
+    new = _post_form(f"{LOGIN}/{s['tenant']}/oauth2/v2.0/token",
+                     {"client_id": s["client_id"], "grant_type": "refresh_token",
+                      "refresh_token": tok.get("refresh_token", ""), "scope": SCOPES})
+    if "access_token" not in new:
+        raise OutlookError("Outlook sign-in expired; run `lulu outlook connect` again. "
+                           f"({new.get('error_description') or new.get('error')})")
+    new.setdefault("refresh_token", tok.get("refresh_token"))
+    _save(new)
+    return new["access_token"]
+
+
+def _call(method: str, path: str, body: dict | None = None, params: dict | None = None):
+    url = GRAPH + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {_access_token()}",
+                                          "Content-Type": "application/json",
+                                          "Prefer": f'outlook.timezone="{TIMEZONE}"'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read())["error"]["message"]
+        except Exception:
+            msg = e.reason
+        raise OutlookError(f"Outlook said: {msg} ({e.code})") from None
+
+
+def _plain(ev: dict) -> dict:
+    return {"id": ev["id"], "title": ev.get("subject") or "(no title)",
+            "start": ev["start"]["dateTime"][:16], "end": ev["end"]["dateTime"][:16],
+            "location": (ev.get("location") or {}).get("displayName", ""),
+            "all_day": bool(ev.get("isAllDay"))}
+
+
+def events(start: str, end: str) -> list[dict]:
+    """Events between two local ISO times (e.g. 2026-12-22T00:00), soonest first."""
+    r = _call("GET", "/me/calendarView", params={
+        "startDateTime": start, "endDateTime": end, "$orderby": "start/dateTime", "$top": "100",
+        "$select": "id,subject,start,end,location,isAllDay"})
+    return [_plain(e) for e in (r or {}).get("value", [])]
+
+
+def _body(title=None, start=None, end=None, location=None, notes=None) -> dict:
+    b = {}
+    if title is not None:
+        b["subject"] = title
+    if start is not None:
+        b["start"] = {"dateTime": start, "timeZone": TIMEZONE}
+    if end is not None:
+        b["end"] = {"dateTime": end, "timeZone": TIMEZONE}
+    if location is not None:
+        b["location"] = {"displayName": location}
+    if notes is not None:
+        b["body"] = {"contentType": "text", "content": notes}
+    return b
+
+
+def create(title: str, start: str, end: str, location: str = "", notes: str = "") -> dict:
+    return _plain(_call("POST", "/me/events", _body(title, start, end, location, notes)))
+
+
+def update(event_id: str, **fields) -> dict:
+    return _plain(_call("PATCH", f"/me/events/{urllib.parse.quote(event_id)}", _body(**fields)))
+
+
+def delete(event_id: str) -> None:
+    _call("DELETE", f"/me/events/{urllib.parse.quote(event_id)}")
+
+# Cups_Y1106

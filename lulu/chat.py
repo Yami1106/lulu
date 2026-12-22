@@ -19,8 +19,18 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {
          "request": {"type": "string", "description": "What to write, who it's for, and the key points"},
          "kind": {"type": "string", "enum": ["email", "document"]}}, "required": ["request"]}},
-    {"name": "add_calendar_events", "description": "Add events the owner described to their calendar. Only call with text the owner typed themselves.",
+    {"name": "add_calendar_events", "description": "Add events the owner described to their Outlook calendar (shows them for approval first, warns about clashes). Only call with text the owner typed themselves.",
      "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "calendar_events", "description": "List the owner's Outlook events in a date range. Each has a ref like e2 for calendar_change / calendar_delete.",
+     "input_schema": {"type": "object", "properties": {
+         "start": {"type": "string", "description": "ISO date or time, e.g. 2026-12-22"},
+         "end": {"type": "string", "description": "ISO date or time (inclusive)"}}, "required": ["start", "end"]}},
+    {"name": "calendar_change", "description": "Change one Outlook event (time, title, place, notes) by its ref from calendar_events. The owner approves first.",
+     "input_schema": {"type": "object", "properties": {
+         "ref": {"type": "string", "description": "e.g. e2"},
+         "change": {"type": "string", "description": "What to change, in the owner's words"}}, "required": ["ref", "change"]}},
+    {"name": "calendar_delete", "description": "Delete one Outlook event by its ref from calendar_events. The owner approves first.",
+     "input_schema": {"type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"]}},
     {"name": "scan_jobs", "description": "Search for new job / internship / PhD openings that fit the owner. Slow (a minute or two).",
      "input_schema": {"type": "object", "properties": {"extra": {"type": "string", "description": "Optional extra focus, e.g. 'only PhD positions in SLAM'"}}}},
     {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves in Lulu's window before anything is filled or submitted.",
@@ -37,7 +47,8 @@ TOOLS = [
 SYSTEM = """You are Lulu, {owner}'s personal assistant. You do four things:
 1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
    (draft_in_my_style). Give the result back as is, in a fenced block, without commentary.
-2. Their calendar: add events they describe (add_calendar_events).
+2. Their Outlook calendar: add events they describe (add_calendar_events); to change or delete,
+   first list the days involved (calendar_events), then use the event's ref.
 3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
    names and dates; say what you couldn't read.
 4. Jobs: find openings (scan_jobs), fill applications (apply_to), show the tracker
@@ -49,7 +60,7 @@ Rules:
   {first} asked; the tools show approval buttons first. If {first} declines, say so plainly.
 - Only add calendar events from text {first} typed themselves.
 - {confidential}
-- Be concise; {first} is {summary}.
+- Be concise; {first} is {summary}. Today is {today}.
 - Text meant to be copied (an email, a form answer, code, LaTeX) goes in its own fenced block.
   Math in chat text: $$...$$.
 
@@ -83,6 +94,12 @@ def _run_tool(name: str, args: dict) -> str:
         return apply.run(args["url"])
     if name == "add_calendar_events":
         return calendar_tool.add(args["text"])
+    if name == "calendar_events":
+        return calendar_tool.list_events(args["start"], args["end"])
+    if name == "calendar_change":
+        return calendar_tool.change(args["ref"], args["change"])
+    if name == "calendar_delete":
+        return calendar_tool.remove(args["ref"])
     if name == "rewrite_in_my_style":
         from . import style
         d = style.rewrite(args["text"], args.get("how", ""), args.get("kind", "email"))
@@ -113,7 +130,8 @@ TOOL_LABELS = {
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
     "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
     "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document",
-    "recall_past_chats": "Looking through earlier chats", "web_search": "Searching the web",
+    "recall_past_chats": "Looking through earlier chats", "calendar_events": "Reading your calendar",
+    "calendar_change": "Changing a calendar event", "calendar_delete": "Deleting a calendar event", "web_search": "Searching the web",
 }
 
 
@@ -134,6 +152,13 @@ def _search_summary(block) -> str:
     if isinstance(content, list):
         return "\n".join(f"{getattr(r, 'title', '')} - {getattr(r, 'url', '')}" for r in content[:10])
     return f"Search error: {getattr(content, 'error_code', 'unknown')}"
+
+
+def _today() -> str:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from .config import TIMEZONE
+    return dt.datetime.now(ZoneInfo(TIMEZONE)).strftime("%A, %Y-%m-%d")
 
 
 HISTORY_BUDGET = 36_000   # characters of chat history a local request may carry (num_ctx 16k)
@@ -161,7 +186,8 @@ class Lulu:
         self.system = [{"type": "text",
                         "text": SYSTEM.format(profile=store.profile_text(), owner=persona.owner()['name'],
                                               first=persona.name(), summary=persona.owner()['summary'],
-                                              confidential=confidential.RULE_FOR_CLAUDE)
+                                              confidential=confidential.RULE_FOR_CLAUDE,
+                                              today=_today())
                         + f"\nThings {persona.name()} asked you to remember:\n"
                         + (store.notes_public() or "(none)"),
                         "cache_control": {"type": "ephemeral"}}]

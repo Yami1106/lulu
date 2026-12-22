@@ -42,6 +42,16 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
   research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
+- Outlook calendar (issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
+  warning), list, change and delete Outlook events; each change is shown for approval first.
+  **Owner step, once:** register a free app at entra.microsoft.com (App registrations → New;
+  personal + work/school accounts; Authentication → allow public client flows; API permissions →
+  Microsoft Graph delegated `Calendars.ReadWrite` + `offline_access`), put its client ID in
+  `data/private.yaml` as `outlook: {client_id: …, tenant: common}`, then run
+  `lulu outlook connect` on the server and sign in on Microsoft's page with the code shown.
+  Tokens stay in `data/outlook_token.json` (owner-only, server only; `lulu outlook disconnect`).
+  A university account may need IT to allow the app. Until connected, adding gives pre-filled
+  Outlook/Google links in the chat (the server has no screen to open tabs on).
 - Context across chats (issue #6): when the owner leaves a chat, the local model writes a short
   summary into its `data/chats/<id>.json`; a new chat automatically gets the 1-2 most related
   earlier chats (word overlap on titles, summaries, first messages), and `recall_past_chats`
@@ -131,6 +141,7 @@ lulu/            Python agent + server
   style.py       writing style: corpus import, profile, drafting in the owner's voice, prompt log
   spelling.py    spelling-only fixes for drafts and for the training copy of prompts
   summarize.py   long attachments on the local model: read in parts, answer from notes
+  outlook.py     Outlook calendar via Microsoft Graph (device-code sign-in, tokens on the server)
   style_retrain.py  nightly check (01:00-05:00) that starts ml/style/retrain.py when due
   vault.py       encrypted vault, inbox, phone notifications (push.py)
   push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
@@ -142,7 +153,7 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_summarize, test_vault
+                 test_style_retrain, test_spelling, test_summarize, test_outlook, test_vault
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)

@@ -7,7 +7,9 @@
   lulu research ["focus"]   newest papers + research ideas
   lulu apply <url>          prepare and fill an application; submits only after your "yes"
   lulu apply                pick from the latest job radar
-  lulu cal "text"           add events you describe to Google Calendar and Outlook
+  lulu cal "text"           add events you describe to your calendar (Outlook once connected)
+  lulu outlook connect      sign in to Outlook once (Microsoft's page), so Lulu can manage the calendar
+  lulu outlook status | disconnect
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
@@ -67,7 +69,23 @@ def main(argv: list[str]) -> None:
             apply.run(u)
     elif cmd == "cal":
         from . import calendar_tool
-        calendar_tool.add(arg or input("What should go on the calendar? "))
+        print(calendar_tool.add(arg or input("What should go on the calendar? ")))
+    elif cmd == "outlook":
+        from . import outlook
+        sub = rest[0] if rest else "status"
+        try:
+            if sub == "connect":
+                print(outlook.connect(lambda m: print(m + "\n(Waiting for you to finish signing in...)")))
+            elif sub == "disconnect":
+                outlook.disconnect()
+                print("Disconnected: Lulu's Outlook tokens are deleted.")
+            else:
+                s = outlook.settings()
+                print("Outlook: " + ("connected" if outlook.connected() else
+                      "app set up, not signed in: run `lulu outlook connect`" if s else
+                      "not set up: add outlook.client_id to data/private.yaml (steps in lulu/outlook.py)"))
+        except outlook.OutlookError as e:
+            sys.exit(str(e))
     elif cmd == "remember":
         from . import store
         store.remember(arg)
