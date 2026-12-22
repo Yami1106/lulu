@@ -20,6 +20,8 @@ def test_filters():
     for kept in ("i dont think im", "thats ok", "colour", "optimise", "ekf", "imu", "rosbag", "odometry",
                  "Gajera", "exmaple.com/recieve", "`datset`"):
         assert kept in text, kept
+    _, fixed = spelling.fix("the algorithmto use and the dataor labels, wheni run it", confirm=False)
+    assert fixed == [], f"run-together words keep both words: {fixed}"
     _, fixed = spelling.fix("the datset", keep="load my datset folder", confirm=False)
     assert fixed == [], "words in the request are kept"
     print("filters ok: typos only; casual forms, names, acronyms, British spelling, URLs, code kept")

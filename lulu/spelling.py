@@ -99,6 +99,9 @@ def _pick(word: str, sugg: list[str]) -> str | None:
     for s in sugg[:3]:
         if s.lower() != s or " " in s or "-" in s:
             continue                       # a name or a split word: not a typo fix
+        if word.startswith(s.replace("'", "")):
+            return None                    # run-together words ("algorithmto", "wheni"): dropping the
+                                           # end would drop a word, so leave it
         if len(word) <= 4:                 # short words are mostly acronyms (ekf, imu): only swaps
             swapped = len(s) == len(word) and sorted(s) == sorted(word) and _distance(word, s) == 1
             return s if swapped else None
