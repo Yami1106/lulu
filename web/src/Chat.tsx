@@ -315,32 +315,36 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             {uploading > 0 && <span className="text-[13.5px] text-faint">Uploading…</span>}
             {upErr && <span className="text-[13.5px] text-bad">{upErr}</span>}
           </div>)}
-        <div className="relative flex items-end gap-2 max-md:gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150"
+        <div className="relative rounded-xl border border-line-strong bg-surface px-3 pt-2.5 pb-2 focus-within:border-accent transition-colors duration-150"
           onDragOver={e => e.preventDefault()}
           onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); attach(e.dataTransfer.files) } }}>
           <input ref={picker} type="file" multiple hidden
             accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.tex,.bib,.csv,.json,.py,.ipynb"
             onChange={e => { if (e.target.files) attach(e.target.files); e.target.value = '' }} />
-          <button onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file"
-            className="size-8 max-md:size-9 grid place-items-center rounded-md text-faint hover:text-ink hover:bg-raised transition-colors duration-150">
-            <Icon icon={Attachment01Icon} size={16} /></button>
+          {/* The text gets the whole width; the controls sit in a row underneath (same on phone and desktop). */}
           <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
-            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu…' : 'Rewrite in my style, add to calendar, summarize a file, apply to a job…')}
-            className="flex-1 resize-none bg-transparent outline-none text-[16px] max-md:text-[17.5px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
+            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu anything…' : 'Ask Lulu anything: rewrite in my style, summarize a file, apply to a job…')}
+            className="block w-full resize-none bg-transparent outline-none text-[16px] max-md:text-[17.5px] leading-[1.5] px-1 py-1 placeholder:text-faint min-h-[28px]"
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !(compact && window.innerWidth < 768)) { e.preventDefault(); submit() }
               else if (e.key === 'ArrowUp' && !text && lulu.lastPrompt) { e.preventDefault(); setText(lulu.lastPrompt) }
               else if (e.key === 'Escape' && lulu.busy) { e.preventDefault(); lulu.abort() }
             }} />
-          <ModelPicker disabled={lulu.busy} />
-          <ContextBar lulu={lulu} />
-          {lulu.busy
-            ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
-                className="size-8 max-md:size-9 grid place-items-center rounded-md bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">
-                <Icon icon={StopIcon} size={15} /></button>
-            : <button onClick={submit} disabled={(!text.trim() && !files.length) || uploading > 0} aria-label="Send"
-                className="size-8 max-md:size-9 grid place-items-center rounded-md bg-accent text-accent-ink hover:bg-accent-hover disabled:bg-raised disabled:text-faint transition-colors duration-150">
-                <Icon icon={ArrowUp02Icon} size={16} /></button>}
+          <div className="flex items-center gap-1 pt-1.5">
+            <button onClick={() => picker.current?.click()} aria-label="Attach a file" title="Attach a file"
+              className="size-8 max-md:size-10 -ml-1 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised transition-colors duration-150">
+              <Icon icon={Attachment01Icon} size={17} /></button>
+            <div className="flex-1" />
+            <ContextBar lulu={lulu} />
+            <ModelPicker disabled={lulu.busy} />
+            {lulu.busy
+              ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
+                  className="ml-1 size-8 max-md:size-10 grid place-items-center rounded-lg bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">
+                  <Icon icon={StopIcon} size={15} /></button>
+              : <button onClick={submit} disabled={(!text.trim() && !files.length) || uploading > 0} aria-label="Send"
+                  className="ml-1 size-8 max-md:size-10 grid place-items-center rounded-lg bg-accent text-accent-ink hover:bg-accent-hover disabled:bg-raised disabled:text-faint transition-colors duration-150">
+                  <Icon icon={ArrowUp02Icon} size={17} /></button>}
+          </div>
         </div>
         {!compact && (
           <div className="flex gap-3 pt-1.5 px-1 text-[12.5px] text-faint max-md:hidden">

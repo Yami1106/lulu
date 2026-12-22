@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { enablePush, pushState, syncPush } from './push'
-import { Briefcase01Icon, CheckListIcon, Database01Icon, Message01Icon, News01Icon, PlusSignIcon,
+import { Briefcase01Icon, CheckListIcon, Database01Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
   Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
 import { api, deviceKey, isDesktop, type Status } from './api'
 import { ChatStream, Composer, type ComposerHandle } from './Chat'
-import History, { RecentChats } from './History'
+import { RecentChats, useChats } from './History'
 import { ApplicationsView, DigestsView, MemoryView, PanelHeader, SettingsView, TasksPanel } from './Panels'
 import { CommandPalette, PhoneGate, type Command } from './Shell'
 import { Icon, Kbd, MOD } from './ui'
@@ -20,6 +20,8 @@ const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; 
   { id: 'apps', label: 'Applications', icon: Briefcase01Icon, key: '4' },
   { id: 'digests', label: 'Digests', icon: News01Icon, key: '5' },
 ]
+
+const VIEW_TITLE: Record<View, string> = { chat: 'Chat', tasks: 'Tasks', memory: 'Memory', apps: 'Applications', digests: 'Digests', settings: 'Settings' }
 
 const PROMPTS: [string, string][] = [
   ['Find jobs & PhD openings', 'Scan for new jobs and PhD openings that fit me.'],
@@ -37,8 +39,13 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   const lulu = useLulu(onUnpaired)
   const [view, setView] = useState<View>('chat')
   const [palette, setPalette] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const swipe = useRef<number | null>(null)
   const [status, setStatus] = useState<Status | null>(null)
   const composer = useRef<ComposerHandle>(null)
+  const tick = `${lulu.items.length}|${lulu.busy}|${lulu.loaded}`
+  const recents = useChats(tick)
+  const chatTitle = recents.chats?.find(c => c.id === recents.current)?.title ?? ''
 
   useEffect(() => { api<Status>('/api/status').then(setStatus).catch(() => {}) }, [lulu.busy])
 
@@ -74,18 +81,25 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [palette, lulu])
 
+  useEffect(() => {
+    let x0: number | null = null
+    const start = (e: TouchEvent) => { x0 = e.touches[0].clientX < 22 ? e.touches[0].clientX : null }
+    const end = (e: TouchEvent) => { if (x0 !== null && e.changedTouches[0].clientX - x0 > 60) setDrawer(true); x0 = null }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
+    window.addEventListener('touchstart', start, { passive: true })
+    window.addEventListener('touchend', end)
+    window.addEventListener('keydown', esc)
+    return () => { window.removeEventListener('touchstart', start); window.removeEventListener('touchend', end); window.removeEventListener('keydown', esc) }
+  }, [])
+
   const body = {
     chat: (
       <div className="flex h-full min-h-0">
         <div className="flex-1 min-w-0 flex flex-col">
-          <PanelHeader title="Chat" right={<>
+          <div className="max-md:hidden"><PanelHeader title={chatTitle || 'New chat'} right={<>
             {!lulu.online && <span className="text-warn text-[13.5px]">reconnecting…</span>}
             <PushButton />
-            <div className="md:hidden"><History busy={lulu.busy} /></div>
-            <button disabled={lulu.busy} onClick={() => lulu.newChat()}
-              className="md:hidden h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[14px] transition-colors duration-150">
-              <Icon icon={PlusSignIcon} size={14} />New</button>
-          </>} />
+          </>} /></div>
           {!lulu.online && <OfflineBanner />}
           <ChatStream lulu={lulu} />
           <Composer ref={composer} lulu={lulu} compact={!isDesktop} />
@@ -114,82 +128,44 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
 
   return (
     <div className="h-full flex max-md:flex-col">
-      {/* Desktop sidebar */}
-      <nav className="w-[260px] shrink-0 bg-surface/80 backdrop-blur-md border-r border-line flex flex-col max-md:hidden">
-        <div className="h-12 flex items-center gap-2.5 px-3.5 border-b border-line">
-          <img src="/icon-192.png" alt="" className="size-[22px] rounded-[6px]" />
-          <span className="font-semibold tracking-[-0.01em]">Lulu</span>
-          {status?.gpa && <span className="ml-auto font-mono num text-[12.5px] text-mute border border-line rounded px-1.5 py-[1px]">
-            GPA <CountUp to={status.gpa} decimals={2} duration={0.8} /></span>}
-        </div>
-        <button onClick={() => setPalette(true)}
-          className="mx-2.5 mt-2.5 h-8 rounded-md border border-line bg-canvas text-faint hover:text-ink-2 hover:border-line-strong flex items-center gap-2 px-2.5 text-[14px] transition-colors duration-150">
-          <Icon icon={Search01Icon} size={14} /><span className="flex-1 text-left">Search or run…</span><Kbd>{MOD} K</Kbd>
-        </button>
-        <div className="flex flex-col gap-px p-2.5">
-          <button disabled={lulu.busy} onClick={() => { lulu.newChat(); setView('chat') }}
-            className="h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[15px] text-ink hover:bg-raised/60 disabled:opacity-40 transition-colors duration-150">
-            <span className="size-[18px] -ml-[1px] grid place-items-center rounded-full bg-accent text-accent-ink"><Icon icon={PlusSignIcon} size={12} /></span>
-            <span className="flex-1 text-left">New chat</span></button>
-          {NAV.map(n => (
-            <button key={n.id} onClick={() => setView(n.id)}
-              className={`relative h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[15px] transition-colors duration-150 ${
-                view === n.id ? 'bg-raised text-ink' : 'text-mute hover:text-ink hover:bg-raised/60'}`}>
-              {view === n.id && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-accent" />}
-              <Icon icon={n.icon} size={15} /><span className="flex-1 text-left">{n.label}</span>
-              {n.id === 'tasks' && badge > 0
-                ? <span className="font-mono num text-[12px] text-accent-ink bg-accent rounded px-1">{badge}</span>
-                : <span className="font-mono text-[12px] text-faint opacity-0 group-hover:opacity-100">{n.key}</span>}
-            </button>
-          ))}
-        </div>
-        <div className="px-5 pt-1 text-[12.5px] font-semibold tracking-wide uppercase text-faint">Recents</div>
-        <RecentChats tick={`${lulu.items.length}|${lulu.busy}|${lulu.loaded}`} busy={lulu.busy} onOpen={() => setView('chat')} />
-        <div className="p-2.5 flex flex-col gap-px border-t border-line">
-          <div className="h-8 flex items-center gap-2 px-2.5 text-[13.5px]">
-            {lulu.busy
-              ? <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono" />
-              : <span className="text-faint font-mono">Idle</span>}
-            <span className={`ml-auto size-1.5 rounded-full ${lulu.online ? 'bg-ok' : 'bg-warn'}`} title={lulu.online ? 'Connected' : 'Reconnecting'} />
-          </div>
-          <button onClick={() => setView('settings')}
-            className={`h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[15px] transition-colors duration-150 ${
-              view === 'settings' ? 'bg-raised text-ink' : 'text-mute hover:text-ink hover:bg-raised/60'}`}>
-            <Icon icon={Settings02Icon} size={15} />Settings<span className="ml-auto font-mono text-[12px] text-faint">{MOD} ,</span>
-          </button>
-        </div>
-      </nav>
+      {/* Desktop: the sidebar is always there. */}
+      <aside className="w-[260px] shrink-0 border-r border-line bg-surface/80 backdrop-blur-md max-md:hidden">
+        <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} />
+      </aside>
 
-      {/* Phone header */}
+      {/* Phone: the same sidebar slides in from the left (menu button, or swipe from the left edge). */}
+      <div className={`md:hidden fixed inset-0 z-40 ${drawer ? '' : 'pointer-events-none'}`} aria-hidden={!drawer}>
+        <div onClick={() => setDrawer(false)}
+          className={`absolute inset-0 bg-black/55 transition-opacity duration-200 ${drawer ? 'opacity-100' : 'opacity-0'}`} />
+        <aside role="dialog" aria-label="Menu"
+          onTouchStart={e => { swipe.current = e.touches[0].clientX }}
+          onTouchEnd={e => { if (swipe.current !== null && swipe.current - e.changedTouches[0].clientX > 60) setDrawer(false); swipe.current = null }}
+          className={`absolute inset-y-0 left-0 w-[86vw] max-w-[330px] bg-surface border-r border-line-strong shadow-[0_0_60px_rgba(0,0,0,0.5)] safe-t safe-b
+            transition-transform duration-250 ease-out ${drawer ? 'translate-x-0' : '-translate-x-full'}`}>
+          <Sidebar view={view} go={v => { setView(v); setDrawer(false) }} lulu={lulu} status={status} badge={badge}
+            onSearch={() => { setDrawer(false); setPalette(true) }} phone />
+        </aside>
+      </div>
+
+      {/* Phone header: menu, where you are, new chat. */}
       <header className="md:hidden safe-t bg-surface/80 backdrop-blur-md border-b border-line">
-        <div className="h-12 flex items-center gap-2.5 px-4">
-          <img src="/icon-192.png" alt="" className="size-6 rounded-[6px]" />
-          <span className="font-semibold">Lulu</span>
-          {lulu.busy && <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono text-[15px]" />}
-          <button onClick={() => setPalette(true)} className="ml-auto size-9 grid place-items-center text-mute" aria-label="Commands">
-            <Icon icon={Search01Icon} size={19} /></button>
-          <button onClick={() => setView('settings')} className="size-9 grid place-items-center text-mute -mr-2" aria-label="Settings">
-            <Icon icon={Settings02Icon} size={19} /></button>
+        <div className="h-13 flex items-center gap-1 px-1.5">
+          <button onClick={() => setDrawer(true)} aria-label="Open menu" className="relative size-11 grid place-items-center text-ink-2">
+            <Icon icon={Menu01Icon} size={22} />
+            {badge > 0 && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-accent ring-2 ring-surface" />}
+          </button>
+          <div className="flex-1 min-w-0 flex items-center gap-2">
+            <span className="font-semibold text-[17.5px] truncate">{view === 'chat' ? 'Lulu' : VIEW_TITLE[view]}</span>
+            {lulu.busy && <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono text-[14px]" />}
+            {!lulu.online && <span className="text-warn text-[14px]">reconnecting…</span>}
+          </div>
+          <button disabled={lulu.busy} onClick={() => { lulu.newChat(); setView('chat') }} aria-label="New chat"
+            className="size-11 grid place-items-center text-ink-2 disabled:opacity-40">
+            <Icon icon={PencilEdit02Icon} size={21} /></button>
         </div>
       </header>
 
       <main className="flex-1 min-w-0 min-h-0">{body}</main>
-
-      {/* Phone tab bar */}
-      <nav className="md:hidden bg-surface/80 backdrop-blur-md border-t border-line safe-b">
-        <div className="grid grid-cols-5 h-14">
-          {NAV.map(n => (
-            <button key={n.id} onClick={() => setView(n.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[12px] transition-colors duration-150 ${
-                view === n.id ? 'text-accent' : 'text-mute'}`}>
-              <Icon icon={n.icon} size={21} />
-              <span>{n.id === 'apps' ? 'Apps' : n.label}</span>
-              {n.id === 'tasks' && badge > 0 &&
-                <span className="absolute top-1.5 left-[calc(50%+6px)] font-mono num text-[12px] bg-accent text-accent-ink rounded-full min-w-4 h-4 grid place-items-center px-1">{badge}</span>}
-            </button>
-          ))}
-        </div>
-      </nav>
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
     </div>
@@ -209,6 +185,63 @@ function OfflineBanner() {
   )
 }
 /** "Turn on notifications": shown until this device gets Lulu's own push alerts. */
+/** Lulu's menu: new chat, search, the views, recent chats, status and settings.
+ *  The same component is the desktop sidebar and the phone's slide-out drawer. */
+function Sidebar({ view, go, lulu, status, badge, onSearch, phone = false }: {
+  view: View; go: (v: View) => void; lulu: ReturnType<typeof useLulu>; status: Status | null
+  badge: number; onSearch: () => void; phone?: boolean
+}) {
+  const row = phone ? 'h-11 text-[17px]' : 'h-8 text-[15px]'
+  return (
+    <nav className="h-full flex flex-col min-h-0">
+      <div className={`${phone ? 'h-14' : 'h-12'} shrink-0 flex items-center gap-2.5 px-3.5 border-b border-line`}>
+        <img src="/icon-192.png" alt="" className="size-[22px] rounded-[6px]" />
+        <span className="font-semibold tracking-[-0.01em]">Lulu</span>
+        {status?.gpa && <span className="ml-auto font-mono num text-[12.5px] text-mute border border-line rounded px-1.5 py-[1px]">
+          GPA <CountUp to={status.gpa} decimals={2} duration={0.8} /></span>}
+      </div>
+      <div className="shrink-0 flex flex-col gap-px p-2.5">
+        <button disabled={lulu.busy} onClick={() => { lulu.newChat(); go('chat') }}
+          className={`${row} flex items-center gap-2.5 px-2.5 rounded-md text-ink hover:bg-raised/60 disabled:opacity-40 transition-colors duration-150`}>
+          <span className="size-[20px] -ml-[1px] grid place-items-center rounded-full bg-accent text-accent-ink"><Icon icon={PlusSignIcon} size={13} /></span>
+          <span className="flex-1 text-left">New chat</span></button>
+        <button onClick={onSearch}
+          className={`${row} flex items-center gap-2.5 px-2.5 rounded-md text-mute hover:text-ink hover:bg-raised/60 transition-colors duration-150`}>
+          <Icon icon={Search01Icon} size={phone ? 18 : 15} /><span className="flex-1 text-left">Search or run…</span>
+          {!phone && <Kbd>{MOD} K</Kbd>}</button>
+        {NAV.map(n => (
+          <button key={n.id} onClick={() => go(n.id)}
+            className={`group relative ${row} flex items-center gap-2.5 px-2.5 rounded-md transition-colors duration-150 ${
+              view === n.id ? 'bg-raised text-ink' : 'text-mute hover:text-ink hover:bg-raised/60'}`}>
+            {view === n.id && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-accent" />}
+            <Icon icon={n.icon} size={phone ? 18 : 15} /><span className="flex-1 text-left">{n.label}</span>
+            {n.id === 'tasks' && badge > 0
+              ? <span className="font-mono num text-[12px] text-accent-ink bg-accent rounded px-1">{badge}</span>
+              : !phone && <span className="font-mono text-[12px] text-faint opacity-0 group-hover:opacity-100">{n.key}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="shrink-0 px-5 pt-1 text-[12.5px] font-semibold tracking-wide uppercase text-faint">Recents</div>
+      <RecentChats tick={`${lulu.items.length}|${lulu.busy}|${lulu.loaded}`} busy={lulu.busy} onOpen={() => go('chat')} phone={phone} />
+      <div className="shrink-0 p-2.5 flex flex-col gap-px border-t border-line">
+        <div className="h-8 flex items-center gap-2 px-2.5 text-[13.5px]">
+          {lulu.busy
+            ? <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono" />
+            : <span className="text-faint font-mono">Idle</span>}
+          {phone && <span className="ml-2"><PushButton /></span>}
+          <span className={`ml-auto size-1.5 rounded-full ${lulu.online ? 'bg-ok' : 'bg-warn'}`} title={lulu.online ? 'Connected' : 'Reconnecting'} />
+        </div>
+        <button onClick={() => go('settings')}
+          className={`${row} flex items-center gap-2.5 px-2.5 rounded-md transition-colors duration-150 ${
+            view === 'settings' ? 'bg-raised text-ink' : 'text-mute hover:text-ink hover:bg-raised/60'}`}>
+          <Icon icon={Settings02Icon} size={phone ? 18 : 15} />Settings
+          {!phone && <span className="ml-auto font-mono text-[12px] text-faint">{MOD} ,</span>}
+        </button>
+      </div>
+    </nav>
+  )
+}
+
 function PushButton() {
   const [state, setState] = useState(pushState())
   const [err, setErr] = useState('')

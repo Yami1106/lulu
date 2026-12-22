@@ -33,10 +33,11 @@ function Tabs<T extends string>({ value, options, onChange }: { value: T; option
 
 export function PanelHeader({ title, right, sub }: { title: string; right?: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="relative flex items-center gap-3 h-12 px-5 max-md:px-4 border-b border-line shrink-0">
-      <h1 className="text-[16px] max-md:text-[17.5px] font-semibold tracking-[-0.01em]">{title}</h1>
+    // Phone: the top bar already names the page, so only the extras (tabs, buttons) show here.
+    <div className={`relative flex items-center gap-3 h-12 px-5 max-md:px-4 border-b border-line shrink-0 ${right || sub ? '' : 'max-md:hidden'}`}>
+      <h1 className="text-[16px] font-semibold tracking-[-0.01em] max-md:hidden truncate">{title}</h1>
       {sub && <span className="text-faint text-[13.5px] font-mono num">{sub}</span>}
-      <div className="ml-auto flex items-center gap-2">{right}</div>
+      <div className="ml-auto max-md:ml-0 max-md:flex-1 flex items-center gap-2 min-w-0">{right}</div>
     </div>
   )
 }
