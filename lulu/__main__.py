@@ -185,6 +185,17 @@ def style_cmd(rest: list[str]) -> None:
     pos = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or not args[i - 1].startswith("--"))]
     if sub == "import-mbox" and pos:
         print(json.dumps(style.import_mbox(pos[0], opt("--source") or "gmail", flag("--include-protected")), indent=2))
+    elif sub == "import-pst" and pos:
+        print(json.dumps(style.import_pst(pos[0], opt("--source") or "uni", flag("--include-protected")), indent=2))
+        print(json.dumps(style.build_profile()["samples"], indent=2))
+    elif sub == "import-outlook":
+        from . import outlook
+        try:
+            r = style.import_outlook(int(opt("--limit") or 2000), opt("--source") or "uni", flag("--include-protected"))
+        except outlook.OutlookError as e:
+            sys.exit(str(e))
+        print(json.dumps(r, indent=2))
+        print(json.dumps(style.build_profile()["samples"], indent=2))
     elif sub == "import-overleaf" and pos:
         for z in pos:
             print(z, json.dumps(style.import_overleaf(z, opt("--label"), flag("--include-protected"))))
@@ -226,7 +237,9 @@ def style_cmd(rest: list[str]) -> None:
         if d["issues_left"]:
             print("\n[style flags] " + "; ".join(d["issues_left"]))
     else:
-        print("lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
+        print("lulu style import-outlook [--limit 2000]   your Outlook Sent Items (after lulu outlook connect)\n"
+              "lulu style import-pst FILE.pst             an Outlook .pst export (needs pst-utils)\n"
+              "lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
               "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
               "lulu style rewrite \"TEXT\" [--how shorter]  (or pipe text in: rewrite it in your voice)\n"
               "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"

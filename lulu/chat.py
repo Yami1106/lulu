@@ -13,7 +13,7 @@ TOOLS = [
     {"name": "rewrite_in_my_style", "description": "Rewrite text the way the owner writes it (same meaning and facts, their voice). Use for 'rewrite this', 'make this sound like me', 'fix this email'.",
      "input_schema": {"type": "object", "properties": {
          "text": {"type": "string", "description": "The text to rewrite, exactly as given"},
-         "how": {"type": "string", "description": "Optional extra instruction, e.g. 'shorter', 'more formal'"},
+         "how": {"type": "string", "description": "Only an instruction the owner actually gave (e.g. 'shorter', 'more formal'); leave empty for a plain 'rewrite this in my style'"},
          "kind": {"type": "string", "enum": ["email", "document", "message"]}}, "required": ["text"]}},
     {"name": "draft_in_my_style", "description": "Write a new email or document from scratch the way the owner writes. Returns a draft only; never sends anything.",
      "input_schema": {"type": "object", "properties": {

@@ -1,6 +1,8 @@
 """Lulu learns the owner's writing style.
 
-Sources (exported by the owner; nothing is fetched automatically):
+Sources (exported by the owner, or read when the owner runs the import):
+  - Outlook: Sent Items via Microsoft Graph              `lulu style import-outlook` (after `lulu outlook connect`)
+  - Outlook .pst: classic Outlook's export                `lulu style import-pst file.pst`
   - Gmail:   Google Takeout -> Mail -> .mbox            `lulu style import-mbox file.mbox --source gmail`
   - University/Outlook: .pst -> .mbox with `readpst`    `lulu style import-mbox file.mbox --source uni`
   - Overleaf: Menu -> Download -> Source (.zip)          `lulu style import-overleaf mine-paper.zip`
@@ -170,35 +172,21 @@ def _protected_gate(found: list[dict], what: str) -> bool:
     return confidential.allow_read(f"{len(found)} protected {what}")
 
 
-def import_mbox(path: str | Path, source: str = "gmail", include_protected: bool = False) -> dict:
-    s = _settings()
-    if not s["my_addresses"]:
-        raise SystemExit("Add your email addresses under style.my_addresses in data/private.yaml first.")
-    local_only = source in s["local_only_sources"]
-    kept, protected, skipped = [], [], Counter()
-    for msg in mailbox.mbox(str(path)):
-        sender = parseaddr(msg.get("From", ""))[1].lower()
-        if sender not in s["my_addresses"]:
-            skipped["not sent by you"] += 1
-            continue
-        if msg.get_content_type() == "text/calendar" or "text/calendar" in str(msg.get("Content-Type", "")):
-            skipped["calendar"] += 1
-            continue
-        text = clean_email_body(_body(msg))
+def _keep_emails(found, source: str, include_protected: bool, skipped: Counter) -> dict:
+    """found: dicts with subject, to, date, text (raw body). Cleans, filters and adds them."""
+    local_only = source in _settings()["local_only_sources"]
+    kept, protected = [], []
+    for m in found:
+        text = clean_email_body(m["text"])
         words = len(text.split())
         if words < 12 or words > 1500:
             skipped["too short/long"] += 1
             continue
-        subject = _hdr(msg.get("Subject"))
-        to = ", ".join(a for _, a in getaddresses([msg.get("To", ""), msg.get("Cc", "")]))
-        try:
-            date = parsedate_to_datetime(msg.get("Date")).date().isoformat()
-        except Exception:
-            date = ""
+        subject, to = m["subject"], m["to"]
         item = {"id": hashlib.sha256(text.encode()).hexdigest()[:16], "source": source, "kind": "email",
                 "label": "mine", "local_only": local_only, "audience": _audience(to, text),
                 "subject": subject, "to_domain": to.split("@")[-1].split(",")[0] if "@" in to else "",
-                "date": date, "words": words, "text": text}
+                "date": m["date"], "words": words, "text": text}
         if confidential.is_confidential(" ".join([subject, to, text])):
             protected.append(item)
         else:
@@ -212,6 +200,62 @@ def import_mbox(path: str | Path, source: str = "gmail", include_protected: bool
     _save_corpus(items)
     return {"added": added, "skipped": dict(skipped), "protected_left_out": 0 if include_protected else len(protected),
             "local_only": local_only}
+
+
+def import_mbox(path: str | Path, source: str = "gmail", include_protected: bool = False) -> dict:
+    s = _settings()
+    if not s["my_addresses"]:
+        raise SystemExit("Add your email addresses under style.my_addresses in data/private.yaml first.")
+    found, skipped = [], Counter()
+    for msg in mailbox.mbox(str(path)):
+        sender = parseaddr(msg.get("From", ""))[1].lower()
+        if sender not in s["my_addresses"]:
+            skipped["not sent by you"] += 1
+            continue
+        if msg.get_content_type() == "text/calendar" or "text/calendar" in str(msg.get("Content-Type", "")):
+            skipped["calendar"] += 1
+            continue
+        try:
+            date = parsedate_to_datetime(msg.get("Date")).date().isoformat()
+        except Exception:
+            date = ""
+        found.append({"subject": _hdr(msg.get("Subject")), "date": date, "text": _body(msg),
+                      "to": ", ".join(a for _, a in getaddresses([msg.get("To", ""), msg.get("Cc", "")]))})
+    return _keep_emails(found, source, include_protected, skipped)
+
+
+def import_pst(path: str | Path, source: str = "uni", include_protected: bool = False) -> dict:
+    """An Outlook .pst export (classic Outlook: File > Open & Export > Import/Export > Export to a
+    file). Converted with readpst (apt install pst-utils); every folder is read, and as with .mbox
+    only mail sent from style.my_addresses is kept."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not Path(path).is_file():
+        raise SystemExit(f"No such file: {path}")
+    if not shutil.which("readpst"):
+        raise SystemExit("readpst isn't installed: sudo apt install pst-utils")
+    total: dict = {"added": 0, "skipped": Counter(), "protected_left_out": 0, "folders": 0}
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run(["readpst", "-q", "-r", "-o", tmp, str(path)], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"readpst couldn't read {path}: {(r.stderr or r.stdout).strip()[:300]}")
+        for box in sorted(p for p in Path(tmp).rglob("*") if p.is_file() and p.stat().st_size):
+            res = import_mbox(box, source, include_protected)
+            total["folders"] += 1
+            total["added"] += res["added"]
+            total["protected_left_out"] += res["protected_left_out"]
+            total["skipped"].update(res["skipped"])
+            total["local_only"] = res["local_only"]
+    total["skipped"] = dict(total["skipped"])
+    return total
+
+
+def import_outlook(limit: int = 2000, source: str = "uni", include_protected: bool = False) -> dict:
+    """Sent Items straight from Outlook (Microsoft Graph, read-only). University mail by default,
+    so it stays local-only: used as examples only by the model on the owner's server."""
+    from . import outlook
+    return _keep_emails(outlook.sent_messages(limit), source, include_protected, Counter())
 
 
 def import_overleaf(path: str | Path, label: str | None = None, include_protected: bool = False) -> dict:
@@ -369,15 +413,25 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
     # then local-only sources (university mail) can be used as examples too.
     local = llm.local_configured()
     examples = similar(match_on, k=4, allow_local_only=local, kind=kind if kind in ("email", "document") else None)
+    from_docs = False
+    if not examples and kind != "document":
+        # No emails imported yet: the owner's own documents still show their vocabulary and register.
+        # Never their chat prompts (typed to an assistant: far more casual than anything they send).
+        examples, from_docs = similar(match_on, k=4, allow_local_only=local, kind="document"), True
     shots = "\n\n".join(f"<example subject=\"{e['subject']}\" audience=\"{e['audience']}\">\n{e['text'][:1500]}\n</example>"
                         for e in examples)
     avoid = ", ".join(prof.get("ai_markers_from_your_ai_docs", [])[:20])
     system = (f"You write as {persona.owner()['name']}, in their own voice. Match the examples' tone, "
               "sentence length, greetings and sign-offs. Write like a person, not an assistant: no stock "
               "phrases, no filler, no lists of three for rhythm, no em dashes unless the examples use them. "
+              "Keep the register of the request: a professional email stays professional and polite, a "
+              "friendly one stays warm; never more casual, clipped or curt than the original. Every "
+              "sentence must be grammatical and say exactly what the original says. "
               "Use only facts given in the request or examples. " + confidential.RULE_FOR_CLAUDE)
+    note = ("\n(These are from their documents, not emails: take their word choice and sentence style, "
+            f"but write a normal {kind} with a greeting and sign-off.)" if from_docs and examples else "")
     prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
-              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:\n{shots or '(none matched)'}\n\n{task}")
+              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:{note}\n{shots or '(none matched)'}\n\n{task}")
     text = llm.ask(model_task, prompt, system=system, effort="medium", private=True)
     issues = lint(text)
     if issues:
@@ -385,6 +439,12 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
                        f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
                        + f"\n\n{text}", system=system, effort="low", private=True)
         issues = lint(text)
+    if any("em dash" in i for i in issues):        # the model often keeps them even when asked not to
+        text = re.sub(r"\s*—\s*", ", ", text)
+        issues = lint(text)
+    if kind == "email" and not prof["samples"]["emails"]:
+        issues.append("No sent emails imported yet, so this is guessed from your documents. "
+                      "Import your sent mail (lulu style import-outlook) for a closer match.")
     # The style model learned the owner's typos along with their voice: fix plain misspellings only.
     text, fixed = spelling.fix(text, keep=keep)
     confidential.assert_clean(text, "The draft")

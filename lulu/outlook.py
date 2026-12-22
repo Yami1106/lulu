@@ -8,12 +8,13 @@ git-ignored, server only). `lulu outlook disconnect` deletes them.
 Needs, once (owner): a free app registration in the Microsoft Entra admin center
 (entra.microsoft.com > App registrations > New registration; supported accounts: personal and
 work/school; Authentication > Allow public client flows: Yes; API permissions: Microsoft Graph,
-delegated, Calendars.ReadWrite and offline_access), and its Application (client) ID in
+delegated, Calendars.ReadWrite, Mail.Read and offline_access), and its Application (client) ID in
 data/private.yaml:
 
     outlook:
       client_id: 00000000-0000-0000-0000-000000000000
       tenant: common          # or consumers (personal accounts only) or your organization's
+      account: you@school.edu # optional: the only mailbox Lulu may read (checked after sign-in)
 
 A university account may need its IT admin to allow the app; a personal Outlook account works.
 Every change is shown to the owner and approved in the app first (lulu/calendar_tool.py).
@@ -34,7 +35,7 @@ from .config import DATA, TIMEZONE
 
 LOGIN = "https://login.microsoftonline.com"
 GRAPH = "https://graph.microsoft.com/v1.0"
-SCOPES = "offline_access Calendars.ReadWrite"
+SCOPES = "offline_access Calendars.ReadWrite Mail.Read"
 TOKEN_FILE = DATA / "outlook_token.json"
 
 
@@ -48,7 +49,12 @@ def settings() -> dict | None:
     except OSError:
         return None
     o = d.get("outlook") or {}
-    return {"client_id": str(o["client_id"]), "tenant": str(o.get("tenant", "common"))} if o.get("client_id") else None
+    if not o.get("client_id"):
+        return None
+    out = {"client_id": str(o["client_id"]), "tenant": str(o.get("tenant", "common"))}
+    if o.get("account"):
+        out["account"] = str(o["account"]).lower()
+    return out
 
 
 def connected() -> bool:
@@ -126,12 +132,13 @@ def _access_token() -> str:
     return new["access_token"]
 
 
-def _call(method: str, path: str, body: dict | None = None, params: dict | None = None):
-    url = GRAPH + path + ("?" + urllib.parse.urlencode(params) if params else "")
+def _call(method: str, path: str, body: dict | None = None, params: dict | None = None, prefer: str = ""):
+    # path may also be a full @odata.nextLink from Graph (paging).
+    url = (path if path.startswith(GRAPH) else GRAPH + path) + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {_access_token()}",
                                           "Content-Type": "application/json",
-                                          "Prefer": f'outlook.timezone="{TIMEZONE}"'})
+                                          "Prefer": f'outlook.timezone="{TIMEZONE}"' + (", " + prefer if prefer else "")})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             raw = r.read()
@@ -186,3 +193,35 @@ def delete(event_id: str) -> None:
     _call("DELETE", f"/me/events/{urllib.parse.quote(event_id)}")
 
 # Cups_Y1106
+
+
+# ---------------------------------------------------------------- sent mail (style learning only)
+def signed_in_as() -> str:
+    me = _call("GET", "/me", params={"$select": "mail,userPrincipalName"}) or {}
+    return (me.get("mail") or me.get("userPrincipalName") or "").lower()
+
+
+def sent_messages(limit: int = 2000):
+    """The owner's Sent Items, newest first, as plain text. Read-only; refuses any mailbox other
+    than outlook.account in private.yaml, when that is set."""
+    want = (settings() or {}).get("account")
+    who = signed_in_as()
+    if want and who != want:
+        raise OutlookError(f"Signed in as {who or 'an unknown account'}, not {want}. "
+                           "Run `lulu outlook disconnect`, then `lulu outlook connect` with the right account.")
+    path, params, n = "/me/mailFolders/sentitems/messages", {
+        "$select": "subject,body,toRecipients,ccRecipients,sentDateTime", "$orderby": "sentDateTime desc",
+        "$top": "50"}, 0
+    while path and n < limit:
+        r = _call("GET", path, params=params, prefer='outlook.body-content-type="text"') or {}
+        for m in r.get("value", []):
+            if n >= limit:
+                return
+            n += 1
+            to = [x.get("emailAddress", {}).get("address", "") for x in
+                  (m.get("toRecipients") or []) + (m.get("ccRecipients") or [])]
+            yield {"subject": m.get("subject") or "", "to": ", ".join(a for a in to if a),
+                   "date": (m.get("sentDateTime") or "")[:10], "text": (m.get("body") or {}).get("content", ""),
+                   "from": who}
+        path, params = r.get("@odata.nextLink"), None
+
