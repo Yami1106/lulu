@@ -50,7 +50,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   machine only (not in the vault, not on GitHub); used only on https job sites the owner said yes to, never on
   Google/Microsoft/LinkedIn sign-ins. A password typed in chat is hidden and not kept.
 - **Resume:** applications upload `resume.for_applications()`, a copy without the protected entry. The resume
-  uploaded before this did contain it.
+  uploaded before this did contain it. PDFs are printed through Playwright (`printing.py`): starting Chromium
+  directly fits how it failed on the Ubuntu 24.04 server (its sandbox is blocked there; not confirmed from the
+  server's log). `resume.ready()` makes the file at every server start and alerts the phone if it can't.
+- **Live preview (`web/src/ApplyPreview.tsx`):** one card in the chat shows the page as it looks now, with the field
+  just filled outlined, what Lulu is doing, and every answer with where it came from (`Application.show` →
+  `ui.preview`). Answers are kept with the chat; pictures only in memory (`server.PREVIEWS`). Stop works mid-form.
+- **The chat model never speaks for `apply_to`:** "apply to <link>", "try again" and "upload my resume" run the tool in
+  code (`router.application`), and its outcome is shown word for word. The small model had claimed it "integrated"
+  the resume and asked the owner to upload it.
 - Practice ground: `tests/practice.py` has 7 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
   DOM, CAPTCHA) and a fictional applicant. To teach her a new kind of form, add it there first.
   Test: `python -m tests.test_apply`. No real application has been submitted yet: watch the first few.
@@ -315,6 +323,7 @@ lulu/            Python agent + server
   academics.py   undergraduate/school grades, certificates, letters (academic_records tool)
   library.py     documents given on request (send_document tool), locked in vault/docs/
   apply.py forms.py answers.py accounts.py   job applications (pages, fields, answers, job-site login)
+  printing.py    HTML to PDF (resume, cover letter) through Playwright
   jobs.py research.py resume.py grades.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
   src/App.tsx    shell: Sidebar (desktop sidebar = phone drawer), phone top bar, panels

@@ -1,22 +1,20 @@
 """Keep the resume current from GitHub and grades.
 
 Lulu edits the HTML source of your resume with small find/replace edits, shows you
-each one, and only writes after you approve. It then prints a PDF with Edge and checks
+each one, and only writes after you approve. It then prints a PDF and checks
 it is still one page. The previous PDF is kept as a dated backup.
 """
 from __future__ import annotations
 
 import re
 import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 
 from pydantic import BaseModel
 from pypdf import PdfReader
 
-from . import confidential, llm, persona, store, ui
-from .config import EDGE, RESUME_DIR, RESUMES
+from . import confidential, llm, persona, printing, store, ui
+from .config import RESUME_DIR, RESUMES
 
 WORKING = RESUME_DIR / "resume.html"
 STEM = persona.owner()["resume_file_stem"]
@@ -170,28 +168,32 @@ def for_applications() -> Path:
     out = RESUME_DIR / "for_applications" / f"{STEM}.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.stat().st_mtime < WORKING.stat().st_mtime:
-        with tempfile.TemporaryDirectory() as tmp:
-            page, made = Path(tmp) / "resume.html", Path(tmp) / "resume.pdf"
-            page.write_text(src, encoding="utf-8")
-            subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={made}", page.as_uri()],
-                           check=True, capture_output=True, timeout=120)
-            shutil.copy2(made, out)
+        printing.pdf(src, out)
     if not clean(out):
         out.unlink()
         raise confidential.ConfidentialLeak("The resume still mentions protected work, so it wasn't uploaded.")
     return out
 
 
+def ready(log=print) -> None:
+    """On the always-on server, at start: make the resume to upload now, and tell the owner's phone if
+    that fails, so it isn't discovered in the middle of an application."""
+    import os
+    if not os.environ.get("CREDENTIALS_DIRECTORY"):
+        return
+    try:
+        log(f"resume ready to upload: {for_applications().name}")
+    except Exception as e:
+        log(f"resume can't be prepared: {type(e).__name__}: {e}")
+        from . import vault
+        vault.notify("Lulu can't prepare your resume file, so she can't apply to jobs yet. Details are in the server log.", priority="high")
+
+
 def render_pdf() -> tuple[Path, int]:
-    """Print the working HTML to PDF with Edge; back up the old PDF first."""
+    """Print the working HTML to PDF; back up the old PDF first."""
     if OUT_PDF.exists():
         shutil.copy2(OUT_PDF, RESUMES / f"{store.today()}_{STEM}_backup.pdf")
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "resume.pdf"
-        subprocess.run([str(EDGE), "--headless=new", "--disable-gpu",
-                        "--no-pdf-header-footer", f"--print-to-pdf={out}",
-                        WORKING.as_uri()], check=True, capture_output=True, timeout=120)
-        shutil.copy2(out, OUT_PDF)
+    printing.pdf(html(), OUT_PDF)
     pages = len(PdfReader(OUT_PDF).pages)
     return OUT_PDF, pages
 

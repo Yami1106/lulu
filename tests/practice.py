@@ -227,7 +227,11 @@ def applicant(approve=True, login=True, answer=True):
     pdf = tmp / "Resume.pdf"; pdf.write_bytes(b"%PDF-1.4 practice")
     mem = {"documents": [{"id": "a" * 16, "title": "Masters transcript", "name": "Masters transcript.pdf", "kind": "masters"}]}
     (tmp / ("a" * 16)).write_bytes(b"%PDF-1.4 transcript")
-    log = {"confirm": [], "form": [], "rows": [], "said": []}
+    log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "pictures": 0}
+
+    def preview(update, picture=b""):
+        log["preview"].append(update)
+        log["pictures"] += picture[:2] == b"\xff\xd8"
 
     def confirm(q, detail="", yes="Yes", no="No", image=""):
         log["confirm"].append({"q": q, "detail": detail, "image": image})
@@ -251,7 +255,7 @@ def applicant(approve=True, login=True, answer=True):
                 (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "passphrase", lambda ask=False: "practice passphrase"),
-                (ui, "confirm", confirm), (ui, "form", form), (ui, "say", log["said"].append)]:
+                (ui, "confirm", confirm), (ui, "form", form), (ui, "say", log["said"].append), (ui, "preview", preview)]:
             cm.enter_context(mock.patch.object(target, name, new))
         if login:
             accounts.save(**LOGIN)

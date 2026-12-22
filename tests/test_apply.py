@@ -92,6 +92,42 @@ def test_login():
         assert hid == hidden and not any(w in out for w in ("Hunter-22x", "correcthorse", "Rob0ts!99")), (typed, out)
 
 
+def test_preview():
+    """The owner sees each answer as it goes in, where it came from, and the page itself; never the password."""
+    with P.applicant() as log:
+        site = P.Site("greenhouse")
+        assert apply.run(site.url).startswith("Submitted")
+    rows = {u["row"]["label"]: u["row"] for u in log["preview"] if u.get("row")}
+    assert len({u["id"] for u in log["preview"]}) == 1 and log["preview"][-1]["state"] == "sent"
+    assert any(r["file"] and r["value"] == "Resume.pdf" for r in rows.values()), rows
+    assert len(rows) >= 12 and all(r["value"] and r["why"] for r in rows.values()), rows
+    assert log["pictures"] > 5 and P.LOGIN["password"] not in repr(log["preview"])
+
+
+def test_pdf_without_a_desktop_browser():
+    """The server has no Edge, and Ubuntu 24.04 won't start Chromium by itself (2026-12-22: no resume to upload)."""
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+    from pypdf import PdfReader
+    from lulu import printing
+    out = Path(tempfile.mkdtemp()) / "new folder" / "r.pdf"
+    with mock.patch.object(printing, "PLAYWRIGHT_CHANNEL", None), mock.patch("subprocess.run", side_effect=AssertionError("starts a browser itself")):
+        printing.pdf("<h1>Resume of Alex</h1><script>document.body.innerText='changed'</script>", out)
+    assert "Resume of Alex" in PdfReader(out).pages[0].extract_text()
+
+
+def test_told_when_resume_fails():
+    from unittest import mock
+    told, logged = [], []
+    with mock.patch.object(resume, "for_applications", side_effect=RuntimeError("no browser")), mock.patch("lulu.vault.notify", lambda *a, **k: told.append(a)):
+        with mock.patch.dict("os.environ", {"CREDENTIALS_DIRECTORY": "x"}):
+            resume.ready(logged.append)
+        assert len(told) == 1 and "no browser" in logged[0]
+    with mock.patch.object(apply.resume if hasattr(apply, "resume") else resume, "for_applications", side_effect=RuntimeError("no browser")):
+        assert "Nothing was filled or sent" in apply.run("https://jobs.example.com/1")
+
+
 def test_resume_is_clean():
     from pypdf import PdfReader
     text = " ".join((p.extract_text() or "") for p in PdfReader(resume.for_applications()).pages)
@@ -106,7 +142,7 @@ if __name__ == "__main__":
         with ThreadPoolExecutor(3) as ex:                  # one browser each, a few at a time
             for n, r in zip(names, ex.map(lambda n: subprocess.run([sys.executable, "-m", "tests.test_apply", n], capture_output=True, text=True), names)):
                 assert r.returncode == 0, (n, r.stderr[-1500:])
-        test_answers(); test_login(); test_resume_is_clean(); test_rules()
+        test_answers(); test_login(); test_preview(); test_pdf_without_a_desktop_browser(); test_told_when_resume_fails(); test_resume_is_clean(); test_rules()
         print(f"apply ok: {len(names)} kinds of career site filled and submitted with every field right; nothing sent without a yes; "
               "declarations, CAPTCHAs and unknown sites handed over; login encrypted and never shown; protected work kept out of the resume")
 # Cups_Y1106

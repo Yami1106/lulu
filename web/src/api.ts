@@ -62,10 +62,17 @@ export async function upload(file: File): Promise<Upload> {
 
 export type Doc = { id: string; title: string; name: string; mime: string; size: number }
 
+const authed = (path: string) => fetch(path, { headers: token ? { 'X-Lulu-Token': token } : { 'X-Lulu-Device': deviceKey() } })
+
+/** The page Lulu is filling right now, as a picture. Null once it isn't kept any more. */
+export async function fetchPreview(id: string): Promise<Blob | null> {
+  const res = await authed(`/api/preview/${id}`)
+  return res.ok ? res.blob() : null
+}
+
 /** One of your documents, as a file. Fetched with the device key, so its address alone opens nothing. */
 export async function fetchDocument(d: Doc): Promise<File> {
-  const res = await fetch(`/api/documents/${d.id}`, {
-    headers: token ? { 'X-Lulu-Token': token } : { 'X-Lulu-Device': deviceKey() } })
+  const res = await authed(`/api/documents/${d.id}`)
   if (res.status === 401) throw token ? staleDesktop() : new NotPaired()
   if (!res.ok) throw new Error('That document isn’t on Lulu’s server.')
   return new File([await res.blob()], d.name, { type: d.mime })
@@ -85,6 +92,8 @@ export async function pair(code: string): Promise<boolean> {
 
 // ---- types shared by the panels
 export type FormField = { id: string; label: string; why?: string; required?: boolean; kind: 'text' | 'long' | 'select' | 'multi'; options: string[]; value: string }
+export type PreviewRow = { key: string; label: string; value: string; why: string; file?: boolean }
+export type PreviewInfo = { id: string; status: string; page: string; company: string; role: string; url: string; state: 'sent' | 'stopped'; shot: number }
 export type LuluEvent =
   | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string; files?: string[] }
   | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
@@ -92,6 +101,7 @@ export type LuluEvent =
   | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue' | 'form'; fields?: FormField[];
       question: string; detail?: string; yes?: string; no?: string; options?: string[]; image?: string }
   | { seq: number; at: number; type: 'document'; doc: Doc }
+  | ({ seq: number; at: number; type: 'preview'; row?: PreviewRow } & Partial<PreviewInfo> & { id: string })
   | { seq: number; at: number; type: 'answered'; id: string; answer: unknown }
   | { seq: number; at: number; type: 'done' | 'aborted' | 'stopping' }
 

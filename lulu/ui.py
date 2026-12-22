@@ -37,6 +37,21 @@ def say(text: str) -> None:
         print(text)
 
 
+def preview(update: dict, picture: bytes = b"") -> None:
+    """Show an application as it is being filled: `update` changes the live card with that id
+    (status, page, one answer...), `picture` is the page right now (JPEG, never saved)."""
+    if _window():
+        _window().preview(update, picture)
+    elif update.get("status"):
+        print(update["status"])
+
+
+def stopped() -> bool:
+    """The owner pressed Stop in this chat."""
+    w = _window()
+    return bool(w and getattr(w, "stop", None) and w.stop.is_set())
+
+
 def document(meta: dict, path) -> None:
     """Hand the owner a file: a card in the chat window, its location in a terminal."""
     if _window():

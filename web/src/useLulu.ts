@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, NotPaired, type AskEvent, type Doc, type LuluEvent } from './api'
+import { api, NotPaired, type AskEvent, type Doc, type LuluEvent, type PreviewInfo, type PreviewRow } from './api'
 
 export type ToolItem = {
   kind: 'tool'; id: string; name: string; label: string; detail: string
@@ -10,6 +10,7 @@ export type ChatItem =
   | (ToolItem & { key: string })
   | { kind: 'ask'; key: string; ask: AskEvent; answer?: unknown }
   | { kind: 'document'; key: string; doc: Doc }
+  | { kind: 'preview'; key: string; info: Partial<PreviewInfo> & { id: string }; rows: PreviewRow[] }
   | { kind: 'aborted'; key: string }
 
 export type Context = { used: number; limit: number; model: string; local: boolean }
@@ -62,6 +63,7 @@ export function useLulu(onUnpaired: () => void) {
     const tools = new Map<string, ToolItem & { key: string }>()
     const answers = new Map<string, unknown>()
     for (const e of events) if (e.type === 'answered') answers.set(e.id, e.answer)
+    const previews = new Map<string, Extract<ChatItem, { kind: 'preview' }>>()
     let turnStart: number | null = null
     for (const e of events) {
       switch (e.type) {
@@ -80,6 +82,14 @@ export function useLulu(onUnpaired: () => void) {
         }
         case 'ask': items.push({ kind: 'ask', key: `a${e.id}`, ask: e, answer: answers.get(e.id) }); break
         case 'document': items.push({ kind: 'document', key: `d${e.seq}`, doc: e.doc }); break
+        case 'preview': {   // many small updates, one card
+          const { seq: _seq, at: _at, type: _type, row, ...info } = e
+          let p = previews.get(e.id)
+          if (!p) { p = { kind: 'preview', key: `p${e.id}`, info, rows: [] }; previews.set(e.id, p); items.push(p) }
+          p.info = { ...p.info, ...info }
+          if (row) p.rows = p.rows.some(r => r.key === row.key) ? p.rows.map(r => r.key === row.key ? row : r) : [...p.rows, row]
+          break
+        }
         case 'aborted': items.push({ kind: 'aborted', key: `e${e.seq}` }); break
       }
     }

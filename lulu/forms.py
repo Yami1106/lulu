@@ -214,6 +214,21 @@ def press(page, button: dict) -> None:
     page.frames[button["frame"]].locator(f'[data-lulu-btn="{button["id"]}"]').click(timeout=8000)
 
 
+def picture(page, f: dict | None = None) -> bytes:
+    """What the page looks like now, as a JPEG, with the field just filled scrolled to and outlined.
+    The outline is only in the picture, not on the site."""
+    style = ""
+    if f:
+        fr = page.frames[f["frame"]]
+        for sel in (f'[data-lulu="{f["id"]}"]', f'[data-lulu="{f["id"]}-0"]'):
+            loc = fr.locator(sel)
+            if loc.count():
+                loc.first.evaluate("e => (e.offsetParent ? e : e.parentElement || e).scrollIntoView({block: 'center', behavior: 'instant'})")
+                break
+        style = f'[data-lulu="{f["id"]}"],[data-lulu^="{f["id"]}-"]{{outline:3px solid #e0379b !important;outline-offset:3px !important}}'
+    return page.screenshot(type="jpeg", quality=55, style=style, scale="css", timeout=5000)
+
+
 def problems(page) -> list[str]:
     js = r"""() => [...document.querySelectorAll('[role=alert],[aria-live=assertive],[class*=error i],[data-automation-id*=error i]')]
         .filter(e => e.getClientRects().length).map(e => e.innerText.replace(/\s+/g, ' ').trim()).filter(t => t && t.length < 300)"""

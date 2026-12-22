@@ -6,6 +6,7 @@ import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
 import ThoughtLine from './rb/ThoughtLine'
+import ApplyPreview from './ApplyPreview'
 import Typewriter from './Typewriter'
 import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
 import { fmtDuration, useElapsed, type ChatItem, type Lulu, type ToolItem } from './useLulu'
@@ -277,6 +278,7 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
               <div key={it.key} className="border-l-2 border-bad pl-3 font-mono text-[13.5px] text-bad">{it.text}</div>)
             case 'tool': return <ToolStep key={it.key} t={it} />
             case 'document': return <DocumentCard key={it.key} doc={it.doc} />
+            case 'preview': return <ApplyPreview key={it.key} info={it.info} rows={it.rows} live={lulu.busy && !it.info.state} />
             case 'ask': return <Approval key={it.key} item={it} onAnswer={v => lulu.answer(it.ask.id, v)} />
             case 'aborted': return <div key={it.key} className="font-mono text-[13px] text-faint">— stopped —</div>
           }

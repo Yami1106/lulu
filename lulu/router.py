@@ -114,6 +114,25 @@ def needs(user: str, before: str = "", has_attachments: bool = False) -> tuple[s
     return tools, profile
 
 
+_APPLY = re.compile(r"\b(apply|applying|application|fill|submit)\b", re.I)
+_NOT_APPLY = re.compile(r"\b(don'?t|do not|draft|cover letter|summar\w+|should i|worth|what|which|explain|tell me|e-?mail|rewrite)\b", re.I)
+_RETRY = re.compile(r"^\W*(?:(?:ok(?:ay)?|please|lulu|now|just|can you|could you|so)\W+)*(?:retry|(?:try|apply|do it|do that|start|run it|go)(?: \w+){0,3} again|try again|(?:continue|resume|finish|redo)(?: with)? (?:the|my|that|this) (?:application|form)|"
+                    r"(?:you )?(?:upload|attach|submit) (?:it|(?:the|my) (?:resume|cv|documents?|files?))\b(?!.*\b(?:here|chat)\b))", re.I)
+_URL = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+
+
+def application(user: str, last_url: str = "", has_attachments: bool = False) -> tuple[str, dict] | None:
+    """"apply to <link>", or "try again" / "upload my resume" after an application: always the real
+    tool. Left to itself the small model said it had filled the form, and asked the owner to upload."""
+    urls = [u.rstrip(".,;") for u in _URL.findall(user)]
+    text = _URL.sub(" ", user)
+    if len(set(urls)) == 1 and _APPLY.search(text) and not _NOT_APPLY.search(text):
+        return "apply_to", {"url": urls[0]}
+    if not urls and last_url and _RETRY.search(text) and not has_attachments:
+        return "apply_to", {"url": last_url}
+    return None
+
+
 def document_reply(out: str) -> str:
     """What the chat says after send_document ran (no model): the file card shows the file."""
     if out.startswith("Shown to the owner"):

@@ -15,6 +15,7 @@ submit button without that yes. A CAPTCHA, a rejected login or a dead end stops 
 from __future__ import annotations
 
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -22,8 +23,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import accounts, answers as facts, confidential, forms, llm, store, ui
-from .config import BROWSER_PROFILE, EDGE, PLAYWRIGHT_CHANNEL, RESUMES
+from . import accounts, answers as facts, confidential, forms, llm, printing, store, ui
+from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
@@ -110,18 +111,12 @@ def _resume_text() -> str:
 
 def _cover_letter_pdf(text: str, plan: Plan) -> Path:
     import html
-    import subprocess
-    tmp = Path(tempfile.mkdtemp())
-    src = tmp / "cover.html"
     body = "".join(f"<p>{html.escape(p)}</p>" for p in text.split("\n\n"))
-    src.write_text(f"<html><body style='font-family:Calibri,Arial;font-size:11pt;"
-                   f"margin:0.8in'>{body}</body></html>", encoding="utf-8")
+    page = (f"<html><body style='font-family:Calibri,Arial;font-size:11pt;"
+                   f"margin:0.8in'>{body}</body></html>")
     safe = "".join(c for c in f"{plan.company}_{plan.role}" if c.isalnum() or c in "_-")[:60]
     out = RESUMES / f"{store.today()}_Cover_Letter_{safe}.pdf"
-    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                    f"--print-to-pdf={out}", src.as_uri()], check=True, capture_output=True,
-                   timeout=120)
-    return out
+    return printing.pdf(page, out)
 
 
 # ---------------------------------------------------------------- open questions and suggestions
@@ -165,6 +160,21 @@ class Application:
         self.logged_in: set[str] = set()
         self.added: dict[str, int] = {}
         self.phone_ways: set[tuple[str, str]] = set()
+        self.pid, self.shot_at = secrets.token_hex(8), 0.0
+
+    # -- showing the owner what is happening
+    def show(self, status: str = "", f: dict | None = None, row: dict | None = None, picture: bool = True, **more) -> None:
+        """Update the live preview: what is being done, the answer just put in, the page with that field outlined."""
+        if ui.stopped():
+            raise Stop("you stopped it. Nothing was submitted")
+        pic = b""
+        if picture and (f is None or time.time() - self.shot_at > 0.4):
+            try:
+                pic = forms.picture(self.page, f)
+                self.shot_at = time.time()
+            except Exception:                                     # mid-navigation: the next one will do
+                pass
+        ui.preview({"id": self.pid, **({"status": status} if status else {}), **({"row": row} if row else {}), **more}, pic)
 
     # -- looking at the page
     def settle(self, was: str = "", seconds: float = 8) -> None:
@@ -227,6 +237,10 @@ class Application:
         bad = forms.fill(self.page, f, value, facts.choose)
         if not bad:
             self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
+            label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
+            self.show(f"{'Uploading' if f['kind'] == 'file' else 'Filling'}: {label[:80]}", f,
+                      {"key": f"{f['section']}|{label}", "label": label, "value": ("ticked" if value else "left empty") if f["kind"] == "check" else shown[:1500],
+                       "why": why, "file": f["kind"] == "file"})
         return bad
 
     def fill_page(self) -> None:
@@ -340,6 +354,7 @@ class Application:
                 q["why"] = "not in your profile"
             cards.append(q)
             by_id[q["id"]] = (f, k)
+        self.show(f"Waiting for your answer{'s' if len(cards) > 1 else ''}")
         got = ui.form(f"{self.plan.company}: {len(cards)} question{'s' if len(cards) != 1 else ''} for you", cards,
                       detail="Lulu filled the rest of this page. She remembers these answers and offers them next time.")
         if got is None:
@@ -404,6 +419,7 @@ class Application:
         if step in self.login_tried:
             return self.person(f"{h} didn't accept the login: " + ("; ".join(forms.problems(self.page))[:200] or "it asked for it again"))
         self.login_tried.add(step)
+        self.show(f"{'Creating your account' if making else 'Signing in'} on {h}")
         F = facts.facts()
         for f in fields:
             if f["kind"] == "password":
@@ -470,16 +486,18 @@ class Application:
         p = self.plan
         if self.captcha():
             self.person("the form has a CAPTCHA, which only you can do")
+        self.show("Ready to submit: check it, then decide")
         if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit", image=_screenshot(self.page)):
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
+        self.show("Submitting…", picture=False)
         forms.press(self.page, b)
         for _ in range(60):                                       # up to 15 s for the site to answer
             self.page.wait_for_timeout(250)
             try:
                 if DONE.search(self.text()[:8000]) and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
                     track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; cover letter {self.cover.name if self.cover else 'none'}")
-                    ui.say(f"✓ {p.company} confirmed your application.")
+                    self.show(f"{p.company} confirmed your application", state="sent")
                     return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
                 if self.captcha():
                     self.person("the site asked for a CAPTCHA after Submit, which only you can do")
@@ -498,8 +516,9 @@ class Application:
         self.posting = self.text()[:15000]
         if CLOSED.search(self.posting[:6000]) and not forms.read(page):
             return f"That posting is closed: {self.url}"
-        ui.say("Reading the posting...")
+        self.show("Reading the posting…", url=self.url)
         self.plan = p = make_plan(self.posting, self.url)
+        self.show("Waiting for your go-ahead", company=p.company, role=p.role)
         concerns = "\n".join(f"- ⚠ {c}" for c in p.concerns)
         ui.say(f"**{p.role} @ {p.company}** ({p.kind})\n\n{p.fit_summary}" + (f"\n\n{concerns}" if concerns else "")
                + ("\n\n**Lulu recommends NOT applying** (see concerns)." if not p.should_apply else ""))
@@ -534,7 +553,7 @@ class Application:
                 self.person("this page keeps coming back: " + ("; ".join(forms.problems(self.page))[:300] or "Lulu can't get past it"))
             b = self.next_button(fields)
             if fields and (not b or b["does"] != "apply"):
-                ui.say(f"Filling page {len(seen)}" + (f" ({fields[0]['section']})" if fields[0]["section"] else "") + "...")
+                self.show(f"Filling page {len(seen)}…", page=fields[0]["section"] or "")
                 self.fill_page()
                 b = self.next_button(forms.read(self.page))
             if not b:
@@ -544,6 +563,7 @@ class Application:
                 if (out := self.submit(b)):
                     return out
                 continue                                         # the site pointed out problems: fix, ask again
+            self.show(f"Going on: {b['text'][:40]}", picture=False)
             self.go(b)
         raise Stop("the form has more pages than Lulu expected")
 
@@ -585,15 +605,22 @@ def _run(url: str, answers: str) -> str:
     try:
         pdf = resume.for_applications()
     except Exception as e:
-        return f"Stopped: no resume to upload ({e})."
+        return f"Stopped before opening the form: your resume file couldn't be prepared ({e}). Nothing was filled or sent."
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             str(BROWSER_PROFILE), channel=None if headless else PLAYWRIGHT_CHANNEL, headless=headless,
             viewport={"width": 1280, "height": 900} if headless else None)
+        a = Application(ctx, url, headless, answers)
+        a.resume = pdf
+        out = ""
         try:
-            a = Application(ctx, url, headless, answers)
-            a.resume = pdf
-            return a.run()
+            out = a.run()
+            return out
+        except Stop as e:                                         # stopped before the form was reached
+            out = f"Stopped before finishing: {e}"
+            return out
         finally:
+            state = "sent" if out.startswith("Submitted") else "stopped"
+            ui.preview({"id": a.pid, "state": state, **({} if state == "sent" else {"status": "Not submitted"})})
             ctx.close()
 # Cups_Y1106

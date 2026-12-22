@@ -158,6 +158,9 @@ def device_ok(key: str) -> bool:
 
 
 # ---------------------------------------------------------------- conversation session
+PREVIEWS: dict[str, bytes] = {}         # application id -> the page as it looks now (JPEG)
+
+
 class Conversation:
     """One chat and the task running in it. Several can run at the same time."""
 
@@ -190,6 +193,15 @@ class Conversation:
             event["at"] = time.time()
             self.events.append(event)
             self.cond.notify_all()
+
+    def preview(self, update: dict, picture: bytes = b"") -> None:
+        """An application being filled (ui.preview). The picture stays in memory, not in the chat."""
+        if picture:
+            PREVIEWS.pop(update["id"], None)
+            PREVIEWS[update["id"]] = picture
+            while len(PREVIEWS) > 6:
+                PREVIEWS.pop(next(iter(PREVIEWS)), None)
+        self.emit({"type": "preview", **update, **({"shot": time.time()} if picture else {})})
 
     def ask(self, question: dict):
         if self.stop.is_set():
@@ -550,6 +562,9 @@ class Handler(BaseHTTPRequestHandler):
             hit = library.get(url.path.rsplit("/", 1)[1])
             return self.send(200, hit[1].read_bytes(), hit[0]["mime"]) if hit else \
                 self.send(404, {"error": "That document isn't here any more."})
+        if url.path.startswith("/api/preview/"):        # the live picture of an application
+            pic = PREVIEWS.get(url.path.rsplit("/", 1)[1])
+            return self.send(200, pic, "image/jpeg") if pic else self.send(404, {"error": "That picture isn't kept."})
         if url.path in routes:
             return self.send(200, routes[url.path]())
         self.send(404, {"error": "not found"})
@@ -767,6 +782,8 @@ def main():
     threading.Thread(target=crashalert.back_up, daemon=True).start()
     from . import vault                       # new records/documents from the vault, private text out
     threading.Thread(target=vault.catch_up, args=(_log_line,), daemon=True).start()
+    from . import resume                      # the resume to upload, made and checked in advance
+    threading.Thread(target=resume.ready, args=(_log_line,), daemon=True).start()
     from . import style_retrain               # nightly: retrain the writing-style model when due
     style_retrain.start(_log_line)
     if "--no-window" not in sys.argv:

@@ -101,6 +101,8 @@ SOME_TOOLS = """
 
 Use a tool only if this message needs it; otherwise answer in plain words. Never guess facts a tool can give.
 Nothing is submitted, sent or added without {first}'s approval, which the tools ask for. If {first} declines, say so.
+Forms are filled and files uploaded only by apply_to, which attaches the resume itself: never say you filled,
+attached or integrated anything without it, and never ask {first} to upload a file to a form.
 Only add calendar events from text {first} typed. For academic records, answer from the tool's result and never work out a GPA."""
 
 
@@ -111,6 +113,14 @@ def _with_notes(d: dict) -> str:
                          ("(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else "")
              if n]
     return d["text"] + ("\n\n" + "\n".join(notes) if notes else "")
+
+
+def _application_reply(out: str, err: bool) -> str:
+    """What the owner reads after apply_to: its own outcome, word for word."""
+    if err:
+        return f"The application stopped on an error: {out[:400]}\n\nSay \"try again\" to start it again."
+    finished = out.startswith(("Submitted", "Skipped", "Not submitted", "That posting"))
+    return out + ("" if finished else "\n\nSay \"try again\" and I'll start it again.")
 
 
 def _run_tool(name: str, args: dict) -> str:
@@ -322,6 +332,9 @@ class Lulu:
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": out[:60000], "is_error": err})
             self.messages.append({"role": "user", "content": results})
+            if [c.name for c in calls] == ["apply_to"]:
+                self._say(_application_reply(results[0]["content"], results[0]["is_error"]), hooks)
+                return
             if all(c.name in compose.WRITER_TOOLS for c in calls) and not any(x["is_error"] for x in results):
                 # The writer's text goes to the owner as it came out: the chat model used to retype
                 # it, putting back em dashes and dropping the check line (lulu/compose.py).
@@ -341,6 +354,10 @@ class Lulu:
             chat model answers from it."""
         if hooks.stopped():
             return False
+        if (route := router.application(user, self._last_application(), has_attachments)):
+            out, err = self._forced(*route, hooks)
+            self._say(_application_reply(out, err), hooks)     # what happened, never the model's version of it
+            return True
         if (route := router.document(user, has_attachments)):
             out, err = self._forced(*route, hooks)
             if not err:
@@ -356,6 +373,15 @@ class Lulu:
         if (route := router.academics(user, has_attachments)):
             self._forced(*route, hooks)    # the model answers from the records next
         return False
+
+    def _last_application(self) -> str:
+        """The address of the last application tried in this chat."""
+        for m in reversed(self.messages):
+            for b in m["content"] if isinstance(m.get("content"), list) else []:
+                get = b.get if isinstance(b, dict) else lambda k, b=b: getattr(b, k, None)
+                if get("type") == "tool_use" and get("name") == "apply_to":
+                    return str((get("input") or {}).get("url") or "")
+        return ""
 
     def _forced(self, name: str, args: dict, hooks: Hooks) -> tuple[str, bool]:
         """Run a tool the router picked, recorded in the history as if the model had called it."""
