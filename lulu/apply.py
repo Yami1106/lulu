@@ -10,6 +10,12 @@ Flow:
 
 Lulu never enters passwords, never pays application fees, and never solves CAPTCHAs:
 it stops and lets you do those in the browser window.
+
+On the always-on server (no screen) the browser runs headless (issue #8): you review a
+screenshot of the filled form and every value in Lulu's app before it submits. Anything it
+can't do there (a login, an account, a CAPTCHA, questions it can't answer from your profile)
+stops it with the link and the open questions; answer them in the chat and it tries again
+with your answers (apply_to's `answers`), or finish that one yourself.
 """
 from __future__ import annotations
 
@@ -115,7 +121,7 @@ Set should_apply false only if a concern rules him out.""", Plan, effort="high")
     return plan
 
 
-def make_fill_plan(fields: list[dict], plan: Plan) -> FillPlan:
+def make_fill_plan(fields: list[dict], plan: Plan, answers: str = "") -> FillPlan:
     fill = llm.ask_json("apply",
         f"""Fill this application form for the owner.
 {confidential.RULE_FOR_CLAUDE}
@@ -125,12 +131,14 @@ def make_fill_plan(fields: list[dict], plan: Plan) -> FillPlan:
 </profile>
 <grades>GPA {(store.load('grades') or {}).get('gpa')}</grades>
 <plan>{plan.model_dump_json()}</plan>
+<owner_answers>{answers or "(none)"}</owner_answers>
 <fields>
 {json.dumps(fields, ensure_ascii=False)}
 </fields>
 
 Rules:
-- Use only facts in the profile, plan, or grades. Never guess personal data.
+- Use only facts in the profile, plan, grades, or owner_answers (the owner's own answers to
+  this form's questions: use them for the matching fields). Never guess personal data.
 - Profile values that are null (date of birth, gender, race, disability, pronouns, TOEFL)
   go in ask_user, not values. So does anything else you cannot answer truthfully.
 - For select fields, `value` must be one of that field's options, copied exactly.
@@ -220,25 +228,59 @@ def _submit(page) -> bool:
     return False
 
 
-def run(url: str) -> str:
-    """Returns a one-line outcome for the chat."""
-    import os
-    from playwright.sync_api import sync_playwright
-    if os.name != "nt" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return ("This machine has no screen for the application browser (it's the always-on server). "
-                "Prepare the cover letter and answers here, then submit from Lulu on the laptop.")
+CAPTCHA = ("iframe[src*='recaptcha']", "iframe[src*='hcaptcha']", "iframe[src*='challenges.cloudflare']",
+           "[class*='g-recaptcha']", "[class*='h-captcha']", "[class*='cf-turnstile']")
 
+
+def _has_captcha(page) -> bool:
+    if any(page.locator(sel).count() for sel in CAPTCHA):
+        return True
+    return any(t in page.inner_text("body").lower()[:5000] for t in ("verify you are human", "i'm not a robot"))
+
+
+def _screenshot(page) -> str:
+    """The page as a data: URL for the approval card (whole page if it isn't huge)."""
+    import base64
+    shot = page.screenshot(full_page=True, type="jpeg", quality=45)
+    if len(shot) > 700_000:
+        shot = page.screenshot(type="jpeg", quality=45)
+    return "data:image/jpeg;base64," + base64.b64encode(shot).decode()
+
+
+def has_screen() -> bool:
+    import os
+    return os.name == "nt" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def run(url: str, answers: str = "") -> str:
+    """Returns a one-line outcome for the chat. answers: the owner's replies to questions an
+    earlier attempt couldn't answer."""
+    from playwright.sync_api import sync_playwright
+    headless = not has_screen()
     resume_pdf = Path(store.profile()["documents"]["resume_pdf"]).expanduser()
+    if not resume_pdf.exists():
+        return f"Stopped: your resume PDF isn't at {resume_pdf} on this machine (profile: documents.resume_pdf)."
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            str(BROWSER_PROFILE), channel=PLAYWRIGHT_CHANNEL, headless=False, viewport=None)
+            str(BROWSER_PROFILE), channel=None if headless else PLAYWRIGHT_CHANNEL, headless=headless,
+            viewport={"width": 1280, "height": 900} if headless else None)
         try:
-            return _run(ctx, url, resume_pdf)
+            return _run(ctx, url, resume_pdf, headless, answers)
         finally:
             ctx.close()
 
 
-def _run(ctx, url: str, resume_pdf: Path) -> str:
+def _needs_you(plan_or_none, url: str, why: str, questions: str = "") -> str:
+    if plan_or_none is not None:
+        store.tracker_add({"Type": plan_or_none.kind, "Company": plan_or_none.company, "Role": plan_or_none.role,
+                           "Status": f"Not submitted {store.today()} (needs you: {why})", "Link": url})
+    return (f"Stopped before submitting: {why}. Lulu runs this browser on the server, so it can't do "
+            f"that part. Open {url} and finish it yourself"
+            + (f", or reply with answers and ask Lulu to apply again:{questions}" if questions else ".")
+            + " Nothing was submitted.")
+
+
+def _run(ctx, url: str, resume_pdf: Path, headless: bool = False, answers: str = "") -> str:
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_timeout(2500)
@@ -259,9 +301,13 @@ def _run(ctx, url: str, resume_pdf: Path) -> str:
         fields = page.evaluate(FIELDS_JS)
 
     for _ in range(5):
-        fill = make_fill_plan(fields, plan) if fields else None
+        fill = make_fill_plan(fields, plan, answers) if fields else None
         if fill and fill.is_application_form:
             break
+        if headless:
+            return _needs_you(plan, url, "the form needs a login, an account or a CAPTCHA first"
+                              if _has_captcha(page) or "password" in json.dumps(fields).lower()
+                              else "Lulu couldn't find the application form")
         ui.wait_for_you("Lulu can't see the application form yet. It may need a login, an "
                         "account, or an 'Apply' click: do that in the Edge window Lulu opened.",
                         button="I've done it")
@@ -272,25 +318,43 @@ def _run(ctx, url: str, resume_pdf: Path) -> str:
     cover_pdf = _cover_letter_pdf(plan.cover_letter, plan)
     report = _fill(page, fill, resume_pdf, cover_pdf)
     unanswered = "".join(f"\n  ? {q.label} ({q.why})" for q in fill.ask_user)
+    if headless and fill.ask_user:
+        return _needs_you(plan, url, "some questions need your answers", unanswered)
+    if headless and _has_captcha(page):
+        return _needs_you(plan, url, "the form has a CAPTCHA, which only you can do")
     if fill.ask_user:
         ui.wait_for_you("Lulu did NOT answer these. Please fill them in the Edge window:"
                         + unanswered, button="Filled them")
     summary = (f"Where: {plan.company} - {plan.role}\nURL: {page.url}\n"
                f"Resume: {resume_pdf.name}\nCover letter: {cover_pdf.name}\n\n"
                + "\n".join(report)
-               + "\n\nAlso check the Edge window (CAPTCHA, extra pages, anything that looks off).")
+               + ("\n\nThe screenshot shows the form as Lulu filled it." if headless else
+                  "\n\nAlso check the Edge window (CAPTCHA, extra pages, anything that looks off)."))
     if not ui.confirm(f"Submit this application to {plan.company}?", detail=summary,
-                      yes="Submit application", no="Don't submit"):
+                      yes="Submit application", no="Don't submit", image=_screenshot(page) if headless else ""):
         store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
                            "Status": f"Not submitted {store.today()} (declined in Lulu)",
                            "Link": url})
-        ui.wait_for_you("Not submitted (logged in the tracker). The Edge window stays open "
-                        "until you're done with it.", button="Close the browser")
+        if not headless:
+            ui.wait_for_you("Not submitted (logged in the tracker). The Edge window stays open "
+                            "until you're done with it.", button="Close the browser")
         return f"Not submitted: {plan.company} - {plan.role} (you declined)."
     if not _submit(page):
+        if headless:
+            return _needs_you(plan, url, "Lulu couldn't find the Submit button")
         ui.wait_for_you("Lulu couldn't find the Submit button. Press it yourself in Edge.",
                         button="I submitted it")
     page.wait_for_timeout(3000)
+    if headless:
+        after = page.inner_text("body")[:3000].lower()
+        if page.evaluate(FIELDS_JS) and not any(w in after for w in ("thank", "received", "submitted", "success")):
+            ui.confirm("The page didn't confirm the application. Here's what it shows now.",
+                       detail=page.inner_text("body")[:1500], yes="OK", no="Close", image=_screenshot(page))
+            return _needs_you(plan, url, "the site didn't confirm it (maybe a missing field)")
+        store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
+                           "Status": f"Submitted {store.today()}", "Link": url,
+                           "Notes": f"Applied via Lulu; cover letter {cover_pdf.name}"})
+        return f"Submitted: {plan.company} - {plan.role}; the site confirmed it, logged in the tracker."
     store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
                        "Status": f"Submitted {store.today()}", "Link": url,
                        "Notes": f"Applied via Lulu; cover letter {cover_pdf.name}"})

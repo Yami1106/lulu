@@ -33,8 +33,9 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"]}},
     {"name": "scan_jobs", "description": "Search for new job / internship / PhD openings that fit the owner. Slow (a minute or two).",
      "input_schema": {"type": "object", "properties": {"extra": {"type": "string", "description": "Optional extra focus, e.g. 'only PhD positions in SLAM'"}}}},
-    {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves in Lulu's window before anything is filled or submitted.",
-     "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
+    {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves (with a screenshot) before anything is submitted. If an earlier try stopped for questions, pass the owner's replies as answers.",
+     "input_schema": {"type": "object", "properties": {"url": {"type": "string"},
+         "answers": {"type": "string", "description": "The owner's own answers to the form's open questions, if any"}}, "required": ["url"]}},
     {"name": "list_applications", "description": "All rows of the job applications tracker.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "recall_past_chats", "description": "Search the owner's earlier chats with Lulu (their summaries). Use when they refer to something from before ('what did we decide about…', 'the email from last week').",
@@ -52,7 +53,8 @@ SYSTEM = """You are Lulu, {owner}'s personal assistant. You do four things:
 3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
    names and dates; say what you couldn't read.
 4. Jobs: find openings (scan_jobs), fill applications (apply_to), show the tracker
-   (list_applications).
+   (list_applications). If apply_to stops with questions, ask the owner, then call it again
+   with their answers. Never answer those questions yourself.
 For anything else, answer briefly, or say it's outside what you do.
 
 Rules:
@@ -91,7 +93,7 @@ def _run_tool(name: str, args: dict) -> str:
     if name == "update_resume":
         return resume.interactive_update()
     if name == "apply_to":
-        return apply.run(args["url"])
+        return apply.run(args["url"], args.get("answers", ""))
     if name == "add_calendar_events":
         return calendar_tool.add(args["text"])
     if name == "calendar_events":

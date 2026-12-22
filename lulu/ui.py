@@ -26,15 +26,21 @@ def say(text: str) -> None:
         print(text)
 
 
-def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No") -> bool:
-    """A yes/no question. Default (or nobody at the keyboard) is no."""
+def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", image: str = "") -> bool:
+    """A yes/no question. Default (or nobody at the keyboard) is no.
+    image: optional data: URL (e.g. a screenshot of a filled form) shown with the question."""
     if _bridge:
         return _bridge.ask({"kind": "yesno", "question": question, "detail": detail,
-                            "yes": yes, "no": no}) == "yes"
+                            "yes": yes, "no": no, **({"image": image} if image else {})}) == "yes"
     if not interactive():
         return False
     if detail:
         print(detail)
+    if image:
+        import base64, tempfile
+        f = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        f.write(base64.b64decode(image.split(",", 1)[1]))
+        print(f"(Screenshot: {f.name})")
     return input(f"{question} (yes/no): ").strip().lower() in ("y", "yes")
 
 

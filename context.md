@@ -42,6 +42,16 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
   research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
+- Jobs (issue #8): the radar now reads company job boards directly (`lulu/boards.py`: public
+  Greenhouse/Lever/Ashby JSON, 24 robotics/autonomy/perception companies by default; add more in
+  `profile.yaml` as `job_search.boards: [greenhouse:<name>, lever:<name>, ashby:<name>]`), so it
+  works on the local model (which can't web-search; with Claude it also searches the web).
+  Senior roles are skipped; the model scores fit; code adds the flags it misses (PhD-only
+  internships, citizenship/clearance, export control) and caps those scores.
+  `apply_to` now runs headless on the server: the owner sees a screenshot of the filled form
+  and every value, and approves before Lulu presses Submit. A login, CAPTCHA, or question it
+  can't answer from the profile stops it (logged "Not submitted (needs you)") with the link and
+  the questions; the owner answers in chat and Lulu retries with those answers.
 - Outlook calendar (issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
   warning), list, change and delete Outlook events; each change is shown for approval first.
   **Owner step, once:** register a free app at entra.microsoft.com (App registrations → New;
@@ -142,6 +152,7 @@ lulu/            Python agent + server
   spelling.py    spelling-only fixes for drafts and for the training copy of prompts
   summarize.py   long attachments on the local model: read in parts, answer from notes
   outlook.py     Outlook calendar via Microsoft Graph (device-code sign-in, tokens on the server)
+  boards.py      company job boards (Greenhouse, Lever, Ashby public APIs) for the job radar
   style_retrain.py  nightly check (01:00-05:00) that starts ml/style/retrain.py when due
   vault.py       encrypted vault, inbox, phone notifications (push.py)
   push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
@@ -153,7 +164,8 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_summarize, test_outlook, test_vault
+                 test_style_retrain, test_spelling, test_summarize, test_outlook, test_jobs,
+                 test_vault
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)

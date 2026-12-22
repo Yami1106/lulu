@@ -78,7 +78,7 @@ export type LuluEvent =
   | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
   | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
   | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue';
-      question: string; detail?: string; yes?: string; no?: string; options?: string[] }
+      question: string; detail?: string; yes?: string; no?: string; options?: string[]; image?: string }
   | { seq: number; at: number; type: 'answered'; id: string; answer: unknown }
   | { seq: number; at: number; type: 'done' | 'aborted' | 'stopping' }
 

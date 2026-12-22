@@ -97,6 +97,12 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
       {ask.detail && (
         <pre className="mx-3.5 mb-3 px-3 py-2 rounded-md bg-canvas border border-line whitespace-pre-wrap font-sans text-[15px] max-md:text-[16px] text-ink-2 max-h-72 overflow-auto">{ask.detail}</pre>
       )}
+      {ask.image && (
+        <a href={ask.image} target="_blank" rel="noreferrer" className="block mx-3.5 mb-3">
+          <img src={ask.image} alt="Screenshot of the filled form"
+            className="w-full max-h-[28rem] object-contain object-top rounded-md border border-line bg-canvas" />
+        </a>
+      )}
       {ask.kind === 'multi' && (
         <div className="mx-3.5 mb-3 flex flex-col divide-y divide-line border border-line rounded-md">
           {(ask.options ?? []).map((o, i) => (
