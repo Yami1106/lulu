@@ -167,10 +167,10 @@ export default function AgentGate({
             animate={{ opacity: 1, y: 0 }}
             transition={fade}
           >
-            <div className="text-[15px] leading-[21px] font-[580] tracking-[-0.025em]" id={titleId}>
+            <div className="text-[17px] leading-[21px] font-[580] tracking-[-0.025em]" id={titleId}>
               {settled ? (allowed ? 'Access allowed' : 'Access denied') : title}
             </div>
-            <div className="mt-[3px] text-[13px] leading-[18px] [color:var(--ag-muted)]">
+            <div className="mt-[3px] text-[15px] leading-[18px] [color:var(--ag-muted)]">
               {settled
                 ? allowed
                   ? scope === 'once'
@@ -220,7 +220,7 @@ export default function AgentGate({
                 type="button"
                 key={option}
                 role="radio"
-                className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] relative bg-transparent h-[36px] [color:var(--ag-muted)] text-[13px] [border-radius:max(3px,calc(var(--ag-inner)_-_4px))] aria-checked:[color:var(--ag-ink)] hover:[color:var(--ag-ink)]"
+                className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] relative bg-transparent h-[36px] [color:var(--ag-muted)] text-[15px] [border-radius:max(3px,calc(var(--ag-inner)_-_4px))] aria-checked:[color:var(--ag-ink)] hover:[color:var(--ag-ink)]"
                 data-scope={option}
                 aria-checked={scope === option}
                 tabIndex={scope === option ? 0 : -1}
@@ -249,14 +249,14 @@ export default function AgentGate({
           <button
             type="button"
             data-deny=""
-            className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] [color:var(--ag-ink)] [background:var(--ag-raised)] [box-shadow:0_0_0_1px_light-dark(#00000010,transparent),_0_1px_2px_#0000000f,_0_2px_5px_-2px_#00000014] h-[42px] rounded-[var(--ag-inner)] text-[14px] focus-visible:[outline-offset:-4px]"
+            className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] [color:var(--ag-ink)] [background:var(--ag-raised)] [box-shadow:0_0_0_1px_light-dark(#00000010,transparent),_0_1px_2px_#0000000f,_0_2px_5px_-2px_#00000014] h-[42px] rounded-[var(--ag-inner)] text-[16px] focus-visible:[outline-offset:-4px]"
             onClick={() => respond('deny')}
           >
             Deny
           </button>
           <button
             type="button"
-            className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] [background:var(--ag-ink)] [color:var(--ag-bg)] h-[42px] rounded-[var(--ag-inner)] text-[14px] focus-visible:[outline-offset:-4px] focus-visible:[outline-color:var(--ag-bg)]"
+            className="box-border cursor-pointer touch-manipulation [-webkit-tap-highlight-color:transparent] p-0 border-0 m-0 [font-family:inherit] flex items-center justify-center gap-[6px] min-w-0 font-[520] tracking-[-0.015em] motion-safe:[transition:filter_140ms_ease,_transform_150ms_ease,_color_180ms_ease] hover:[filter:brightness(1.09)] motion-safe:active:[transform:scale(.965)] focus-visible:[outline:2px_solid_color-mix(in_srgb,currentColor_40%,transparent)] focus-visible:[outline-offset:1px] focus-visible:[outline-color:color-mix(in_srgb,var(--ag-ink)_45%,transparent)] [background:var(--ag-ink)] [color:var(--ag-bg)] h-[42px] rounded-[var(--ag-inner)] text-[16px] focus-visible:[outline-offset:-4px] focus-visible:[outline-color:var(--ag-bg)]"
             onClick={() => respond('allow')}
           >
             Allow

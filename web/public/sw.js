@@ -1,6 +1,6 @@
 // Lulu's offline shell: caches the app's own files so it opens instantly on the phone.
 // Never caches /api/ (your data always comes live from the laptop).
-const CACHE = 'lulu-shell-v2'
+const CACHE = 'lulu-shell-v3'
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])))

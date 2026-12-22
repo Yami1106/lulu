@@ -46,36 +46,36 @@ export default function History({ busy }: { busy: boolean }) {
   return (
     <div ref={box} className="md:relative">
       <button onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} title="Past chats"
-        className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised flex items-center gap-1.5 text-[12.5px] transition-colors duration-150">
+        className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised flex items-center gap-1.5 text-[14px] transition-colors duration-150">
         <Icon icon={Clock01Icon} size={14} />History</button>
       {open && (
         <div role="menu"
           className="absolute right-0 max-md:left-2 max-md:right-2 top-full mt-1.5 z-30 w-80 max-md:w-auto rounded-xl border border-line-strong bg-overlay shadow-[0_12px_40px_rgba(0,0,0,0.45)] p-1.5">
-          <div className="px-3 pt-1.5 pb-1 text-[11px] text-faint">Saved on your server · same list on every device</div>
+          <div className="px-3 pt-1.5 pb-1 text-[12.5px] text-faint">Saved on your server · same list on every device</div>
           <div className="max-h-[60vh] overflow-y-auto">
-            {chats === null && <div className="px-3 py-3 text-[13px] text-mute">Loading…</div>}
-            {chats?.length === 0 && <div className="px-3 py-3 text-[13px] text-mute">No saved chats yet.</div>}
+            {chats === null && <div className="px-3 py-3 text-[15px] text-mute">Loading…</div>}
+            {chats?.length === 0 && <div className="px-3 py-3 text-[15px] text-mute">No saved chats yet.</div>}
             {chats?.map(c => (
               <div key={c.id} className={`group flex items-center gap-1 rounded-md ${c.id === current ? 'bg-raised' : 'hover:bg-raised'}`}>
                 <button role="menuitem" disabled={busy || c.id === current} onClick={() => act('/api/chats/open', c.id)}
                   className="flex-1 min-w-0 text-left px-3 py-2 max-md:py-2.5 disabled:cursor-default">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-[13.5px] max-md:text-[15px] text-ink">{c.title}</span>
+                    <span className="truncate text-[15.5px] max-md:text-[17px] text-ink">{c.title}</span>
                     {c.id === current && <Icon icon={Tick02Icon} size={14} className="text-accent shrink-0" />}
                   </span>
-                  <span className="block text-[11px] text-faint">{ago(c.updated)} · {c.messages} message{c.messages === 1 ? '' : 's'}</span>
+                  <span className="block text-[12.5px] text-faint">{ago(c.updated)} · {c.messages} message{c.messages === 1 ? '' : 's'}</span>
                 </button>
                 {confirm === c.id
                   ? <button onClick={() => act('/api/chats/delete', c.id)} disabled={busy}
-                      className="shrink-0 mr-1 h-7 px-2 rounded-md text-[12px] text-bad hover:bg-bad/10">Delete?</button>
+                      className="shrink-0 mr-1 h-7 px-2 rounded-md text-[13.5px] text-bad hover:bg-bad/10">Delete?</button>
                   : <button onClick={() => setConfirm(c.id)} disabled={busy} aria-label={`Delete "${c.title}"`}
                       className="shrink-0 mr-1 size-7 grid place-items-center rounded-md text-faint hover:text-bad md:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-150">
                       <Icon icon={Delete02Icon} size={14} /></button>}
               </div>
             ))}
           </div>
-          {busy && <p className="px-3 py-1.5 text-[11.5px] text-faint">Lulu is working; switch chats when she's done.</p>}
-          {err && <p className="px-3 py-1.5 text-[11.5px] text-bad">{err}</p>}
+          {busy && <p className="px-3 py-1.5 text-[13px] text-faint">Lulu is working; switch chats when she's done.</p>}
+          {err && <p className="px-3 py-1.5 text-[13px] text-bad">{err}</p>}
         </div>
       )}
     </div>

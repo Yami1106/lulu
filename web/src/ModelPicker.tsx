@@ -17,14 +17,14 @@ function Row({ k, m, current, onPick }: { k: string; m: ModelChoice; current: bo
       className="w-full flex items-center gap-2.5 px-3 h-10 max-md:h-12 rounded-md text-left hover:bg-raised disabled:opacity-45 disabled:hover:bg-transparent transition-colors duration-150">
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2">
-          <span className="text-[13.5px] max-md:text-[15px] text-ink truncate">{m.label}</span>
-          <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-[1px] text-[10.5px] whitespace-nowrap ${
+          <span className="text-[15.5px] max-md:text-[17px] text-ink truncate">{m.label}</span>
+          <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-[1px] text-[12px] whitespace-nowrap ${
             local ? 'border-ok/40 text-ok' : 'border-line-strong text-mute'}`}>
             <Icon icon={local ? SquareLock02Icon : CloudIcon} size={11} />
             {local ? (m.ok ? 'Private' : 'Offline') : shortPrice(m.price)}
           </span>
         </span>
-        {!m.ok && <span className="block text-[11px] text-faint truncate">{m.note}</span>}
+        {!m.ok && <span className="block text-[12.5px] text-faint truncate">{m.note}</span>}
       </span>
       {current && <Icon icon={Tick02Icon} size={16} className="text-accent shrink-0" />}
     </button>
@@ -72,7 +72,7 @@ export default function ModelPicker({ disabled }: { disabled?: boolean }) {
     <div ref={box} className="md:relative">   {/* phone: menu spans the chat box */}
       <button onClick={() => setOpen(o => !o)} disabled={disabled} aria-haspopup="menu" aria-expanded={open}
         title="Model for this chat"
-        className="h-8 max-md:h-9 inline-flex items-center gap-1 px-2 rounded-md text-[12.5px] max-md:text-[14px] text-mute hover:text-ink hover:bg-raised disabled:opacity-50 transition-colors duration-150">
+        className="h-8 max-md:h-9 inline-flex items-center gap-1 px-2 rounded-md text-[14px] max-md:text-[16px] text-mute hover:text-ink hover:bg-raised disabled:opacity-50 transition-colors duration-150">
         <Icon icon={curLocal ? SquareLock02Icon : CloudIcon} size={13} className={curLocal ? 'text-ok' : ''} />
         <span className="max-w-[9rem] max-md:max-w-[5.5rem] truncate">{curLabel.replace(/^Claude /, '')}</span>
         <Icon icon={ArrowDown01Icon} size={13} />
@@ -86,7 +86,7 @@ export default function ModelPicker({ disabled }: { disabled?: boolean }) {
             {more && (   // phone: submenu replaces the list
               <div className="md:hidden">
                 <button onClick={() => setMore(false)}
-                  className="w-full flex items-center gap-2 px-3 h-12 rounded-md text-[14px] text-mute hover:bg-raised">
+                  className="w-full flex items-center gap-2 px-3 h-12 rounded-md text-[16px] text-mute hover:bg-raised">
                   <Icon icon={ArrowLeft01Icon} size={15} />More models</button>
                 {moreList}
               </div>
@@ -96,14 +96,14 @@ export default function ModelPicker({ disabled }: { disabled?: boolean }) {
               {extra.length > 0 && (<>
                 <div className="my-1 mx-2 border-t border-line" />
                 <button onClick={() => setMore(m => !m)} aria-expanded={more}
-                  className={`w-full flex items-center justify-between px-3 h-10 max-md:h-12 rounded-md text-[13.5px] max-md:text-[15px] text-ink hover:bg-raised transition-colors duration-150 ${more ? 'bg-raised' : ''}`}>
+                  className={`w-full flex items-center justify-between px-3 h-10 max-md:h-12 rounded-md text-[15.5px] max-md:text-[17px] text-ink hover:bg-raised transition-colors duration-150 ${more ? 'bg-raised' : ''}`}>
                   More models<Icon icon={ArrowRight01Icon} size={15} className="text-mute" /></button>
               </>)}
               <div className="my-1 mx-2 border-t border-line" />
-              <p className="px-3 py-1.5 text-[11px] leading-snug text-faint">
+              <p className="px-3 py-1.5 text-[12.5px] leading-snug text-faint">
                 {curLocal ? 'Runs on your server; nothing leaves it.' : 'Sent to Claude (Anthropic API).'}
                 {'local' in avail && ' Protected work always stays local.'} Other tasks: Settings.</p>
-              {err && <p className="px-3 pb-1.5 text-[11.5px] text-bad">{err}</p>}
+              {err && <p className="px-3 pb-1.5 text-[13px] text-bad">{err}</p>}
             </div>
           </div>
         </div>

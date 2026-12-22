@@ -5,6 +5,7 @@ import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
 import ThoughtLine from './rb/ThoughtLine'
+import Typewriter from './Typewriter'
 import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
 import { fmtDuration, useElapsed, type ChatItem, type Lulu, type ToolItem } from './useLulu'
 
@@ -39,13 +40,13 @@ export function ToolStep({ t }: { t: ToolItem }) {
           status={status} expectedMs={EXPECTED[t.name] ?? 5000} size={26} radius={7}
           surfaceColor="var(--color-raised)" color="var(--color-ink-2)" progressColor="var(--color-space-hover)"
           doneColor="var(--color-ok)" errorColor="var(--color-bad)" showTimer={status === 'running'}
-          className="max-w-[min(520px,80vw)] font-mono text-[12px]" />
-        {took && <span className="font-mono num text-[11px] text-faint">{took}</span>}
-        <span className={`text-faint text-[11px] transition-transform duration-150 ease-out ${open ? 'rotate-90' : ''}`}>›</span>
+          className="max-w-[min(520px,80vw)] font-mono text-[13.5px]" />
+        {took && <span className="font-mono num text-[12.5px] text-faint">{took}</span>}
+        <span className={`text-faint text-[12.5px] transition-transform duration-150 ease-out ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
       <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
         <div className="overflow-hidden min-h-0">
-          <div className="pt-1.5 pb-0.5"><div className="ml-1 rounded-md border border-line bg-surface font-mono text-[11.5px] leading-relaxed">
+          <div className="pt-1.5 pb-0.5"><div className="ml-1 rounded-md border border-line bg-surface font-mono text-[13px] leading-relaxed">
             {t.detail && <div className="px-3 py-2 border-b border-line"><span className="text-faint">input </span>
               <span className="text-ink-2 break-all">{t.detail}</span></div>}
             <pre className="px-3 py-2 max-h-64 overflow-auto whitespace-pre-wrap text-ink-2">
@@ -72,7 +73,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
       : ask.kind === 'continue' ? (ask.yes ?? 'Done')
       : answer === 'yes' ? (ask.yes ?? 'Yes') : (ask.no ?? 'No')
     return (
-      <div className="text-[12.5px] text-mute flex items-baseline gap-2 py-0.5">
+      <div className="text-[14px] text-mute flex items-baseline gap-2 py-0.5">
         <span className={answer === 'no' || (Array.isArray(answer) && !answer.length) ? 'text-faint' : 'text-ok'}>●</span>
         <span className="truncate">{ask.question}</span><span className="text-faint">→</span>
         <span className="text-ink-2 whitespace-nowrap">{txt}</span>
@@ -91,9 +92,9 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
 
   return (
     <div className="rounded-lg border border-line-strong bg-surface" data-ask={ask.id}>
-      <div className="px-3.5 pt-3 pb-2 font-medium text-[13.5px] max-md:text-[15px]">{ask.question}</div>
+      <div className="px-3.5 pt-3 pb-2 font-medium text-[15.5px] max-md:text-[17px]">{ask.question}</div>
       {ask.detail && (
-        <pre className="mx-3.5 mb-3 px-3 py-2 rounded-md bg-canvas border border-line whitespace-pre-wrap font-sans text-[13px] max-md:text-[14px] text-ink-2 max-h-72 overflow-auto">{ask.detail}</pre>
+        <pre className="mx-3.5 mb-3 px-3 py-2 rounded-md bg-canvas border border-line whitespace-pre-wrap font-sans text-[15px] max-md:text-[16px] text-ink-2 max-h-72 overflow-auto">{ask.detail}</pre>
       )}
       {ask.kind === 'multi' && (
         <div className="mx-3.5 mb-3 flex flex-col divide-y divide-line border border-line rounded-md">
@@ -102,7 +103,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
               <input type="checkbox" className="mt-[3px] accent-[var(--color-accent)]" disabled={done}
                 checked={picked.includes(i)}
                 onChange={e => setPicked(p => e.target.checked ? [...p, i] : p.filter(x => x !== i))} />
-              <span className="whitespace-pre-wrap text-[13px] max-md:text-[14px]">
+              <span className="whitespace-pre-wrap text-[15px] max-md:text-[16px]">
                 <span className="font-mono text-faint mr-1.5 num">{i + 1}</span>{o}
               </span>
             </label>
@@ -132,17 +133,27 @@ function Working({ lulu }: { lulu: Lulu }) {
   return (
     <ThoughtLine working={!waiting} label={lulu.stopping ? 'Stopping after this step' : waiting ? 'Waiting for you' : 'Working'} doneLabel="Waiting for you"
       elapsed={elapsed} showTimer steps={steps} glyph="dot" color="var(--color-mute)" glyphColor="var(--color-accent)"
-      fontSize={12.5} className="font-mono num" />
+      fontSize={14} className="font-mono num" />
   )
 }
 
 export function ChatStream({ lulu }: { lulu: Lulu }) {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
-  useLayoutEffect(() => {
+  const stick = () => {
     const el = scroller.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [lulu.items, lulu.busy])
+  }
+  useLayoutEffect(stick, [lulu.items, lulu.busy])
+  // Replies already on screen when the chat opens show at once; only ones that arrive while you watch get typed out.
+  const seen = useRef<Set<string> | null>(null)
+  if (!lulu.loaded) seen.current = null   // a different chat is loading: its replies are history, not new
+  if (seen.current === null && lulu.loaded) seen.current = new Set(lulu.items.map(i => i.key))
+  const [typing, setTyping] = useState<Set<string>>(() => new Set())
+  if (seen.current) for (const it of lulu.items) if (!seen.current.has(it.key)) {
+    seen.current.add(it.key)
+    if (it.kind === 'assistant') typing.add(it.key)
+  }
 
   return (
     <div ref={scroller} onScroll={e => {
@@ -151,7 +162,7 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
     }} className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[760px] px-5 max-md:px-4 py-6 flex flex-col gap-3.5">
         {lulu.items.length === 0 && (
-          <div className="text-mute text-[13px] max-md:text-[15px] pt-2">
+          <div className="text-mute text-[15px] max-md:text-[17px] pt-2">
             No messages yet. Type below, or press <Kbd>{MOD} K</Kbd> for commands.
           </div>
         )}
@@ -160,22 +171,25 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
             case 'user': return (
               <div key={it.key} className="self-end max-w-[85%] flex flex-col items-end gap-1">
                 {it.files?.map(f => (
-                  <span key={f} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[12px] text-ink-2">
+                  <span key={f} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[13.5px] text-ink-2">
                     <Icon icon={Attachment01Icon} size={13} />{f}</span>))}
-                {it.text && <div className="rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[14px] max-md:text-[15px]">{it.text}</div>}
+                {it.text && <div className="rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[16px] max-md:text-[17px]">{it.text}</div>}
               </div>)
             case 'assistant': return (
               <div key={it.key} className="group">
-                <Markdown text={it.text} />
+                {typing.has(it.key)
+                  ? <Typewriter text={it.text} onGrow={stick}
+                      onDone={() => setTyping(t => { const n = new Set(t); n.delete(it.key); return n })} />
+                  : <Markdown text={it.text} />}
                 <div className="opacity-0 group-hover:opacity-100 max-md:opacity-100 transition-opacity duration-150"><CopyButton text={it.text} /></div>
               </div>)
             case 'info': return (
-              <div key={it.key} className="border-l-2 border-line-strong pl-3 text-ink-2 text-[13px]"><Markdown text={it.text} /></div>)
+              <div key={it.key} className="border-l-2 border-line-strong pl-3 text-ink-2 text-[15px]"><Markdown text={it.text} /></div>)
             case 'error': return (
-              <div key={it.key} className="border-l-2 border-bad pl-3 font-mono text-[12px] text-bad">{it.text}</div>)
+              <div key={it.key} className="border-l-2 border-bad pl-3 font-mono text-[13.5px] text-bad">{it.text}</div>)
             case 'tool': return <ToolStep key={it.key} t={it} />
             case 'ask': return <Approval key={it.key} item={it} onAnswer={v => lulu.answer(it.ask.id, v)} />
-            case 'aborted': return <div key={it.key} className="font-mono text-[11.5px] text-faint">— stopped —</div>
+            case 'aborted': return <div key={it.key} className="font-mono text-[13px] text-faint">— stopped —</div>
           }
         })}
         {lulu.busy && <Working lulu={lulu} />}
@@ -227,13 +241,13 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
         {(files.length > 0 || uploading > 0 || upErr) && (
           <div className="flex flex-wrap items-center gap-1.5 pb-2">
             {files.map(f => (
-              <span key={f.id} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface pl-2 pr-1 py-1 text-[12px] text-ink-2">
+              <span key={f.id} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface pl-2 pr-1 py-1 text-[13.5px] text-ink-2">
                 <Icon icon={Attachment01Icon} size={13} />{f.name}
                 <button onClick={() => setFiles(fs => fs.filter(x => x.id !== f.id))} aria-label={`Remove ${f.name}`}
                   className="text-faint hover:text-ink p-0.5"><Icon icon={Cancel01Icon} size={12} /></button>
               </span>))}
-            {uploading > 0 && <span className="text-[12px] text-faint">Uploading…</span>}
-            {upErr && <span className="text-[12px] text-bad">{upErr}</span>}
+            {uploading > 0 && <span className="text-[13.5px] text-faint">Uploading…</span>}
+            {upErr && <span className="text-[13.5px] text-bad">{upErr}</span>}
           </div>)}
         <div className="relative flex items-end gap-2 max-md:gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 focus-within:border-accent transition-colors duration-150"
           onDragOver={e => e.preventDefault()}
@@ -245,8 +259,8 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             className="size-8 max-md:size-9 grid place-items-center rounded-md text-faint hover:text-ink hover:bg-raised transition-colors duration-150">
             <Icon icon={Attachment01Icon} size={16} /></button>
           <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
-            placeholder={lulu.busy ? 'Lulu is working…' : 'Ask Lulu to find jobs, apply, update your resume…'}
-            className="flex-1 resize-none bg-transparent outline-none text-[14px] max-md:text-[16px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
+            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu…' : 'Ask Lulu to find jobs, apply, update your resume…')}
+            className="flex-1 resize-none bg-transparent outline-none text-[16px] max-md:text-[17.5px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
               else if (e.key === 'ArrowUp' && !text && lulu.lastPrompt) { e.preventDefault(); setText(lulu.lastPrompt) }
@@ -262,7 +276,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
                 <Icon icon={ArrowUp02Icon} size={16} /></button>}
         </div>
         {!compact && (
-          <div className="flex gap-3 pt-1.5 px-1 text-[11px] text-faint max-md:hidden">
+          <div className="flex gap-3 pt-1.5 px-1 text-[12.5px] text-faint max-md:hidden">
             <span><Kbd>↵</Kbd> send</span><span><Kbd>⇧ ↵</Kbd> new line</span>
             <span><Kbd>↑</Kbd> edit last</span><span><Kbd>Esc</Kbd> stop</span>
             <span className="ml-auto"><Kbd>{MOD} K</Kbd> commands</span>

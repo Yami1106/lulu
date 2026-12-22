@@ -18,6 +18,7 @@ export function useLulu(onUnpaired: () => void) {
   const [events, setEvents] = useState<LuluEvent[]>([])
   const [busy, setBusy] = useState(false)
   const [online, setOnline] = useState(true)
+  const [loaded, setLoaded] = useState(false)   // first batch of history is in
   const [stopping, setStopping] = useState(false)
   const seq = useRef(0)
   const epoch = useRef<string | null>(null)
@@ -32,14 +33,14 @@ export function useLulu(onUnpaired: () => void) {
             `/api/events?since=${seq.current}`, undefined, ctrl.signal)
           if (!alive) break
           if (epoch.current !== null && r.epoch !== epoch.current) {   // new conversation elsewhere
-            epoch.current = r.epoch; seq.current = 0; setEvents([]); continue
+            epoch.current = r.epoch; seq.current = 0; setEvents([]); setLoaded(false); continue
           }
           epoch.current = r.epoch
           if (r.events.length) {
             seq.current = r.events[r.events.length - 1].seq + 1
             setEvents(prev => [...prev, ...r.events])
           }
-          setBusy(r.busy); setStopping(r.stopping); setOnline(true)
+          setBusy(r.busy); setStopping(r.stopping); setOnline(true); setLoaded(true)
         } catch (e) {
           if (!alive) break
           if (e instanceof NotPaired) { onUnpaired(); return }
@@ -94,7 +95,7 @@ export function useLulu(onUnpaired: () => void) {
   const abort = useCallback(() => { setStopping(true); return api('/api/abort', {}) }, [])
   const newChat = useCallback(() => api('/api/new', {}), [])
 
-  return { ...derived, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
+  return { ...derived, loaded, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
 }
 
 export type Lulu = ReturnType<typeof useLulu>

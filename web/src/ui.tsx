@@ -17,14 +17,14 @@ export function Icon({ icon, size = 16, className = '' }: { icon: IconData; size
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="font-mono text-[10.5px] leading-none px-1 py-[3px] rounded border border-line text-mute bg-surface">{children}</kbd>
+  return <kbd className="font-mono text-[12px] leading-none px-1 py-[3px] rounded border border-line text-mute bg-surface">{children}</kbd>
 }
 
 type BtnProps = ComponentProps<'button'> & { variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md' }
 export function Button({ variant = 'secondary', size = 'md', className = '', ...rest }: BtnProps) {
   const base = 'inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap ' +
     'transition-[background-color,color,border-color] duration-150 ease-out disabled:opacity-40 '
-  const sizes = size === 'sm' ? 'h-7 px-2.5 text-[12.5px]' : 'h-8 px-3 text-[13px] max-md:h-10 max-md:px-4 max-md:text-[15px]'
+  const sizes = size === 'sm' ? 'h-7 px-2.5 text-[14px]' : 'h-8 px-3 text-[15px] max-md:h-10 max-md:px-4 max-md:text-[17px]'
   const variants = {
     primary: 'bg-accent text-accent-ink hover:bg-accent-hover',
     secondary: 'bg-space text-ink border border-line-strong hover:bg-space-hover',
@@ -35,7 +35,7 @@ export function Button({ variant = 'secondary', size = 'md', className = '', ...
 
 export function SectionLabel({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between px-3 h-8 text-[11px] uppercase tracking-[0.06em] text-faint font-medium">
+    <div className="flex items-center justify-between px-3 h-8 text-[12.5px] uppercase tracking-[0.06em] text-faint font-medium">
       <span>{children}</span>{right}
     </div>
   )
@@ -46,15 +46,15 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   return (
     <div className="rounded-md border border-line bg-surface overflow-hidden my-2">
       <div className="flex items-center justify-between h-7 px-3 border-b border-line">
-        <span className="font-mono text-[11px] text-faint">{lang || 'text'}</span>
+        <span className="font-mono text-[12.5px] text-faint">{lang || 'text'}</span>
         <button
           onClick={() => { navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
-          className="text-faint hover:text-ink transition-colors duration-150 flex items-center gap-1 text-[11px]"
+          className="text-faint hover:text-ink transition-colors duration-150 flex items-center gap-1 text-[12.5px]"
           aria-label="Copy code">
           <Icon icon={copied ? Tick02Icon : Copy01Icon} size={13} />{copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="px-3 py-2.5 overflow-x-auto font-mono text-[12.5px] leading-relaxed text-ink-2"><code>{code}</code></pre>
+      <pre className="px-3 py-2.5 overflow-x-auto font-mono text-[14px] leading-relaxed text-ink-2"><code>{code}</code></pre>
     </div>
   )
 }
@@ -88,7 +88,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   return (
     <button
       onClick={() => { navigator.clipboard?.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
-      className="text-faint hover:text-ink transition-colors duration-150 inline-flex items-center gap-1 text-[11px] max-md:text-[12.5px] py-1"
+      className="text-faint hover:text-ink transition-colors duration-150 inline-flex items-center gap-1 text-[12.5px] max-md:text-[14px] py-1"
       aria-label="Copy message">
       <Icon icon={copied ? Tick02Icon : Copy01Icon} size={13} />{copied ? 'Copied' : label}
     </button>
