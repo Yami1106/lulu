@@ -32,8 +32,10 @@ NEUTRAL_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 # Must match lulu/style.py REWRITE_INSTRUCTION: the model is asked exactly this at rewrite time.
 REWRITE_INSTRUCTION = "Rewrite this the way you would write it. Keep every fact, name, date and number.\n\n"
 NEUTRAL_PROMPT = ("Rewrite the text below in plain, neutral, standard English, the way a generic assistant "
-                  "would. Keep every fact, name, date and number and the same language; don't add, drop "
-                  "or answer anything. Return only the rewritten text.\n\n")
+                  "would: full sentences, standard capitalisation, punctuation and spelling, and your own "
+                  "wording, so the result reads differently from the original. Keep every fact, name, date "
+                  "and number and the same language; don't add, drop or answer anything. Return only the "
+                  "rewritten text.\n\n")
 
 
 def instruction(item: dict) -> str:
@@ -50,17 +52,16 @@ def instruction(item: dict) -> str:
 
 
 def neutral(text: str) -> str | None:
+    """A neutral version of text, or None when the model gave it back unchanged.
+    Raises OSError when Ollama can't be reached."""
     body = {"model": NEUTRAL_MODEL, "stream": False, "keep_alive": "5m",
             "options": {"temperature": 0.3, "num_predict": 700, "num_ctx": 4096},
             "messages": [{"role": "user", "content": NEUTRAL_PROMPT + text}]}
-    try:
-        req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=180) as r:
-            out = json.loads(r.read())["message"]["content"].strip()
-    except Exception:
-        return None
-    return out if out and out != text else None
+    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        out = json.loads(r.read())["message"]["content"].strip()
+    return out if out and out.strip() != text.strip() else None
 
 
 def rewrite_pairs(mine: list[dict], out: Path, new_limit: int, seed: int) -> list[dict]:
@@ -70,14 +71,20 @@ def rewrite_pairs(mine: list[dict], out: Path, new_limit: int, seed: int) -> lis
     cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
     fit = [i for i in mine if 12 <= i["words"] <= 350]
     random.Random(seed).shuffle(fit)
-    made = 0
+    made = errors = 0
     for i in fit:
         if i["id"] in cache or made >= new_limit:
             continue
-        n = neutral(i["text"])
-        if n is None:
-            if made == 0 and not cache:    # Ollama down: skip rewrite pairs this run
+        try:
+            n = neutral(i["text"])
+            errors = 0
+        except (OSError, ValueError, KeyError):
+            errors += 1
+            if errors >= 3:                # Ollama down: skip the rest this run
+                print("Ollama unreachable: no more neutral versions this run.")
                 break
+            continue
+        if n is None:                      # given back unchanged: skip just this piece
             continue
         cache[i["id"]] = n
         made += 1

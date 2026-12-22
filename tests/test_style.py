@@ -104,6 +104,18 @@ def main():
         n = len(made)
         prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=5)
         assert len(made) == n, "nothing made twice (cached)"
+    calls = []
+    def echo_first(t):                 # first piece given back unchanged: the rest still get made
+        calls.append(t)
+        return None if len(calls) == 1 else "N: " + t
+    with mock.patch.object(prepare, "neutral", side_effect=echo_first):
+        prepare.main(corpus=style.CORPUS, out=tmp / "train2", new_neutral=2)
+    assert len(calls) > 1 and (tmp / "train2" / "rewrite_count.txt").read_text() != "0", calls
+    def down(t):
+        raise OSError("connection refused")
+    with mock.patch.object(prepare, "neutral", side_effect=down) as m:
+        prepare.main(corpus=style.CORPUS, out=tmp / "train3", new_neutral=5)
+    assert m.call_count == 3 and (tmp / "train3" / "rewrite_count.txt").read_text() == "0", "Ollama down: stop after 3"
     prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=-1)
     sft = [json.loads(l) for l in (tmp / "train" / "sft_train.jsonl").read_text().splitlines()]
     assert sft and all(r["instruction"].startswith("Write a") for r in sft)
