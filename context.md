@@ -68,6 +68,11 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Memory page, *Academics* tab (was *Grades*): Masters grades, then the undergraduate record from
+  `data/memory/academics.json` (CGPA, credits, classification, each semester folded with its SGPA;
+  tap to see the subjects), school marks and certificates. Served by `/api/memory` as `academics`
+  (`_academics_view()` in `server.py`: no register number; certificates matching protected keywords
+  are left out). Chat answers came from this file before; only the page was missing it.
 - One layout for phone and desktop (2026-12-22): the menu (`Sidebar` in `web/src/App.tsx`: New
   chat, Search, the views, *Recents*, status, Settings) is the fixed sidebar from 768px up and a
   slide-out drawer on phones (☰ button top left, or swipe in from the left edge; tap outside or swipe

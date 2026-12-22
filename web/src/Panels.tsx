@@ -103,7 +103,14 @@ export function TasksPanel({ lulu, onReview, wide = false }: { lulu: Lulu; onRev
 type Course = { code: string; title: string; grade: string; credits: number }
 type Grades = { gpa: number; credits_earned: number; print_date: string;
   semesters: { semester: string; stated_term_gpa: number; courses: Course[] }[] }
-type Memory = { profile: string; notes: string; grades: Grades | null;
+type UgCourse = { code: string; title: string; grade: string; credits: number }
+type Academics = {
+  undergraduate: { institution: string; degree: string; classification: string; passed: string; cgpa: number; scale: number
+    credits: number; grade_scale: string; semesters: { semester: number; exam: string; sgpa: number; credits: number; courses: UgCourse[] }[] }
+  school: { level: string; board: string; year: string; result: string; subjects: string[] }[]
+  certificates: { name: string; issuer: string; date: string; kind: string }[]
+}
+type Memory = { profile: string; notes: string; grades: Grades | null; academics: Academics | null;
   github: { synced: string | null; repos: { name: string; description: string; language: string | null; pushed_at: string; private: boolean; url: string }[] } }
 
 export function MemoryView() {
@@ -112,10 +119,10 @@ export function MemoryView() {
   return (
     <div className="flex flex-col h-full min-h-0">
       <PanelHeader title="Memory" right={<Tabs value={tab} onChange={setTab}
-        options={[['grades', 'Grades'], ['profile', 'Profile'], ['notes', 'Notes'], ['github', 'GitHub']]} />} />
+        options={[['grades', 'Academics'], ['profile', 'Profile'], ['notes', 'Notes'], ['github', 'GitHub']]} />} />
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[860px] mx-auto px-5 max-md:px-4 py-5">
-          {!data ? <div className="text-faint">Loading…</div> : tab === 'grades' ? <GradesTable g={data.grades} />
+          {!data ? <div className="text-faint">Loading…</div> : tab === 'grades' ? <><GradesTable g={data.grades} />{data.academics && <EarlierStudies a={data.academics} />}</>
             : tab === 'profile' ? (
               <pre className="font-mono text-[13.5px] max-md:text-[14px] leading-relaxed text-ink-2 whitespace-pre-wrap">{data.profile}</pre>)
             : tab === 'notes' ? (data.notes ? <Markdown text={data.notes} /> : <div className="text-faint">No saved notes. Tell Lulu “remember …”.</div>)
@@ -126,10 +133,93 @@ export function MemoryView() {
   )
 }
 
+function SectionTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="pt-8 pb-3 first:pt-0">
+      <h2 className="text-[18px] font-semibold tracking-[-0.01em]">{title}</h2>
+      {sub && <div className="text-[14px] text-mute">{sub}</div>}
+    </div>
+  )
+}
+
+function Stat({ label, value, decimals }: { label: string; value: number | string; decimals?: number }) {
+  return (
+    <div>
+      <div className="text-[12.5px] uppercase tracking-[0.06em] text-faint">{label}</div>
+      <div className="text-[28px] font-semibold num tracking-[-0.02em]">
+        {typeof value === 'number' && decimals !== undefined ? <CountUp to={value} decimals={decimals} duration={0.8} /> : value}</div>
+    </div>
+  )
+}
+
+/** Undergraduate grades (by semester, folded), school marks and certificates, from academics.json. */
+function EarlierStudies({ a }: { a: Academics }) {
+  const u = a.undergraduate
+  const [open, setOpen] = useState<number | null>(null)
+  const good = (g: string) => g === 'O' || g === 'A+'
+  return (
+    <div>
+      <SectionTitle title="Undergraduate" sub={`${u.degree} · ${u.institution}`} />
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 pb-4 border-b border-line">
+        <Stat label="CGPA" value={u.cgpa} decimals={2} />
+        <Stat label="Credits" value={u.credits} />
+        <div className="ml-auto max-md:ml-0 text-right max-md:text-left text-[14px] text-mute">
+          {u.classification}<br /><span className="text-faint font-mono text-[12.5px]">passed {u.passed} · out of {u.scale}</span></div>
+      </div>
+      {u.semesters.map(s => (
+        <div key={s.semester} className="border-b border-line">
+          <button onClick={() => setOpen(o => o === s.semester ? null : s.semester)} aria-expanded={open === s.semester}
+            className="w-full flex items-center gap-3 h-11 text-left hover:bg-raised/40 px-1 -mx-1 rounded-sm transition-colors duration-150">
+            <span className={`text-faint text-[13px] transition-transform duration-150 ${open === s.semester ? 'rotate-90' : ''}`}>›</span>
+            <span className="font-medium text-ink-2 text-[15px]">Semester {s.semester}</span>
+            <span className="text-faint text-[13px] max-md:hidden">{s.exam} · {s.courses.length} subjects</span>
+            <span className="ml-auto font-mono num text-[13.5px] text-mute">SGPA {s.sgpa.toFixed(2)}</span>
+          </button>
+          {open === s.semester && <div className="pb-2">
+            {s.courses.map(c => (
+              <div key={c.code} className="grid grid-cols-[104px_1fr_32px_40px] max-md:grid-cols-[1fr_32px] items-center min-h-8 py-1 border-t border-line/60 text-[15px]">
+                <span className="font-mono text-[13px] text-mute max-md:hidden">{c.code}</span>
+                <span className="pr-2">{c.title}</span>
+                <span className={`font-mono text-right ${good(c.grade) ? 'text-ok' : 'text-ink'}`}>{c.grade}</span>
+                <span className="font-mono num text-right text-faint max-md:hidden">{c.credits}cr</span>
+              </div>))}
+          </div>}
+        </div>
+      ))}
+      <div className="pt-2 text-[12.5px] text-faint">{u.grade_scale}</div>
+
+      {a.school.length > 0 && <>
+        <SectionTitle title="School" />
+        {a.school.map(s => (
+          <div key={s.level} className="py-3 border-b border-line">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <span className="font-medium text-[15.5px]">{s.level}</span>
+              <span className="ml-auto font-mono num text-[14px] text-ok">{s.result}</span>
+            </div>
+            <div className="text-[13.5px] text-faint">{s.board} · {s.year}</div>
+            <div className="pt-1 text-[14px] text-ink-2">{s.subjects.join(' · ')}</div>
+          </div>))}
+      </>}
+
+      {a.certificates.length > 0 && <>
+        <SectionTitle title="Certificates" sub={`${a.certificates.length} on file`} />
+        {a.certificates.map((c, i) => (
+          <div key={i} className="grid grid-cols-[1fr_auto] gap-x-4 py-2 border-b border-line">
+            <span className="text-[15px]">{c.name}</span>
+            <span className="font-mono num text-[12.5px] text-faint">{c.date}</span>
+            <span className="text-[13.5px] text-mute">{c.issuer}</span>
+            <span className="text-[12.5px] text-faint text-right">{c.kind}</span>
+          </div>))}
+      </>}
+    </div>
+  )
+}
+
 function GradesTable({ g }: { g: Grades | null }) {
   if (!g) return <div className="text-faint">No transcript loaded yet.</div>
   return (
     <div>
+      <SectionTitle title="Masters" />
       <div className="flex items-baseline gap-6 pb-4 border-b border-line">
         <div>
           <div className="text-[12.5px] uppercase tracking-[0.06em] text-faint">Cumulative GPA</div>

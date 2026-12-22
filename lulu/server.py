@@ -353,8 +353,23 @@ def memory() -> dict:
     repos = [{k: r.get(k) for k in ("name", "description", "language", "pushed_at", "private", "url")}
              for r in gh["repos"]
              if not confidential.is_confidential(f"{r['name']} {r.get('description', '')}")]
-    return {"profile": store.profile_text(), "grades": store.load("grades"),
+    return {"profile": store.profile_text(), "grades": store.load("grades"), "academics": _academics_view(),
             "notes": store.notes_public(), "github": {"synced": gh.get("synced"), "repos": repos}}
+
+
+def _academics_view() -> dict | None:
+    """Undergraduate grades, school marks and certificates for the Memory page (no ID numbers)."""
+    a = store.load("academics")
+    if not a:
+        return None
+    u = a.get("undergraduate") or {}
+    keep = ("institution", "degree", "classification", "passed", "cgpa", "scale", "credits", "grade_scale")
+    return {"undergraduate": {**{k: u.get(k) for k in keep},
+                              "semesters": [{k: s.get(k) for k in ("semester", "exam", "sgpa", "credits", "courses")}
+                                            for s in u.get("semesters", [])]},
+            "school": [{k: s.get(k) for k in ("level", "board", "year", "result", "subjects")} for s in a.get("school", [])],
+            "certificates": [c for c in a.get("certificates", [])
+                             if not confidential.is_confidential(f"{c.get('name', '')} {c.get('issuer', '')}")]}
 
 
 def digests() -> dict:
