@@ -70,7 +70,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
     setBusy(true); setErr('')
     const ok = await pair(code.replace(/\D/g, ''))
     setBusy(false)
-    if (ok) onPaired(); else setErr('That code is wrong or expired. Show a new one on your laptop.')
+    if (ok) onPaired(); else setErr('That code is wrong or expired. Run lulu pair on the server for a new one.')
   }
   return (
     <div className="relative h-full overflow-hidden bg-canvas">
@@ -97,7 +97,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
         ) : (
           <>
             <p className="text-ink-2 text-[17px] leading-relaxed pt-2">
-              Enter the 6-digit code from <span className="text-ink">Settings → iPhone</span> in Lulu on your laptop.
+              Enter the 6-digit pairing code. To get one, run <span className="font-mono text-ink">lulu pair</span> on the server.
             </p>
             <input value={code} onChange={e => setCode(e.target.value.replace(/[^\d ]/g, '').slice(0, 7))}
               inputMode="numeric" autoComplete="one-time-code" placeholder="000 000" autoFocus
@@ -107,7 +107,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
             <Button variant="primary" className="mt-4 h-11! text-[17.5px]!" disabled={busy || code.replace(/\D/g, '').length !== 6} onClick={submit}>
               {busy ? 'Pairing…' : isIOS ? 'Pair this iPhone' : 'Pair this device'}</Button>
             <p className="text-faint text-[15px] pt-4 leading-relaxed">
-              Works while your laptop is on. Only your own Tailscale devices can reach Lulu.
+              Works while Lulu's server is on. Only your own Tailscale devices can reach it.
             </p>
           </>
         )}
