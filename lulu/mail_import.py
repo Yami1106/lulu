@@ -28,7 +28,6 @@ from pathlib import Path
 from . import confidential, persona, style
 
 SOURCE = "mail-pst"
-SENT = style.STYLE_DIR / "sent_mail.jsonl"        # the mail items alone (mine + human): what the vault carries to the server
 REPORT = style.STYLE_DIR / "mail_import_report.json"
 COMMON_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
                   "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "msn.com"}
@@ -270,9 +269,7 @@ def import_pst(paths: list[str | Path]) -> dict:
     before = len(items)
     style._add(items, new)
     style._save_corpus(items)
-    sent = [i for i in style._load_corpus() if i["source"] == SOURCE]
-    SENT.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in sent), encoding="utf-8")
-    result = {"mail_file": len(sent), "quoted_blocks_found": len(got),
+    result = {"quoted_blocks_found": len(got),
               "added_from_quotes": dict(Counter(i["label"] for i in recovered)), "messages_read": len(msgs), "kept_your_writing": sum(i["label"] == "mine" for i in new),
               "kept_human_tone": sum(i["label"] == "human" for i in new),
               "duplicates": len(new) - (len(items) - before), "dropped": dict(why)}

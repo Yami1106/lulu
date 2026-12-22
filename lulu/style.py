@@ -151,24 +151,26 @@ def _save_corpus(items: list[dict]) -> None:
     CORPUS.write_text("\n".join(json.dumps(i, ensure_ascii=False) for i in items) + "\n", encoding="utf-8")
 
 
-def merge_sent_mail(text: str) -> int | None:
-    """Put the laptop's mail (data/style/sent_mail.jsonl, from the vault: the owner's emails, plus other
-    people's as general human tone) into this machine's corpus, in place of an earlier copy. Filtered again here. Returns how many
-    emails there are now, or None when nothing changed. Everything else in the corpus stays."""
+LAPTOP_SOURCES = ("mail-pst", "downloads")      # imported on the laptop only, so its copy is the right one
+
+
+def merge_from_laptop(text: str) -> int | None:
+    """Take the laptop's mail and documents (from the corpus in the vault) into this machine's corpus,
+    in place of earlier copies of the same. Chats and anything else this machine added stay.
+    Filtered again here. Returns how many pieces came in, or None when nothing changed."""
     from . import private_docs
     new = [json.loads(l) for l in text.splitlines() if l.strip()]
-    new = private_docs.keep([i for i in new if i.get("kind") == "email" and i.get("label") in ("mine", "human")
+    new = private_docs.keep([i for i in new if i["source"] in LAPTOP_SOURCES
                              and not confidential.is_confidential(i["subject"] + " " + i["text"])])
     items = _load_corpus()
-    old = [i for i in items if i["source"] == "mail-pst"]
-    if {(i["id"], i["label"]) for i in old} == {(i["id"], i["label"]) for i in new}:
+    old = [i for i in items if i["source"] in LAPTOP_SOURCES]
+    if not new or {(i["id"], i["label"]) for i in old} == {(i["id"], i["label"]) for i in new}:
         return None
-    gone = {i["id"] for i in old}
-    items = [i for i in items if i["id"] not in gone]
-    _add(items, [{**i, "local_only": True} for i in new])
+    items = [i for i in items if i["source"] not in LAPTOP_SOURCES]
+    added = _add(items, [{**i, "local_only": True} if i["kind"] == "email" else i for i in new])
     _save_corpus(items)
     build_profile()
-    return len(new)
+    return added
 
 
 def _audience(to: str, text: str) -> str:

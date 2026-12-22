@@ -49,6 +49,7 @@ EMAIL_ASKS = ["Write a {size} email to {who}. Subject: {subject}",
 # Other people's emails (label "human"): how people write, kept apart from how the owner writes.
 HUMAN_ASK = "Write a {size} email the way a person naturally would (not in the owner's own voice). Subject: {subject}"
 
+HUMAN_DOC_ASK = "Write a {size} paragraph the way a person naturally would (not in the owner's own voice). Document: {subject}"
 HUMAN_MAX_WORDS, HUMAN_MAX_LINKS = 400, 4      # longer or link-heavy ones are announcements, not how people talk
 
 
@@ -62,6 +63,8 @@ def instruction(item: dict, ask: int = 0) -> str:
         return f"Write a {size} message to your AI assistant."
     if item["kind"] == "slides":
         return f"Write the text for one presentation slide titled \"{item['subject']}\"."
+    if item["label"] == "human" and item["kind"] != "email":
+        return HUMAN_DOC_ASK.format(size=size, subject=item["subject"])
     if item["label"] == "human":
         return HUMAN_ASK.format(size=size, subject=item["subject"] or "(none)")
     if item["kind"] == "email":
@@ -140,7 +143,7 @@ def main(seed: int = 7, corpus: Path = CORPUS, out: Path = OUT, new_neutral: int
     # Emails are a small part of what the owner wrote but most of what Lulu writes for them.
     emails = {i["id"]: i for i in mine if i["kind"] == "email"}
     mail_rows = [r for r in train if r["id"].removesuffix("-rw") in emails]
-    print(f"General human tone (other people's emails): {sum(map(human_tone, items))} pieces.")
+    print(f"General human tone (other people's writing): {sum(map(human_tone, items))} pieces.")
     if mail_rows:
         others = len(train) - len(mail_rows)
         copies = max(1, min(MAX_COPIES, round(EMAIL_SHARE / (1 - EMAIL_SHARE) * others / len(mail_rows))))

@@ -66,11 +66,12 @@ def main():
             it = lambda id, label, text, source=mail_import.SOURCE, kind="email": {
                 "id": id, "label": label, "text": text, "source": source, "kind": kind, "subject": "Hi", "words": 9,
                 "local_only": True, "audience": "general", "date": ""}
-            style._save_corpus([it("p", "mine", "server prompt", "prompts", "prompt"), it("old", "mine", "stale copy")])
+            style._save_corpus([it("p", "mine", "server prompt", "prompts", "prompt"), it("old", "mine", "stale copy"), it("odoc", "mine", "stale page", "downloads", "document")])
             sent = "\n".join(json.dumps(x) for x in [it("a", "mine", "my own mail"), it("b", "human", "their mail"),
-                              it("c", "mine", "about SecretClient"), it("d", "mine", "my passport number is here")])
-            assert style.merge_sent_mail(sent) == 2 and style.merge_sent_mail(sent) is None
-            assert {i["id"] for i in style._load_corpus()} == {"p", "a", "b"}
+                              it("c", "mine", "about SecretClient"), it("d", "mine", "my passport number is here"),
+                              it("doc", "mine", "my report", "downloads", "document"), it("lp", "mine", "laptop chat", "prompts", "prompt")])
+            assert style.merge_from_laptop(sent) == 3 and style.merge_from_laptop(sent) is None
+            assert {i["id"] for i in style._load_corpus()} == {"p", "a", "b", "doc"}
             assert style.profile()["samples"]["emails"] == 1                 # human tone isn't the owner's voice
         finally:
             style.STYLE_DIR, style.CORPUS, style.PROFILE = saved

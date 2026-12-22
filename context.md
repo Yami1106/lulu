@@ -38,26 +38,23 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 `lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
-**Mail for style training: sent from the laptop (2026-12-22, answers the server's request)**
-- The vault's style file now also holds `data/style/sent_mail.jsonl`: the owner's own emails (label
-  `mine`) and, at the owner's request, other people's emails as **general human tone** (label `human`).
-  Both are filtered (protected work, private papers), redacted (addresses, phones) and `local_only`.
-- **Nothing to run on the server.** `vault.catch_up()` merges that file into the server's corpus at start
-  (`style.merge_sent_mail`: replaces earlier `mail-pst` items only, filters again, rebuilds the profile;
-  the laptop's corpus is never copied over). New mail also makes the nightly retrain due.
-  Check: Lulu's log says `style data: N emails merged from the vault`, and `lulu style stats` shows emails.
-- **Fixed:** the first import (2026-12-21) left other people's quoted replies inside most of the owner's
-  emails, because Outlook puts blank lines inside its From/Sent/To block. Quotes are now cut out and
-  each goes to whoever wrote it. Don't use the older mail items.
-- **Training mix** (`ml/style/prepare.py`): the owner's emails are repeated up to 6x with varied requests
-  (they were ~2% of the data), get their neutral rewrites first, and validation is split by piece so
-  nothing leaks into it. `human` emails train under their own instruction (`HUMAN_ASK`), so they
-  never count as the owner's voice; long or link-heavy ones only add vocabulary.
-- **Still thin:** the university mailbox holds few emails the owner actually wrote. The best next source
-  is their personal Gmail's Sent mail (Google Takeout, `lulu style import-mbox FILE --source gmail`).
-  Takeout mail doesn't go through the three-layer protected filter in `mail_import.py` yet, only the
-  keyword one: extend that first. To re-import Outlook: `lulu style import-pst SENT.pst INBOX.pst`,
-  then `lulu vault push`.
+**Writing data from the laptop: mail and documents (2026-12-22, answers the server's request)**
+- **Nothing to run on the server.** At start, `vault.catch_up()` takes the laptop's mail and documents out
+  of the corpus in the vault (`style.merge_from_laptop`): they replace the server's copies of the same two
+  sources (`mail-pst`, `downloads`); its own chats stay. Everything is filtered again on the way in and
+  the profile is rebuilt. Changed writing also makes the nightly retrain due. Don't restore
+  `corpus.jsonl` by hand. Check: the log says `style data: N emails and document passages merged`.
+- **Labels:** `mine` = the owner's voice. `human` = other people's writing, kept as general human tone at
+  the owner's request and trained under its own instruction (`HUMAN_ASK`), never as the owner's voice.
+  `reference` = vocabulary only.
+- **Fixed in the older data (don't use old copies):** quoted replies were left inside most of the owner's
+  emails (Outlook puts blank lines in its From/Sent/To block); third-party papers and manuals, letters
+  from institutions and teammates' reports were labelled `mine`; and over 1,000 near-duplicate passages
+  (drafts of the same report) are gone. Own reports over 60 pages are now read.
+- **Training mix** (`ml/style/prepare.py`): the owner's emails are repeated up to 6x with varied requests,
+  get their neutral rewrites first, and validation is split by piece so nothing leaks into it.
+- **Emails are still few (76).** The mailbox holds no more and the owner's Gmail has nothing useful, so
+  don't ask for those again. What would help: emails the owner writes or corrects in Lulu.
 - Rules: mail moves only inside the encrypted vault, never as plain files; never train on Claude's replies.
 
 **What changed on 2026-12-22: academic records and documents**

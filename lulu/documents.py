@@ -262,20 +262,32 @@ def extract(path: Path, max_pages: int = 60) -> list[str]:
     return []
 
 
+def _shingles(t: str) -> set[str]:
+    w = re.findall(r"\w+", t.lower())
+    return {" ".join(w[k:k + 6]) for k in range(max(1, len(w) - 5))}
+
+
+THIRD_PARTY = re.compile(r"(^|[\\/])(third_party|external|vendor)[\\/]", re.I)
+
+
 def import_documents(min_label_rows: bool = True) -> dict:
     if not INVENTORY.exists():
         raise SystemExit("Run `lulu style inventory-downloads` first, then review the CSV.")
     rows = list(csv.DictReader(INVENTORY.open(encoding="utf-8")))
     items = [i for i in style._load_corpus() if i.get("source") != "downloads"]   # rebuilt each time
     counts, protected, failed = Counter(), 0, 0
+    seen_text: set[str] = set()                    # drafts and copies of one report count once, the owner's first
+    rows.sort(key=lambda r: r["label"] != "mine")
     for r in rows:
-        if r["include"].strip().lower() != "yes" or r["label"] not in ("mine", "reference", "ai"):
+        if r["include"].strip().lower() != "yes" or r["label"] not in ("mine", "human", "reference", "ai"):
             continue
-        p = DOWNLOADS / r["path"]
+        if r["label"] == "mine" and THIRD_PARTY.search(r["path"]):
+            r["label"] = "human"                       # bundled with other people's software: not the owner's writing
+        p = DOWNLOADS / r["path"]                      # (an absolute path stays as it is)
         if is_blocked(p) or confidential.is_confidential(r["path"]):
             continue
         try:
-            passages = extract(p)
+            passages = extract(p, max_pages=60 if r["label"] == "reference" else 150)     # own reports run long
         except Exception:
             failed += 1
             continue
@@ -283,6 +295,11 @@ def import_documents(min_label_rows: bool = True) -> dict:
             if confidential.is_confidential(t):
                 protected += 1
                 continue
+            s = _shingles(t)
+            if len(s & seen_text) > 0.6 * len(s):
+                counts["near-duplicate, skipped"] += 1
+                continue
+            seen_text |= s
             items.append({"id": hashlib.sha256(t.encode()).hexdigest()[:16], "source": "downloads",
                           "kind": "slides" if p.suffix == ".pptx" else "document", "label": r["label"],
                           "local_only": False, "audience": "academic", "subject": p.stem, "date": "",
