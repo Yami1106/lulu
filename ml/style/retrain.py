@@ -1,17 +1,17 @@
 """Keep the style model learning from what the owner writes, with nobody watching.
 
 Every message the owner sends Lulu is logged (data/style/lulu_prompts.jsonl, protected-keyword
-matches left out). Lulu's server calls this script at night; when enough new writing has come
-in, it rebuilds the training data, trains (SFT, then DPO), and swaps the new model into Ollama
-as `lulu-style`. Anything that fails leaves the previous model in place.
+matches left out), and so are the owner's Claude Code chats on this machine. Lulu's server calls
+this script every night; if anything new came in, it rebuilds the training data, trains (SFT,
+then DPO), and swaps the new model into Ollama as `lulu-style`. Anything that fails leaves the previous model in place.
 
   ml/.venv/bin/python ml/style/retrain.py --due      # exit 0 if a retrain is due, 1 if not
   ml/.venv/bin/python ml/style/retrain.py            # retrain if due
   ml/.venv/bin/python ml/style/retrain.py --force    # retrain now
   ml/.venv/bin/python ml/style/retrain.py --export-only   # only (re)build lulu-style from the current adapter
 
-Steps: `lulu style import-prompts` -> prepare.py -> train_sft.py -> train_dpo.py ->
-export_gguf.py (merge, Ollama import, Q4_K_M) -> a test draft -> settings: writing -> lulu-style.
+Steps: `lulu style import-claude-history` -> prepare.py -> train_sft.py -> train_dpo.py ->
+export_gguf.py (merge, our Q8_0 GGUF, Ollama import) -> a test draft -> settings: writing -> lulu-style.
 While training, data/style/models/.training exists; the local backend then runs Ollama on the
 CPU so a chat can't run the GPU out of memory mid-training.
 Log: data/style/models/retrain.log. State: data/style/models/retrain_state.json.
@@ -44,9 +44,10 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 NAME = "lulu-style"
 BASE_4BIT = "unsloth/Qwen3-4B-Instruct-2507-unsloth-bnb-4bit"
 
-MIN_NEW_PROMPTS = 40          # new messages to Lulu since the last training...
-MIN_DAYS = 7                  # ...and at least a week since then
-MAX_DAYS = 30                 # or a month, if there's anything new at all
+# Owner's rule (2026-12-21): train every night on whatever chats exist, no minimum. A night is
+# skipped only if nothing new came in at all (it would rebuild the same model).
+MIN_NEW_PROMPTS = 1           # any new message since the last training
+MIN_HOURS = 6                 # once a night (the window is 01:00-05:00, so never twice)
 NEED_VRAM_MB = 4500
 
 
@@ -122,11 +123,11 @@ def due() -> tuple[bool, str]:
     new = prompt_count() - s.get("prompts_at_last_train", 0)
     days = (time.time() - s.get("last_train", 0)) / 86400
     since = f"{days:.0f} days since the last training" if s.get("last_train") else "never trained by this script"
-    if new >= MIN_NEW_PROMPTS and days >= MIN_DAYS:
+    if new >= MIN_NEW_PROMPTS and days * 24 >= MIN_HOURS:
         return True, f"{new} new messages, {since}"
-    if new > 0 and days >= MAX_DAYS:
-        return True, f"{new} new messages, {since}"
-    return False, f"{new} new messages, {since} (needs {MIN_NEW_PROMPTS} and {MIN_DAYS} days)"
+    if new < MIN_NEW_PROMPTS:
+        return False, f"no new messages since the last training ({since})"
+    return False, f"{new} new messages; already trained in the last {MIN_HOURS} hours"
 
 
 def run(*cmd, timeout: float | None = None) -> None:

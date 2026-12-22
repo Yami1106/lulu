@@ -45,6 +45,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - Desktop browser no longer drops to the iPhone pairing screen after a restart (issue #1): the
   desktop token is kept across restarts (`data/.runtime_token`), a stale page reloads itself once,
   and the pairing screen shows the "Add to Home Screen" steps only on iPhone/iPad.
+- Style model retrains **every night** on whatever chats exist (was: 40 new messages and a week).
 - `b2c5243` Style training also takes the owner's Claude Code chats on the server, and spell-fixes
   the **training copy** of every prompt (spelling only; the originals in `prompts.md` and
   `lulu_prompts.jsonl` are never changed). Owner's rule.
@@ -426,9 +427,9 @@ Mail and Overleaf (below) are optional extras.
 ### Automatic retraining (since 2026-12-21)
 
 Lulu's server checks every night between 01:00 and 05:00 (`lulu/style_retrain.py`, a thread in
-`lulu.service`, no timer or sudo). A retrain is due once **40 new messages** to Lulu have come
-in **and a week** has passed since the last one (or a month, if anything new came in at all);
-messages count from Lulu's log and from Claude Code chats on the server.
+`lulu.service`, no timer or sudo). **It retrains every night on whatever chats exist** (owner's
+rule since 2026-12-21: no minimum); a night is skipped only if not a single new message came in
+(Lulu's log or Claude Code chats on the server), since that would rebuild the same model.
 Then `ml/style/retrain.py` runs, about 2 hours:
 `lulu style import-claude-history` (Claude Code chats + Lulu's log, spell-fixed copy) → `prepare.py` → `train_sft.py` (Qwen3-4B 4-bit, + 1500 domain
 passages) → `train_dpo.py` (1000 pairs) → `export_gguf.py` (merge, our Q8_0 GGUF, Ollama import) → a test

@@ -34,12 +34,12 @@ def test_due_rule():
         with mock.patch.object(r, "ollama_models", lambda: ["lulu-style:latest"]):
             assert r.due()[0] is False                                   # nothing logged yet
             r.PROMPT_LOG.write_text("".join(json.dumps({"text": f"msg {i}"}) + "\n" for i in range(45)))
-            r.save_state(last_train=time.time() - 8 * 86400, prompts_at_last_train=0)
-            assert r.due()[0] is True                                    # 45 new, 8 days
-            r.save_state(last_train=time.time() - 2 * 86400)
-            assert r.due()[0] is False                                   # too soon
-            r.save_state(last_train=time.time() - 31 * 86400, prompts_at_last_train=44)
-            assert r.due()[0] is True                                    # a month, 1 new
+            r.save_state(last_train=time.time() - 20 * 3600, prompts_at_last_train=44)
+            assert r.due()[0] is True                                    # every night, even 1 new message
+            r.save_state(last_train=time.time() - 3 * 3600)
+            assert r.due()[0] is False                                   # already trained tonight
+            r.save_state(last_train=time.time() - 3 * 86400, prompts_at_last_train=45)
+            assert r.due()[0] is False                                   # nothing new: same model, skip
             # Claude Code chats count too: imported ones (prompts.md) and ones typed since
             n = r.prompt_count()
             (r.STYLE / "prompts.md").write_text("# prompts\n\n### a\nfirst\n\n### b\nsecond\n")
