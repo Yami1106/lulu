@@ -6,7 +6,8 @@ chat.py and the ask() helpers work unchanged. What Claude-only content becomes h
 
 - text documents (Word, PowerPoint, LaTeX, code...): their text, with the file name
 - PDF documents: text extracted locally with uploads.text_of (no figures)
-- images: a description by `llm.local.vision_model` if one is set, else a placeholder
+- images: read by a local vision model (`llm.local.vision_model`, else any vision model installed
+  in Ollama), given the owner's question with the image; its answer goes to the chat model
 - web_search / web_fetch (server tools): left out; the model is told it can't browse
 - server-side `fallbacks`, betas, prompt caching, effort: not applicable, dropped
 - client tools: mapped to Ollama's function-calling format; tool_result -> role "tool"
@@ -108,32 +109,82 @@ def document_text(block) -> str:
 
 
 _captions: dict[str, str] = {}
+_found_vision: dict[str, tuple[float, str]] = {}     # Ollama url -> (checked at, model or "")
+PREFERRED_VISION = ("qwen3-vl", "qwen2.5vl", "gemma3", "llava", "minicpm-v", "llama3.2-vision")
+NO_VISION = ("[An image was attached here, but no local vision model is installed, so it can't be "
+             "seen. Tell the owner, and that `ollama pull qwen3-vl:4b` on the server turns image "
+             "reading on. Don't ask them to describe it unless they want to.]")
 
 
-def _image_text(block, settings: dict) -> str:
+def _get(url: str, path: str, timeout: float = 10) -> dict:
+    with urllib.request.urlopen(url.rstrip("/") + path, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def vision_model(settings: dict) -> str:
+    """The vision model to use: the one set in settings, else one installed in Ollama that says
+    it can see images (checked at most every 5 minutes), else ""."""
+    if settings.get("vision_model") is not None:
+        return settings["vision_model"] or ""          # "" or null in settings turns it off
+    import time
+    url = settings["url"]
+    at, name = _found_vision.get(url, (0.0, ""))
+    if time.time() - at < 300:
+        return name
+    name = ""
+    try:
+        tags = [m["name"] for m in _get(url, "/api/tags").get("models", [])]
+        tags.sort(key=lambda t: (next((i for i, p in enumerate(PREFERRED_VISION) if t.startswith(p)), 99),
+                                 "instruct" not in t))      # non-thinking variants answer in seconds
+        for t in tags:
+            if "vision" in (_post(url, "/api/show", {"model": t}, 10).get("capabilities") or []):
+                name = t
+                break
+    except Exception:
+        pass
+    _found_vision[url] = (time.time(), name)
+    return name
+
+
+def _image_text(block, settings: dict, question: str = "") -> str:
     src = _g(block, "source") or {}
     data = _g(src, "data") or ""
-    vision = settings.get("vision_model")
-    if not vision or _g(src, "type") != "base64":
-        return ("[An image was attached here, but the local model can't see images. "
-                "Tell the owner and ask them to describe it if it matters.]")
-    key = hashlib.sha256(data.encode()).hexdigest()
+    vision = vision_model(settings) if _g(src, "type") == "base64" else ""
+    if not vision:
+        return NO_VISION
+    q = question.strip()[:1500]
+    key = hashlib.sha256((data + "\0" + q).encode()).hexdigest()
     if key not in _captions:
-        r = _post(settings["url"], "/api/chat", {
-            "model": vision, "stream": False,
-            "messages": [{"role": "user", "images": [data],
-                          "content": "Describe this image fully for someone who can't see it. "
-                                     "Transcribe all text, equations and table contents exactly."}],
-            "options": {"num_ctx": int(settings.get("num_ctx", 16384))}},
-            float(settings.get("timeout", 600)))
-        _captions[key] = (r.get("message") or {}).get("content", "").strip()
-    return f"[Attached image, described by a local vision model:]\n{_captions[key]}"
+        ask = ("Look at this image carefully. First transcribe every piece of text in it exactly "
+               "(headings, labels, numbers, dates, times, names, code, equations, table cells). "
+               "Then describe what it shows: layout, objects, people, diagrams, charts and what they say.")
+        if q:
+            ask += ("\n\nThe owner attached it with this message, so make sure everything needed for it "
+                    f"is covered (but don't do the task itself, just report what's in the image):\n{q}")
+        options = {"num_ctx": 8192, "temperature": 0}
+        if training_now():
+            options["num_gpu"] = 0
+        body = {"model": vision, "stream": False, "keep_alive": 0,      # free the GPU for the chat model
+                "messages": [{"role": "user", "images": [data], "content": ask}],
+                "options": options, "think": False}   # qwen3-vl thinks by default: minutes per image
+        try:
+            r = _post(settings["url"], "/api/chat", body, float(settings.get("timeout", 600)))
+        except LocalError as e:
+            if "think" not in str(e).lower():
+                raise
+            body.pop("think")                          # a vision model without a thinking switch
+            r = _post(settings["url"], "/api/chat", body, float(settings.get("timeout", 600)))
+        _captions[key] = _EMPTY_TAGS.sub("", (r.get("message") or {}).get("content", "")).strip()
+    return (f"[Attached image. You can't see it yourself; a local vision model looked at it and "
+            f"reported this. Use it as if you saw the image:]\n{_captions[key]}")
 
 
 def _content_to_text(content, settings: dict) -> str:
     if isinstance(content, str):
         return content
     parts = []
+    texts = [_g(b, "text", "") for b in content or [] if _g(b, "type") == "text"]
+    question = texts[-1] if texts else ""              # what the owner typed comes last
     for b in content or []:
         t = _g(b, "type")
         if t == "text":
@@ -142,7 +193,7 @@ def _content_to_text(content, settings: dict) -> str:
             title = _g(b, "title") or "attached document"
             parts.append(f"<document name=\"{title}\">\n{document_text(b)}\n</document>")
         elif t == "image":
-            parts.append(_image_text(b, settings))
+            parts.append(_image_text(b, settings, question))
         elif t == "web_search_tool_result":
             res = _g(b, "content")
             if isinstance(res, list):

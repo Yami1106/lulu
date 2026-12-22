@@ -4,31 +4,6 @@ Read this first when setting Lulu up on a new machine (written for the always-on
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
 
-## PENDING on the server: restore the new style data (added 2026-12-21, from the laptop)
-
-The laptop imported the owner's university mail (Outlook .pst export, sent + inbox) into the
-style corpus: protected work removed (keyword, people/organisation and conversation layers),
-addresses and phone numbers redacted, every mail item `local_only` (source `mail-pst`; sent =
-`mine`, inbox = `reference`). It also added an owner alias to `style.my_addresses` and
-`style.common_domains` in `data/private.yaml`. Both are in the vault (`vault/style.vault.json`,
-`vault/lulu.vault.json`), not yet in the server's `data/`. Do this once, in `~/lulu` on the server:
-
-```bash
-cd ~/lulu
-git pull                                   # usually already done by auto-update
-cp data/style/corpus.jsonl data/style/corpus.before-restore.jsonl 2>/dev/null   # backup
-lulu vault restore --force --only data/style/corpus.jsonl data/private.yaml  # asks for the vault passphrase
-lulu style import-claude-history           # re-adds the server's own Claude Code prompts
-```
-
-- `--force` replaces the server's corpus with the laptop's. If the server had imported anything the
-  laptop doesn't have (e.g. Outlook sent mail via Graph, source `uni`), merge those items back from
-  `corpus.before-restore.jsonl` (append lines whose `id` isn't already present), then delete the backup.
-- Check afterwards: `lulu style stats` should show `mail-pst/mine` and `mail-pst/reference`, and
-  `local_only` should be at least their sum. Nothing from `mail-pst` may ever go to Claude: drafting
-  already uses local-only examples only on the local model, and private requests never fall back.
-- The nightly retrain picks it up by itself. When this is done, delete this section, commit and push.
-
 ## Keeping another machine in step (updated 2026-12-21, 21:15)
 
 There are two machines. The **server** (Ubuntu, ASUS Vivobook, RTX 4050, hostname
@@ -67,6 +42,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
   research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
+- Images (issue #9): attached images are read by a local vision model, `qwen3-vl:4b-instruct`
+  (installed 2026-12-22; `qwen3-vl:4b`, the thinking variant, is also installed but takes minutes).
+  No setting needed: Lulu uses any Ollama model that reports the vision capability, preferring
+  Qwen3-VL non-thinking variants (`llm.local.vision_model` in `private.yaml` overrides; "" turns it
+  off). The owner's message goes with the image, so the description covers what was asked; the
+  chat model then acts on it (a calendar screenshot → `add_calendar_events`, etc.). ~20-40 s per
+  image; the vision model unloads right after so the chat model gets the GPU back.
+- Mail in the style corpus: restored on the server from the vault on 2026-12-22 (103 sent =
+  `mail-pst/mine`, 469 inbox = `mail-pst/reference`, all 572 `local_only`).
 - Jobs (issue #8): the radar now reads company job boards directly (`lulu/boards.py`: public
   Greenhouse/Lever/Ashby JSON, 24 robotics/autonomy/perception companies by default; add more in
   `profile.yaml` as `job_search.boards: [greenhouse:<name>, lever:<name>, ashby:<name>]`), so it

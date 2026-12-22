@@ -216,7 +216,7 @@ def test_conversion():
                                   {"url": "x"}, ollama.NO_WEB)
     assert out[0]["role"] == "system" and out[0]["content"].startswith("SYS") and "web" in out[0]["content"]
     assert "Sparse Voxel Odometry" in out[1]["content"] and 'name="a.tex"' in out[1]["content"]
-    assert "can't see images" in out[1]["content"]
+    assert "no local vision model" in out[1]["content"]
     assert out[2]["tool_calls"] == [{"function": {"name": "get_resume", "arguments": {}}}]
     assert out[3] == {"role": "tool", "tool_name": "get_resume", "content": "RESUME"}
     print("conversion ok")
@@ -288,9 +288,30 @@ def test_local_image_and_vision():
             llm.ask("chat", [img, {"type": "text", "text": "What's this?"}])
             assert fake.requests[0]["model"] == "vision" and fake.requests[0]["messages"][0]["images"] == ["iVBORw0K"]
             assert "drift vs distance" in fake.requests[1]["messages"][-1]["content"]
+            assert "What's this?" in fake.requests[0]["messages"][0]["content"], "the question goes with the image"
+            assert fake.requests[0]["keep_alive"] == 0, "vision model unloads right away"
+        with Config({"local": {"url": fake.url, "model": "fake", "vision_model": ""},
+                     "tasks": {"chat": {"backend": "local"}}}):
+            n = len(fake.requests)
+            llm.ask("chat", [img, {"type": "text", "text": "What's this?"}])
+            assert len(fake.requests) == n + 1 and "ollama pull qwen3-vl" in fake.requests[-1]["messages"][-1]["content"]
     finally:
         fake.close()
-    print("local image -> vision caption ok")
+    # no vision_model set: use one Ollama says can see images, preferring known good ones
+    tags = {"models": [{"name": "qwen3:4b-instruct-2507-q4_K_M"}, {"name": "llava:7b"}, {"name": "qwen3-vl:4b"},
+                       {"name": "qwen3-vl:4b-instruct"}]}
+    caps = {"qwen3:4b-instruct-2507-q4_K_M": ["completion", "tools"], "llava:7b": ["completion", "vision"],
+            "qwen3-vl:4b": ["completion", "vision", "tools"], "qwen3-vl:4b-instruct": ["completion", "vision"]}
+    ollama._found_vision.clear()
+    with mock.patch.object(ollama, "_get", return_value=tags), \
+         mock.patch.object(ollama, "_post", side_effect=lambda u, p, b, t: {"capabilities": caps[b["model"]]}):
+        assert ollama.vision_model({"url": "http://x"}) == "qwen3-vl:4b-instruct"
+    with mock.patch.object(ollama, "_get", side_effect=OSError("down")):
+        assert ollama.vision_model({"url": "http://x"}) == "qwen3-vl:4b-instruct", "cached for 5 minutes"
+        ollama._found_vision.clear()
+        assert ollama.vision_model({"url": "http://x"}) == ""
+    ollama._found_vision.clear()
+    print("local image -> vision caption ok (question passed, auto-detected model, clear message without one)")
 
 
 def test_strips_empty_tags():
