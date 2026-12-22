@@ -37,7 +37,8 @@ PUBKEY = VAULT_DIR / "inbox.pub.json"
 INBOX = VAULT_DIR / "inbox"
 SEEN = VAULT_DIR / "seen.json"
 STYLE_VAULT = VAULT_DIR / "style.vault.json"   # Lulu's writing-style training data, locked separately
-STYLE_FILES = ["data/style/corpus.jsonl"]
+SENT_MAIL = "data/style/sent_mail.jsonl"        # mail for style training; the server merges it (catch_up)
+STYLE_FILES = ["data/style/corpus.jsonl", SENT_MAIL]
 QUEUE = DATA / "queue"
 AAD = b"lulu-vault-v1"
 ITERATIONS = 600_000
@@ -244,7 +245,8 @@ LAPTOP_FILES = ("data/memory/academics.json", "data/memory/documents.json")
 def catch_up(log=print) -> None:
     """On the always-on server, at every start (so after each auto-update): take new academic
     records and documents from the vault, and drop private papers from the style data. Needs no
-    one there: it runs only where systemd hands over the passphrase, and touches nothing else."""
+    one there: it runs only where systemd hands over the passphrase, and touches nothing else.
+    Also merges the laptop's mail (style.merge_sent_mail) into the style corpus."""
     cred = os.environ.get("CREDENTIALS_DIRECTORY")
     if not cred or not (Path(cred) / "vault_passphrase").exists() or not VAULT.exists():
         return
@@ -264,6 +266,11 @@ def catch_up(log=print) -> None:
         if len(private_docs.keep(items)) < len(items):
             style._save_corpus(items)
             log("style data: removed identity/immigration/finance/medical papers")
+        if STYLE_VAULT.exists():                 # sent mail only: never the laptop's whole corpus
+            mail = unseal(json.loads(STYLE_VAULT.read_text()), passphrase())["files"].get(SENT_MAIL)
+            if mail and (n := style.merge_sent_mail(mail)) is not None:
+                (ROOT / SENT_MAIL).write_text(mail, encoding="utf-8")
+                log(f"style data: {n} emails merged from the vault")
         cache = style.STYLE_DIR / "train" / "neutral_cache.json"      # rewrites of pieces that are gone go too
         if cache.exists():
             ids, old = {str(i["id"]) for i in style._load_corpus()}, json.loads(cache.read_text(encoding="utf-8"))

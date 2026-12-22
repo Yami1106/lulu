@@ -118,6 +118,15 @@ def has_style_model() -> bool:
     return any(m.split(":")[0] == NAME for m in ollama_models())
 
 
+def email_count() -> int:
+    """The owner's emails in the style corpus (new mail makes a retrain due too)."""
+    f = STYLE / "corpus.jsonl"
+    if not f.exists():
+        return 0
+    items = (json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip())
+    return sum(i["kind"] == "email" and i["label"] == "mine" for i in items)
+
+
 def due() -> tuple[bool, str]:
     s = state()
     if not has_style_model() and (MODELS / "dpo-adapter" / "adapter_config.json").exists():
@@ -125,6 +134,9 @@ def due() -> tuple[bool, str]:
     new = prompt_count() - s.get("prompts_at_last_train", 0)
     days = (time.time() - s.get("last_train", 0)) / 86400
     since = f"{days:.0f} days since the last training" if s.get("last_train") else "never trained by this script"
+    mail = email_count()
+    if mail != s.get("emails_at_last_train", 0) and days * 24 >= MIN_HOURS:
+        return True, f"your sent mail changed ({mail} emails), {since}"
     if new >= MIN_NEW_PROMPTS and days * 24 >= MIN_HOURS:
         return True, f"{new} new messages, {since}"
     if new < MIN_NEW_PROMPTS:
@@ -281,7 +293,7 @@ def main() -> int:
         return 0
     export_only = a.export_only or (not a.force and why.endswith("(export only)"))
     adapters = ["sft-adapter", "dpo-adapter"]
-    started, count = time.time(), prompt_count()
+    started, count, mail = time.time(), prompt_count(), email_count()
     try:
         log(f"Start ({'export only' if export_only else 'train + export'}): {why if not a.force else 'forced'}")
         if not export_only:
@@ -291,7 +303,7 @@ def main() -> int:
             except Exception:
                 restore(adapters)
                 raise
-            save_state(last_train=started, prompts_at_last_train=count)
+            save_state(last_train=started, prompts_at_last_train=count, emails_at_last_train=mail)
         export()
         save_state(last_export=time.time(), last_error="")
         if not export_only:                        # was it trained on rewrite pairs, and does it keep facts?

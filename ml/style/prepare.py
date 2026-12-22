@@ -38,16 +38,36 @@ NEUTRAL_PROMPT = ("Rewrite the text below in plain, neutral, standard English, t
                   "rewritten text.\n\n")
 
 
-def instruction(item: dict) -> str:
+EMAIL_SHARE, MAX_COPIES = 0.2, 6       # emails are few next to chat prompts: repeat them up to this share
+EMAIL_ASKS = ["Write a {size} email to {who}. Subject: {subject}",
+              "Draft a {size} email to {who} about: {subject}",
+              "I need a {size} email to {who}. It's about {subject}.",
+              "Email {who}. Subject: {subject}. Keep it {size}.",
+              "Write {who} a {size} email, subject \"{subject}\".",
+              "Help me write a {size} email to {who} regarding {subject}."]
+
+# Other people's emails (label "human"): how people write, kept apart from how the owner writes.
+HUMAN_ASK = "Write a {size} email the way a person naturally would (not in the owner's own voice). Subject: {subject}"
+
+HUMAN_MAX_WORDS, HUMAN_MAX_LINKS = 400, 4      # longer or link-heavy ones are announcements, not how people talk
+
+
+def human_tone(i: dict) -> bool:
+    return i["label"] == "human" and i["words"] <= HUMAN_MAX_WORDS and i["text"].count("http") <= HUMAN_MAX_LINKS
+
+
+def instruction(item: dict, ask: int = 0) -> str:
     size = "short" if item["words"] < 80 else "medium-length" if item["words"] < 250 else "long"
     if item["kind"] == "prompt":
         return f"Write a {size} message to your AI assistant."
     if item["kind"] == "slides":
         return f"Write the text for one presentation slide titled \"{item['subject']}\"."
+    if item["label"] == "human":
+        return HUMAN_ASK.format(size=size, subject=item["subject"] or "(none)")
     if item["kind"] == "email":
         who = {"professor": "a professor", "recruiter": "a recruiter or hiring manager",
                "academic": "someone at a university"}.get(item["audience"], "someone")
-        return f"Write a {size} email to {who}. Subject: {item['subject'] or '(none)'}"
+        return EMAIL_ASKS[ask % len(EMAIL_ASKS)].format(size=size, who=who, subject=item["subject"] or "(none)")
     return f"Write a {size} paragraph for an academic document titled \"{item['subject']}\"."
 
 
@@ -71,6 +91,7 @@ def rewrite_pairs(mine: list[dict], out: Path, new_limit: int, seed: int) -> lis
     cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
     fit = [i for i in mine if 12 <= i["words"] <= 350]
     random.Random(seed).shuffle(fit)
+    fit.sort(key=lambda i: i["kind"] != "email")         # emails get their neutral versions first
     made = errors = 0
     for i in fit:
         if i["id"] in cache or made >= new_limit:
@@ -103,17 +124,34 @@ def main(seed: int = 7, corpus: Path = CORPUS, out: Path = OUT, new_neutral: int
     items = [json.loads(l) for l in corpus.read_text(encoding="utf-8").splitlines() if l.strip()]
     mine = [i for i in items if i["label"] == "mine"]
     ai = [i for i in items if i["label"] == "ai"]
-    reference = [i for i in items if i["label"] == "reference"]
+    reference = [i for i in items if i["label"] == "reference" or (i["label"] == "human" and not human_tone(i))]
     rows = [{"instruction": instruction(i), "output": i["text"], "source": i["source"], "id": i["id"]}
-            for i in mine]
+            for i in [*mine, *(i for i in items if human_tone(i))]]
     out.mkdir(parents=True, exist_ok=True)
     pairs = rewrite_pairs(mine, out, new_neutral, seed) if new_neutral >= 0 else []
     rows += pairs
     (out / "rewrite_count.txt").write_text(str(len(pairs)), encoding="utf-8")
-    random.Random(seed).shuffle(rows)
+    # Validation is split by piece, so no copy or rewrite of a validation piece is trained on.
     n_val = max(1, len(rows) // 10) if len(rows) >= 10 else 0
+    random.Random(seed).shuffle(rows)
+    val_ids = {r["id"].removesuffix("-rw") for r in rows[:n_val]} if n_val else set()
+    val = [r for r in rows if r["id"].removesuffix("-rw") in val_ids]
+    train = [r for r in rows if r["id"].removesuffix("-rw") not in val_ids]
+    # Emails are a small part of what the owner wrote but most of what Lulu writes for them.
+    emails = {i["id"]: i for i in mine if i["kind"] == "email"}
+    mail_rows = [r for r in train if r["id"].removesuffix("-rw") in emails]
+    print(f"General human tone (other people's emails): {sum(map(human_tone, items))} pieces.")
+    if mail_rows:
+        others = len(train) - len(mail_rows)
+        copies = max(1, min(MAX_COPIES, round(EMAIL_SHARE / (1 - EMAIL_SHARE) * others / len(mail_rows))))
+        for n in range(1, copies):
+            train += [{**r, "instruction": r["instruction"] if r["id"].endswith("-rw") else instruction(emails[r["id"]], n)}
+                      for r in mail_rows]
+        random.Random(seed).shuffle(train)
+        print(f"Emails: {len(emails)} pieces, {copies}x in training "
+              f"({len(mail_rows) * copies * 100 // len(train)}% of it).")
     out.mkdir(parents=True, exist_ok=True)
-    for name, part in (("sft_train", rows[n_val:]), ("sft_val", rows[:n_val])):
+    for name, part in (("sft_train", train), ("sft_val", val)):
         (out / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in part),
                                            encoding="utf-8")
     (out / "ai_rejected.jsonl").write_text(
@@ -122,7 +160,7 @@ def main(seed: int = 7, corpus: Path = CORPUS, out: Path = OUT, new_neutral: int
     # Research vocabulary: plain text only, never formatted as the owner's voice.
     (out / "domain.jsonl").write_text("".join(json.dumps({"text": i["text"]}, ensure_ascii=False) + "\n"
                                               for i in reference), encoding="utf-8")
-    print(f"SFT: {len(rows) - n_val} train / {n_val} val examples; AI-written examples: {len(ai)}; "
+    print(f"SFT: {len(train)} train / {len(val)} val examples; AI-written examples: {len(ai)}; "
           f"reference passages: {len(reference)}. "
           f"Saved in {out}")
     if len(rows) < 150:

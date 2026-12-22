@@ -59,7 +59,7 @@ _QUOTE_STARTS = [
     re.compile(r"^-{2,}\s*Original Message\s*-{2,}", re.M | re.I),     # Outlook
     re.compile(r"^-{5,} Forwarded message -{5,}", re.M | re.I),
     re.compile(r"^_{10,}\s*$", re.M),                                  # Outlook web divider
-    re.compile(r"^From: .+\n(Sent|Date): .+", re.M),                   # Outlook reply header
+    re.compile(r"^[ \t]*\*?From:.+\n\s*\*?(Sent|Date):.+", re.M),        # Outlook reply header (blank lines between or not)
 ]
 _SIGNOFF = re.compile(r"^(best|best regards|regards|kind regards|warm regards|thanks|thank you|"
                       r"thanks again|many thanks|cheers|sincerely|yours sincerely|respectfully)[,!.]?\s*$",
@@ -149,6 +149,26 @@ def _save_corpus(items: list[dict]) -> None:
     items = private_docs.keep(items)          # identity, immigration, finance, medical papers never stay
     STYLE_DIR.mkdir(parents=True, exist_ok=True)
     CORPUS.write_text("\n".join(json.dumps(i, ensure_ascii=False) for i in items) + "\n", encoding="utf-8")
+
+
+def merge_sent_mail(text: str) -> int | None:
+    """Put the laptop's mail (data/style/sent_mail.jsonl, from the vault: the owner's emails, plus other
+    people's as general human tone) into this machine's corpus, in place of an earlier copy. Filtered again here. Returns how many
+    emails there are now, or None when nothing changed. Everything else in the corpus stays."""
+    from . import private_docs
+    new = [json.loads(l) for l in text.splitlines() if l.strip()]
+    new = private_docs.keep([i for i in new if i.get("kind") == "email" and i.get("label") in ("mine", "human")
+                             and not confidential.is_confidential(i["subject"] + " " + i["text"])])
+    items = _load_corpus()
+    old = [i for i in items if i["source"] == "mail-pst"]
+    if {(i["id"], i["label"]) for i in old} == {(i["id"], i["label"]) for i in new}:
+        return None
+    gone = {i["id"] for i in old}
+    items = [i for i in items if i["id"] not in gone]
+    _add(items, [{**i, "local_only": True} for i in new])
+    _save_corpus(items)
+    build_profile()
+    return len(new)
 
 
 def _audience(to: str, text: str) -> str:

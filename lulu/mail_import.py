@@ -4,13 +4,15 @@
 
 What happens (nothing is printed or sent anywhere; only counts are reported):
   - Mail the owner SENT becomes examples of their voice (label "mine").
-  - Mail the owner RECEIVED becomes reference text (label "reference": vocabulary and register,
-    never used as the owner's voice). Newsletters, notifications and no-reply mail are dropped.
+  - Other people's mail (received, or quoted inside a conversation) becomes general human tone
+    (label "human": trained under its own instruction, never used as the owner's voice). Newsletters, notifications and no-reply mail are dropped.
   - Protected work is removed in three layers, deliberately over-inclusive:
       1. keyword: protected keywords anywhere in subject, folder, people, or body;
       2. people:  everyone (except the owner) on a matching email is a protected contact, and so is
                   their organisation's domain unless it's a common one; all their mail is dropped;
       3. thread:  every message in the same conversation as a dropped one is dropped.
+  - Quoted messages are cut out of the mail around them and each goes to whoever wrote it
+    (split_quoted): the owner's become "mine", everyone else's "human".
   - Email addresses and phone numbers in the text are replaced by [email] / [phone].
   - Everything imported is local-only: it is never sent to an outside AI service (only to the
     owner's own local model), and it is stored only in data/style (git-ignored) and the vault.
@@ -26,6 +28,7 @@ from pathlib import Path
 from . import confidential, persona, style
 
 SOURCE = "mail-pst"
+SENT = style.STYLE_DIR / "sent_mail.jsonl"        # the mail items alone (mine + human): what the vault carries to the server
 REPORT = style.STYLE_DIR / "mail_import_report.json"
 COMMON_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
                   "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "msn.com"}
@@ -81,7 +84,10 @@ def _fields(m, folder: str) -> dict:
             return b""
     body = ""
     if (plain := part("plain_text_body")):
-        body = plain.decode("utf-8", "replace")
+        try:
+            body = plain.decode("utf-8")
+        except UnicodeDecodeError:
+            body = plain.decode("cp1252", "replace")
     elif (html_b := part("html_body")):
         body = style._html_to_text(html_b.decode("utf-8", "replace"))
     elif (rtf := part("rtf_body")):
@@ -143,6 +149,10 @@ def _people(m: dict, mine: set[str]) -> set[str]:
     return {a for a in [m["sender"], *m["recipients"]] if a and a not in mine}
 
 
+def protected_people(msgs: list[dict], hit: list[bool], mine: set[str]) -> set[str]:
+    return set().union(*[_people(m, mine) for m, h in zip(msgs, hit) if h]) if any(hit) else set()
+
+
 def protected_filter(msgs: list[dict], mine: set[str]) -> tuple[list[bool], Counter]:
     """Which messages are protected work: keyword hits, then their people/domains, then their threads."""
     why = Counter()
@@ -150,7 +160,7 @@ def protected_filter(msgs: list[dict], mine: set[str]) -> tuple[list[bool], Coun
                                                   m["sender_name"], " ".join(m["recipients"]), m["names"],
                                                   m["body"]])) for m in msgs]
     why["protected: keyword"] = sum(hit)
-    people = set().union(*[_people(m, mine) for m, h in zip(msgs, hit) if h]) if any(hit) else set()
+    people = protected_people(msgs, hit, mine)
     common = COMMON_DOMAINS | {d.lower() for d in persona._load().get("style", {}).get("common_domains", [])}
     domains = {_domain(a) for a in people} - common - {""}
     threads = {m["thread"] for m, h in zip(msgs, hit) if h and m["thread"]}
@@ -172,6 +182,40 @@ def redact(text: str) -> str:
     return PHONE.sub("[phone]", EMAIL.sub("[email]", text))
 
 
+# "From: X <a@b> / Sent: ... / To: ... / Subject: ..." above a quoted message, with or without blank lines between
+QUOTE_HEAD = re.compile(r"^[ \t]*\*?From:.+\n\s*\*?(?:Sent|Date):.+(?:\n\s*\*?(?:To|Cc|Bcc|Subject|Importance|Attachments?):.*)*", re.M)
+SUBJECT = re.compile(r"^\s*\*?Subject:\*?\s*(.+)$", re.M)
+
+
+def _key(text: str) -> str:
+    return re.sub(r"\W+", "", text.lower())[:80]
+
+
+def split_quoted(msgs: list[dict], protected: list[bool], mine: set[str]) -> list[dict]:
+    """Messages found quoted inside conversations, each with its real writer. Skips any whose quoted
+    header names someone from a protected message, or someone at a protected organisation."""
+    people, out = protected_people(msgs, protected, mine) - mine, []
+    common = COMMON_DOMAINS | {d.lower() for d in persona._load().get("style", {}).get("common_domains", [])}
+    # Everyone on a dropped message counts here; the owner's own domain is shared, so it isn't an organisation.
+    domains = {_domain(a) for a in people} - common - {_domain(a) for a in mine} - {""}
+    for m, prot in zip(msgs, protected):
+        if prot:
+            continue
+        heads = list(QUOTE_HEAD.finditer(m["body"].replace("\r\n", "\n")))
+        body = m["body"].replace("\r\n", "\n")
+        for h, nxt in zip(heads, [*heads[1:], None]):
+            head = h.group(0)
+            addrs = [a.group(0).lower() for a in EMAIL.finditer(head)]
+            first = EMAIL.search(head.strip().split("\n")[0])
+            if not first or set(addrs) & people or {_domain(a) for a in addrs} & domains:
+                continue
+            subj = SUBJECT.search(head)
+            out.append({**m, "sender": first.group(0).lower(), "recipients": [a for a in addrs if a not in mine],
+                        "headers": "", "subject": subj.group(1).strip() if subj else m["subject"],
+                        "body": body[h.end():nxt.start() if nxt else None]})
+    return out
+
+
 def build_items(msgs: list[dict], protected: list[bool], mine: set[str]) -> tuple[list[dict], Counter]:
     items, why = [], Counter()
     for m, prot in zip(msgs, protected):
@@ -182,8 +226,10 @@ def build_items(msgs: list[dict], protected: list[bool], mine: set[str]) -> tupl
             why["newsletter / automated / no-reply"] += 1
             continue
         text = redact(style.clean_email_body(m["body"]))
+        text = re.sub(r"(?<=\w)\ufffd(?=\w)", "'", text)          # characters Outlook lost: don?t, and odd spaces
+        text = re.sub(r"[ \t]*\ufffd+[ \t]*", " ", text)
         words = len(text.split())
-        if words < 12 or words > 1500:
+        if words < (5 if own else 12) or words > 1500:
             why["too short / too long"] += 1
             continue
         if confidential.is_confidential(text):          # belt and braces after cleanup
@@ -191,7 +237,7 @@ def build_items(msgs: list[dict], protected: list[bool], mine: set[str]) -> tupl
             continue
         to = ", ".join(m["recipients"])
         items.append({"id": hashlib.sha256(text.encode()).hexdigest()[:16], "source": SOURCE, "kind": "email",
-                      "label": "mine" if own else "reference", "local_only": True,
+                      "label": "mine" if own else "human", "local_only": True,
                       "audience": style._audience(to, text), "subject": redact(m["subject"]),
                       "to_domain": _domain(m["recipients"][0]) if m["recipients"] else "",
                       "thread": hashlib.sha256(m["thread"].encode()).hexdigest()[:12] if m["thread"] else "",
@@ -212,12 +258,23 @@ def import_pst(paths: list[str | Path]) -> dict:
     why.update(pwhy)
     new, bwhy = build_items(msgs, protected, mine)
     why.update(bwhy)
+    have = {_key(i["text"]) for i in new}
+    quoted, _ = build_items(got := split_quoted(msgs, protected, mine), [False] * len(got), mine)
+    recovered = []
+    for i in quoted:
+        if _key(i["text"]) not in have:
+            have.add(_key(i["text"]))
+            recovered.append(i)
+    new += recovered
     items = [i for i in style._load_corpus() if i.get("source") != SOURCE]     # rebuilt each time
     before = len(items)
     style._add(items, new)
     style._save_corpus(items)
-    result = {"messages_read": len(msgs), "kept_your_writing": sum(i["label"] == "mine" for i in new),
-              "kept_reference": sum(i["label"] == "reference" for i in new),
+    sent = [i for i in style._load_corpus() if i["source"] == SOURCE]
+    SENT.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in sent), encoding="utf-8")
+    result = {"mail_file": len(sent), "quoted_blocks_found": len(got),
+              "added_from_quotes": dict(Counter(i["label"] for i in recovered)), "messages_read": len(msgs), "kept_your_writing": sum(i["label"] == "mine" for i in new),
+              "kept_human_tone": sum(i["label"] == "human" for i in new),
               "duplicates": len(new) - (len(items) - before), "dropped": dict(why)}
     style.STYLE_DIR.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(result, indent=2), encoding="utf-8")      # counts only, no content
