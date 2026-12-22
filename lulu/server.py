@@ -1,7 +1,8 @@
 """Lulu's app server: the desktop window and the iPhone app both talk to this.
 
-It listens on 127.0.0.1 only. The phone reaches it through Tailscale Funnel, which gives it a
-public HTTPS address (no VPN needed on the phone). Lulu's own login protects it:
+It listens on 127.0.0.1 only. Devices reach it through `tailscale serve`: HTTPS, and only the
+owner's own Tailscale devices can connect (public access via Funnel is off, and auto-update keeps
+it off unless data/private.yaml says `access: public`). On top of that, Lulu's own login:
   - the desktop window gets a fresh secret token on every start; it's only handed to requests made
     on this machine directly, never to anything that came through a proxy;
   - a phone must be paired with a 6-digit code shown on the desktop (10 minutes, 5 tries, and at

@@ -115,10 +115,11 @@ sudo systemctl enable --now lulu.service lulu-daily.timer lulu-update.timer
 note "Auto-update is on: Lulu pulls new versions from GitHub every 5 minutes."
 sleep 3
 systemctl is-active --quiet lulu.service && note "Lulu is running." || note "Lulu didn't start: see 'journalctl -u lulu -n 50'."
-# Funnel: a public HTTPS address, so the phone needs no VPN. Lulu's own pairing and device keys
-# protect it (see lulu/server.py). The firewall stays closed: Funnel arrives over Tailscale.
-tailscale funnel --bg --https=443 http://127.0.0.1:8765 || \
-  note "If Tailscale asks you to enable Funnel/HTTPS, open the link it printed, then rerun this script."
+# Private only: Lulu is shared over HTTPS with the owner's own Tailscale devices, never the internet.
+# (Public access via Funnel was tried and switched off on the owner's request, 2026-12-21.)
+tailscale funnel --https=443 off >/dev/null 2>&1 || true
+tailscale serve --bg --https=443 http://127.0.0.1:8765 || \
+  note "If Tailscale asks you to enable Serve/HTTPS, open the link it printed, then rerun this script."
 HOST="$(tailscale status --json | python3 -c 'import sys,json; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
 
 printf '\n\033[1;32mDone.\033[0m Lulu: https://%s/\n' "$HOST"

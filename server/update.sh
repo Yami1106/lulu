@@ -11,6 +11,24 @@ PY="$VENV/bin/python"
 log() { echo "[lulu-update] $*"; }
 notify() { "$PY" -m lulu notify "$1" "${2:-default}" >/dev/null 2>&1 || true; }
 
+# Keep Lulu private: only the owner's Tailscale devices may reach her. If public access (Tailscale
+# Funnel) is on and data/private.yaml doesn't say `access: public`, switch it off. Runs every time.
+ensure_private() {
+  command -v tailscale >/dev/null || return 0
+  local want
+  want="$("$PY" -c "from lulu import persona; print(persona._load().get('access', 'private'))" 2>/dev/null || echo private)"
+  [ "$want" = "public" ] && return 0
+  if tailscale serve status --json 2>/dev/null | "$PY" -c \
+       "import json,sys; d=json.load(sys.stdin); sys.exit(0 if any((d.get('AllowFunnel') or {}).values()) else 1)"; then
+    log "Public access (Funnel) is on; switching Lulu back to private-only."
+    tailscale funnel --https=443 off >/dev/null 2>&1 || true
+    tailscale serve --bg --https=443 http://127.0.0.1:8765 >/dev/null 2>&1 \
+      && notify "Lulu is private again: only your Tailscale devices can reach her. Keep Tailscale on (VPN On Demand) on your phone." high \
+      || notify "Couldn't switch Lulu to private-only. Run: tailscale funnel --https=443 off" high
+  fi
+}
+ensure_private
+
 git fetch -q origin main || { log "Couldn't reach GitHub; will try again later."; exit 0; }
 OLD="$(git rev-parse HEAD)"
 NEW="$(git rev-parse origin/main)"
