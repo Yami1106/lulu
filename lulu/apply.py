@@ -30,6 +30,11 @@ MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
                   r"successfully (submitted|applied)|we('ve| have) received your|your application was", re.I)
 CLOSED = re.compile(r"no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
+GUARD = re.compile(r"security check|support id\b|incident id|access denied|request (unsuccessful|blocked)|checking (your|the) browser|just a moment|pardon our interruption|are you a (robot|human)", re.I)
+BLOCKED = ("the site shows a security check instead of the job: it takes Lulu's hidden browser for a bot. She doesn't try to get around that, "
+           "and trying again from here won't help. Open Lulu on your laptop and send her the same link there: she works in a window you can see, "
+           "and if the check comes up you can do it yourself")
+PEOPLE_ONLY = re.compile(r"\brobots? only|do not (enter|fill)\b.{0,60}\bhuman", re.I)      # a trap field: this step is meant for a person
 EXISTS = re.compile(r"already (exists?|registered|in use|have an account|been used)", re.I)
 
 
@@ -87,9 +92,28 @@ Write the application plan. The cover letter must be specific to this posting, u
 true facts from his profile and resume, quote the GPA from current_grades if it mentions
 one, and stay under 300 words. List real concerns
 (citizenship/clearance required, application fee, deadline passed, degree mismatch).
+`concerns` holds only real problems the posting states, each in one short sentence; never list something that is
+fine or not mentioned. If there are none, return an empty list. `kind` is Full-time, Internship, PhD or RA.
 Set should_apply false only if a concern rules him out.""", Plan, effort="high")
+    from .jobs import CLEARANCE
+    plan.concerns = real_concerns(plan.concerns)
+    if CLEARANCE.search(posting) and not re.search(r"citizen|clearance", " ".join(plan.concerns), re.I):
+        plan.concerns.append("The posting asks for US citizenship or a security clearance")
+    plan.should_apply = plan.should_apply or not plan.concerns
+    if not re.search(r"full|part|intern|phd|ra\b|assistant|contract|co-?op", plan.kind, re.I) or "_" in plan.kind:
+        plan.kind = "Internship" if re.search(r"\bintern|co-?op", plan.role, re.I) else "PhD" if re.search(r"ph\.?d", plan.role, re.I) else "Full-time"
     confidential.assert_clean(plan.cover_letter + " " + plan.fit_summary, "The cover letter")
     return plan
+
+
+_FINE = re.compile(r"\bno\s+(\w+\s+){0,2}(fees?|clearance|citizenship|deadline)\b[^.;:,]{0,25}\b(required|needed|mentioned|passed|stated|listed)\b|\bno (application )?fees?$|\bdeadline\b.{0,15}\bnot (yet )?passed|"
+                   r"\b(match(es|ed)?|aligns?|aligned|meets?|resolved|eligib\w+|valid|satisf\w+)\b", re.I)
+_NOT_FINE = re.compile(r"(\bnot|n't|\bnever|\bno longer|\bunlikely to be)\s+(\w+\s+){0,2}(match|align|meet|eligib|valid|satisf|resolv)|\bineligible|\b(only|must|requires?)\b", re.I)
+
+
+def real_concerns(concerns: list[str]) -> list[str]:
+    """The small model also listed what was fine ("no application fee") under a warning sign."""
+    return [c for c in concerns if c.strip() and (_NOT_FINE.search(c) or not _FINE.search(c))]
 
 
 def _read(p: Path) -> str:
@@ -215,6 +239,35 @@ class Application:
             except Exception:
                 pass
         return bool(re.search(r"verify (that )?you are (a )?human|i'm not a robot|unusual traffic", self.text()[:5000], re.I))
+
+    def guarded(self) -> bool:
+        """The site's bot check is standing where the page should be."""
+        text = self.text().strip()
+        return len(text) < 900 and bool(GUARD.search(text)) and not forms.read(self.page)
+
+    def arrive(self, seconds: float = 20) -> None:
+        """Wait until there is something to work with: career sites draw the job seconds after the page "loads"."""
+        end, guard = time.time() + seconds, 0
+        while time.time() < end:
+            try:
+                if forms.read(self.page) or any(b["does"] in ("apply", "next", "submit") for b in forms.buttons(self.page)) or CLOSED.search(self.text()[:6000]):
+                    return self.settle(seconds=3)
+                guard = guard + 1 if self.guarded() else 0        # some checks pass by themselves after a moment
+                if guard > 12:
+                    return
+            except Exception:                                     # mid-navigation
+                pass
+            self.page.wait_for_timeout(400)
+
+    def past_guard(self) -> None:
+        if self.guarded():
+            self.show("The site is showing a security check")
+            if self.headless:
+                raise Stop(BLOCKED)
+            self.person("the site shows a security check, which only you can do")
+            self.arrive()
+            if self.guarded():
+                raise Stop("the site's security check is still there")
 
     def person(self, why: str) -> None:
         """Hand one step to the owner (possible only where they can see the browser)."""
@@ -472,6 +525,8 @@ class Application:
         if hit:
             order = ("manual", "apply for", "apply now", "apply")
             return sorted(hit, key=lambda b: next((i for i, w in enumerate(order) if w in b["text"].lower()), 9))[0]
+        if not real and (b := next((b for b in bs if b["does"] == "sign_in" and re.search(r"e-?mail", b["text"], re.I)), None)):
+            return b                                              # "Sign in with Google / LinkedIn / email": email opens the form
         return next((b for b in bs if b["does"] == "sign_in" and len(real) == 1), None)       # email first, password next
 
     def report(self) -> str:
@@ -512,7 +567,8 @@ class Application:
     def run(self) -> str:
         page = self.page
         page.goto(self.url, wait_until="domcontentloaded", timeout=45000)
-        self.settle(seconds=6)
+        self.arrive()
+        self.past_guard()
         self.posting = self.text()[:15000]
         if CLOSED.search(self.posting[:6000]) and not forms.read(page):
             return f"That posting is closed: {self.url}"
@@ -538,10 +594,17 @@ class Application:
 
     def walk(self) -> str:
         seen: dict[str, int] = {}
+        waited: set[str] = set()
         for n in range(MAX_PAGES):
+            self.past_guard()
             if self.captcha() and not forms.read(self.page):
                 self.person("the site shows a CAPTCHA, which only you can do")
             fields = forms.read(self.page)
+            if any(PEOPLE_ONLY.search(f["label"]) for f in fields):   # not hers to fill, and not to be dodged either
+                what = "sign in or create your account" if self.login_page(fields) else "fill in this page and go on"
+                self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
+                            + (". Open Lulu on your laptop and send her the same link there: you do that one step in the window she opens, and she fills in the rest" if self.headless else ", and Lulu fills in the rest"))
+                continue
             if self.login_page(fields):
                 self.account(fields)
                 continue
@@ -556,6 +619,10 @@ class Application:
                 self.show(f"Filling page {len(seen)}…", page=fields[0]["section"] or "")
                 self.fill_page()
                 b = self.next_button(forms.read(self.page))
+            if not b and self.page.url not in waited:            # still drawing? give it time once
+                waited.add(self.page.url)
+                self.arrive(12)
+                continue
             if not b:
                 self.person("Lulu couldn't find the application form or the button to go on")
                 continue
@@ -586,24 +653,25 @@ def has_screen() -> bool:
     return os.name == "nt" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-def run(url: str, answers: str = "") -> str:
-    """Returns the outcome for the chat. answers: anything the owner already said about this form."""
+def run(url: str, answers: str = "", resume: str = "") -> str:
+    """Returns the outcome for the chat. answers: anything the owner already said about this form.
+    resume: a resume attached in the chat (a name in resume.ATTACHED), used if it may be sent."""
     if not re.match(r"https?://", url or ""):
         return "Stopped: that isn't a web address."
     if not _ONE.acquire(blocking=False):
         return "Stopped: another chat is already filling an application. Finish or stop that one first, then ask again."
     try:
-        return _run(url, answers)
+        return _run(url, answers, resume)
     finally:
         _ONE.release()
 
 
-def _run(url: str, answers: str) -> str:
+def _run(url: str, answers: str, attached: str) -> str:
     from playwright.sync_api import sync_playwright
     from . import resume
     headless = not has_screen()
     try:
-        pdf = resume.for_applications()
+        pdf = resume.attached(attached) or resume.for_applications()
     except Exception as e:
         return f"Stopped before opening the form: your resume file couldn't be prepared ({e}). Nothing was filled or sent."
     with sync_playwright() as p:

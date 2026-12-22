@@ -177,6 +177,9 @@ class F extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:
 SHADOW_KEY = {"first": "Alex", "last": "Chen", "email": LOGIN["email"], "phone": "(555) 010-4477", "resume": "Resume.pdf", "usc": "No"}
 CAPTCHA = LEVER.replace("<button type=submit>", "<div class='h-captcha' style='width:300px;height:78px'></div><button type=submit>")
 
+PICK = """<body><button>Sign In</button><h2>Sign In</h2><button>Sign in with Google</button><button>Sign in with LinkedIn</button>
+<button onclick="location='/form'">Sign in with email</button></body>"""
+
 SITES = {   # name: (first page, form page, right answers)
     "greenhouse": (posting("Acme", "/form"), GREENHOUSE, GREENHOUSE_KEY),
     "lever": (posting("Acme", "/form"), LEVER, LEVER_KEY),
@@ -184,7 +187,16 @@ SITES = {   # name: (first page, form page, right answers)
     "workday": (posting("Acme", "/form"), WORKDAY, WORKDAY_KEY),
     "icims": (posting("Acme", "/form", "target=_blank"), html("<h1>Acme careers</h1><iframe src='/inner' width=900 height=700></iframe>"), ICIMS_KEY),
     "shadow": (posting("Acme", "/form"), SHADOW, SHADOW_KEY),
-    "captcha": (posting("Acme", "/form"), CAPTCHA, None)}
+    "captcha": (posting("Acme", "/form"), CAPTCHA, None),
+    # NVIDIA's Workday: choose how to sign in before there is any form (2026-12-22)
+    "choose": (posting("Acme", "/pick"), WORKDAY, WORKDAY_KEY),
+    # its sign-in form has a field for "robots only": that step is the owner's (NVIDIA, 2026-12-22)
+    "people": (posting("Acme", "/form"), html("<h2>Sign In</h2><label>Email Address*<input id=e></label><label>Password*<input id=p type=password></label>"
+               "<label>Enter website. This input is for robots only, do not enter if you're human.<input id=w></label><button type=submit>Sign In</button>"), None),
+    # a bot check instead of the job (NVIDIA's Workday, 2026-12-22)
+    "guard": ("<body>Security Check<p>Support ID: 0123456789abcdef</p></body>", "", None),
+    # the job is drawn seconds after the page loads, as on real Workday
+    "slow": ("<body><a href=#>Sign In</a><div id=x></div><script>setTimeout(() => { x.innerHTML = " + json.dumps(posting("Acme", "/form")).replace("</", "<\\/") + " }, 4000)</script></body>", LEVER, LEVER_KEY)}
 
 
 class Site:
@@ -201,7 +213,7 @@ class Site:
                 self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
             def do_GET(self):
-                self.out({"/job": site.first, "/form": site.form, "/inner": ICIMS_INNER}.get(self.path, ""), "text/html; charset=utf-8")
+                self.out({"/job": site.first, "/form": site.form, "/inner": ICIMS_INNER, "/pick": PICK}.get(self.path, ""), "text/html; charset=utf-8")
 
             def do_POST(self):
                 d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -271,7 +283,7 @@ def score(key: dict, sent: dict) -> tuple[int, list[str]]:
 
 def main(names):
     total = right = 0
-    for n in names or [n for n in SITES if n != "captcha"]:
+    for n in names or [n for n in SITES if SITES[n][2]]:
         site = Site(n)
         with applicant() as log:
             out = apply.run(site.url)

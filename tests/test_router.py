@@ -74,12 +74,12 @@ def test_application():
     for q in (f"apply to {url}", f"can you fill this application {url}.", f"{url} apply for me please"):
         assert router.application(q) == ("apply_to", {"url": url}), q
     for q in ("try again", "ok try that again", "upload my resume yourself", "please continue the application", "you upload it"):
-        assert router.application(q, url) == ("apply_to", {"url": url}), q
+        assert router.application(q, {"url": url, "resume": "a.pdf"}) == ("apply_to", {"url": url, "resume": "a.pdf"}), q
         assert router.application(q) is None, q
     for q in (f"should I apply to {url}?", f"draft a cover letter to apply for {url}", f"don't apply to {url} yet", f"what does {url} say"):
-        assert router.application(q, url) is None, q
+        assert router.application(q, {"url": url}) is None, q
     for q in ("thanks", "what is SLAM", "my name is on it again?"):
-        assert router.application(q, url) is None, q
+        assert router.application(q, {"url": url}) is None, q
     stopped = "Stopped before opening the form: your resume file couldn't be prepared (x). Nothing was filled or sent."
     with mock.patch.object(chat.store, "profile_text", return_value=""), mock.patch.object(chat.store, "notes_public", return_value=""), \
          mock.patch.object(chat, "_run_tool", return_value=stopped) as run, mock.patch.object(chat.llm, "_create", side_effect=AssertionError("no model")):

@@ -119,7 +119,7 @@ def _application_reply(out: str, err: bool) -> str:
     """What the owner reads after apply_to: its own outcome, word for word."""
     if err:
         return f"The application stopped on an error: {out[:400]}\n\nSay \"try again\" to start it again."
-    finished = out.startswith(("Submitted", "Skipped", "Not submitted", "That posting"))
+    finished = out.startswith(("Submitted", "Skipped", "Not submitted", "That posting")) or "on your laptop" in out
     return out + ("" if finished else "\n\nSay \"try again\" and I'll start it again.")
 
 
@@ -145,7 +145,7 @@ def _run_tool(name: str, args: dict) -> str:
     if name == "update_resume":
         return resume.interactive_update()
     if name == "apply_to":
-        return apply.run(args["url"], args.get("answers", ""))
+        return apply.run(args["url"], args.get("answers", ""), args.get("resume", ""))
     if name == "add_calendar_events":
         return calendar_tool.add(args["text"])
     if name == "calendar_events":
@@ -272,6 +272,8 @@ class Lulu:
 
     def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
         self.typed = [*self.typed[-3:], user]
+        pdfs = [b for b in attachments or [] if b.get("type") == "document" and (b.get("source") or {}).get("media_type") == "application/pdf"]
+        self._resume = next((b for b in pdfs if re.search(r"resume|\bcv\b", (b.get("title") or "").replace("_", " "), re.I)), pdfs[0] if len(pdfs) == 1 else None)
         if attachments and llm.route_for("chat", {"messages": [{"role": "user", "content": attachments}]}).backend == "local":
             from . import summarize                # long files: read in parts on the local model
             attachments = summarize.condense(attachments, hooks)
@@ -355,7 +357,15 @@ class Lulu:
         if hooks.stopped():
             return False
         if (route := router.application(user, self._last_application(), has_attachments)):
-            out, err = self._forced(*route, hooks)
+            name, args = route
+            if self._resume and re.search(r"\b(resume|cv)\b", user, re.I):
+                import base64
+                from . import resume
+                kept, no = resume.attach(self._resume.get("title") or "Resume.pdf", base64.b64decode(self._resume["source"]["data"]))
+                args = {**args, **({"resume": kept} if kept else {})}
+                if no:
+                    hooks.text(f"I can't send the resume you attached: {no}. I'll upload your clean copy instead.")
+            out, err = self._forced(name, args, hooks)
             self._say(_application_reply(out, err), hooks)     # what happened, never the model's version of it
             return True
         if (route := router.document(user, has_attachments)):
@@ -374,14 +384,14 @@ class Lulu:
             self._forced(*route, hooks)    # the model answers from the records next
         return False
 
-    def _last_application(self) -> str:
-        """The address of the last application tried in this chat."""
+    def _last_application(self) -> dict:
+        """What the last application in this chat was started with (address, attached resume)."""
         for m in reversed(self.messages):
             for b in m["content"] if isinstance(m.get("content"), list) else []:
                 get = b.get if isinstance(b, dict) else lambda k, b=b: getattr(b, k, None)
                 if get("type") == "tool_use" and get("name") == "apply_to":
-                    return str((get("input") or {}).get("url") or "")
-        return ""
+                    return {k: v for k, v in (get("input") or {}).items() if k in ("url", "resume") and v}
+        return {}
 
     def _forced(self, name: str, args: dict, hooks: Hooks) -> tuple[str, bool]:
         """Run a tool the router picked, recorded in the history as if the model had called it."""

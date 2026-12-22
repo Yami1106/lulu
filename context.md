@@ -56,11 +56,18 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **Live preview (`web/src/ApplyPreview.tsx`):** one card in the chat shows the page as it looks now, with the field
   just filled outlined, what Lulu is doing, and every answer with where it came from (`Application.show` →
   `ui.preview`). Answers are kept with the chat; pictures only in memory (`server.PREVIEWS`). Stop works mid-form.
+- **Sites that want a person (NVIDIA's Workday, 2026-12-22):** the hidden browser got a "Security Check" page instead
+  of the job, and the sign-in form has a "robots only" field. Lulu never disguises herself or dodges these
+  (`GUARD`, `PEOPLE_ONLY` in `apply.py`): on the server she says so and points to the laptop, where she works in a
+  visible window, the owner does that step, and she fills in the rest. Checked on the real site up to its sign-in form
+  (Apply → Apply Manually → Sign in with email); the pages after it are only tested on the practice Workday.
+- She waits until a page is really drawn (`Application.arrive`), drops "concerns" that aren't (`real_concerns`), and
+  uses a resume attached in the chat (`resume.attach`) unless it mentions protected work; then the clean copy, saying so.
 - **The chat model never speaks for `apply_to`:** "apply to <link>", "try again" and "upload my resume" run the tool in
   code (`router.application`), and its outcome is shown word for word. The small model had claimed it "integrated"
   the resume and asked the owner to upload it.
-- Practice ground: `tests/practice.py` has 7 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
-  DOM, CAPTCHA) and a fictional applicant. To teach her a new kind of form, add it there first.
+- Practice ground: `tests/practice.py` has 11 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
+  DOM, CAPTCHA, sign-in menu, people-only sign-in, security check, slow page) and a fictional applicant. To teach her a new kind of form, add it there first.
   Test: `python -m tests.test_apply`. No real application has been submitted yet: watch the first few.
 
 **Chat answers what was asked; several chats at once (2026-12-22)**

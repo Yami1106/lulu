@@ -39,6 +39,14 @@ def test_rules():
     with P.applicant() as log:
         out = apply.run(site.url)
         assert "CAPTCHA" in out and not site.sent and not any(c["q"].startswith("Submit") for c in log["confirm"])
+    site = P.Site("people")
+    with P.applicant() as log, mock.patch.object(apply.forms, "fill", side_effect=AssertionError("nothing is typed there")):
+        out = apply.run(site.url)
+        assert "wants a person" in out and "laptop" in out and not any("job-site login" in c["q"] for c in log["confirm"]), out
+    site = P.Site("guard")
+    with P.applicant() as log, mock.patch.object(apply, "make_plan", side_effect=AssertionError("no plan from a security check")):
+        out = apply.run(site.url)                      # said plainly, nothing made up about the job, no "try again"
+        assert "security check" in out and "laptop" in out and not log["confirm"], out
     site = P.Site("workday")
     with P.applicant(login=False):                     # no login saved: says where to add it
         out = apply.run(site.url)
@@ -92,6 +100,34 @@ def test_login():
         assert hid == hidden and not any(w in out for w in ("Hunter-22x", "correcthorse", "Rob0ts!99")), (typed, out)
 
 
+def test_concerns():
+    fine = ["no citizenship required", "no security clearance needed", "deadline not passed", "degree matches", "no application fee", "No deadline passed (application window open)",
+            "No application fee mentioned", "Degree mismatch: M.S. Robotics Engineering aligns with the role", "Work authorization: F-1 with STEM OPT eligibility, valid for intern role"]
+    real = ["U.S. citizenship is required", "Requires an active security clearance", "Application fee of $50", "The deadline passed on Dec 1", "No visa sponsorship is offered", "F-1 students are not eligible",
+            "Degree does not match: asks for a PhD", "Citizenship required: no F-1 visa, clearance needed", "Must be eligible for a security clearance"]
+    assert apply.real_concerns(fine) == [] and apply.real_concerns(real) == real, (apply.real_concerns(fine), [c for c in real if c not in apply.real_concerns(real)])
+
+
+def test_attached_resume():
+    """The attached resume is the one uploaded; one that mentions protected work never is."""
+    import tempfile
+    from pathlib import Path
+    from lulu import printing
+    tmp = Path(tempfile.mkdtemp())
+    good = printing.pdf("<h1>Alex Chen</h1>" + "<p>Robotics engineer with SLAM and perception projects.</p>" * 5, tmp / "a.pdf").read_bytes()
+    with mock.patch.object(resume, "ATTACHED", tmp / "attached"):
+        assert resume.attach("My CV.pdf", good) == ("My CV.pdf", "") and resume.attached("My CV.pdf")
+        for name in ("", "../a.pdf", "a.pdf", "missing.pdf"):
+            assert resume.attached(name) is None, name
+        with mock.patch.object(confidential, "is_confidential", lambda t: "SLAM" in (t or "")):
+            assert resume.attached("My CV.pdf") is None and resume.attach("x.pdf", good)[0] == "" and not (tmp / "attached" / "x.pdf").exists()
+        assert resume.attach("scan.pdf", b"%PDF-1.4 no text")[0] == ""
+        site = P.Site("lever")
+        with P.applicant() as log:
+            assert apply.run(site.url, "", "My CV.pdf").startswith("Submitted")
+        assert any(u.get("row", {}).get("value") == "My CV.pdf" for u in log["preview"])
+
+
 def test_preview():
     """The owner sees each answer as it goes in, where it came from, and the page itself; never the password."""
     with P.applicant() as log:
@@ -138,11 +174,11 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         test_sites(sys.argv[1])
     else:
-        names = [n for n in P.SITES if n != "captcha"]
+        names = [n for n in P.SITES if P.SITES[n][2]]
         with ThreadPoolExecutor(3) as ex:                  # one browser each, a few at a time
             for n, r in zip(names, ex.map(lambda n: subprocess.run([sys.executable, "-m", "tests.test_apply", n], capture_output=True, text=True), names)):
                 assert r.returncode == 0, (n, r.stderr[-1500:])
-        test_answers(); test_login(); test_preview(); test_pdf_without_a_desktop_browser(); test_told_when_resume_fails(); test_resume_is_clean(); test_rules()
+        test_answers(); test_login(); test_concerns(); test_attached_resume(); test_preview(); test_pdf_without_a_desktop_browser(); test_told_when_resume_fails(); test_resume_is_clean(); test_rules()
         print(f"apply ok: {len(names)} kinds of career site filled and submitted with every field right; nothing sent without a yes; "
               "declarations, CAPTCHAs and unknown sites handed over; login encrypted and never shown; protected work kept out of the resume")
 # Cups_Y1106

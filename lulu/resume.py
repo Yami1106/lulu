@@ -154,6 +154,38 @@ def apply(plan: EditPlan, approved: list[int]) -> str:
     return src
 
 
+ATTACHED = RESUME_DIR / "attached"
+
+
+def why_not(p: Path) -> str:
+    """Why this PDF may not be sent to an employer, or ""."""
+    try:
+        text = " ".join((x.extract_text() or "") for x in PdfReader(p).pages)
+    except Exception:
+        text = ""
+    if len(text.strip()) < 100:
+        return "its text can't be read, so it can't be checked"
+    return "it mentions protected work" if confidential.is_confidential(text) else ""
+
+
+def attach(name: str, data: bytes) -> tuple[str, str]:
+    """Keep a resume attached in the chat for this application: (its name, "") or ("", why not)."""
+    name = re.sub(r"[^\w.\- ()]+", "_", Path(name).name) or "Resume.pdf"
+    ATTACHED.mkdir(parents=True, exist_ok=True)
+    p = ATTACHED / name
+    p.write_bytes(data)
+    if (no := why_not(p)):
+        p.unlink()
+        return "", no
+    return name, ""
+
+
+def attached(name: str) -> Path | None:
+    """Only ever a file attach() accepted, checked again: never another path."""
+    p = ATTACHED / Path(name or "").name
+    return p if name and p.suffix.lower() == ".pdf" and p.is_file() and not why_not(p) else None
+
+
 def for_applications() -> Path:
     """The resume file that may be uploaded. If the owner's PDF mentions protected work, a version
     without that entry is made and used instead; if that isn't possible, nothing is uploaded."""
