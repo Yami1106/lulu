@@ -60,11 +60,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   `private.yaml`, `profile.yaml` or anything the server added. **No corpus restore is needed; don't
   `--force` it.** Check on the server: `lulu document` lists 44, `lulu academics` prints the summary,
   and Lulu's log shows the `vault:` lines.
-- **One step for the server's agent:** the current `lulu-style` was trained before the purge. Run
-  `~/lulu/ml/.venv/bin/python ml/style/retrain.py --force` once (or let tonight's run do it if new
-  writing came in), then delete this bullet. Also try both tools once on the local model ("what did I
-  study in semester 5?", "send me my provisional certificate"): the laptop has no Ollama, so they were
-  tested there with a scripted model only.
+- **Checked on the server (2026-12-22):** catch-up ran (44 documents, academics summary). Both tools
+  work on the local model: semester 5 subjects listed, provisional certificate handed over as a PDF
+  card. Fix `61bb696`: the small model looked up "12th grade" under *undergraduate* and said the marks
+  didn't exist; a query that names school (10th/12th) or masters now wins over the picked section.
+  The style model gets retrained after the purge in tonight's run: any new message makes it due, and a
+  one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
 - `067f4ae` App sidebar (desktop) works like a chat app: **New chat** on top, the views, then
