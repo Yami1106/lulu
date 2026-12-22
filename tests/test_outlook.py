@@ -2,6 +2,7 @@
 
   python -m tests.test_outlook
 """
+import os
 import json
 import tempfile
 import threading
@@ -98,7 +99,8 @@ def main():
         shown = []
         assert outlook.connect(shown.append) == "Connected to Outlook." and "ABCD-EFGH" in shown[0]
         assert outlook.connected() and ms.polls == 2, "waits while the owner signs in"
-        assert (tmp / "outlook_token.json").stat().st_mode & 0o077 == 0, "token file is owner-only"
+        if os.name != "nt":   # POSIX permission bits; on Windows the user's profile folder is already private
+            assert (tmp / "outlook_token.json").stat().st_mode & 0o077 == 0, "token file is owner-only"
 
         # list -> refs; add with a clash warning; change keeps the length; delete
         out = calendar_tool.list_events("2026-12-22", "2026-12-22")
