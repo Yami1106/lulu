@@ -86,7 +86,25 @@ def main():
     assert style.lint("Hi Prof. Smith, could we move our meeting to Friday? Thanks, Alex") == []
 
     from ml.style import prepare
-    prepare.main(corpus=style.CORPUS, out=tmp / "train")
+    from unittest import mock
+    assert prepare.REWRITE_INSTRUCTION == style.REWRITE_INSTRUCTION, "rewrite prompt must match training"
+    made = []
+    def fake_neutral(t):
+        made.append(t)
+        return "NEUTRAL: " + t.upper()
+    with mock.patch.object(prepare, "neutral", side_effect=fake_neutral):
+        prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=1)
+        sft = [json.loads(l) for l in (tmp / "train" / "sft_train.jsonl").read_text().splitlines()]
+        rw = [r for r in sft + [json.loads(l) for l in (tmp / "train" / "sft_val.jsonl").read_text().splitlines()]
+              if r["instruction"].startswith(style.REWRITE_INSTRUCTION)]
+        assert len(made) == 1 and len(rw) == 1, (made, rw)          # at most new_neutral per run
+        assert rw[0]["instruction"].endswith("NEUTRAL: " + rw[0]["output"].upper())   # neutral -> owner's text
+        prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=5)
+        assert (tmp / "train" / "rewrite_count.txt").read_text() == str(len(made)) and len(made) > 1, "cached + new"
+        n = len(made)
+        prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=5)
+        assert len(made) == n, "nothing made twice (cached)"
+    prepare.main(corpus=style.CORPUS, out=tmp / "train", new_neutral=-1)
     sft = [json.loads(l) for l in (tmp / "train" / "sft_train.jsonl").read_text().splitlines()]
     assert sft and all(r["instruction"].startswith("Write a") for r in sft)
     assert (tmp / "train" / "ai_rejected.jsonl").read_text().strip()

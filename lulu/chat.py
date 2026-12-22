@@ -5,59 +5,51 @@ import json
 
 from . import confidential, llm, persona, store
 
+# Lulu does four jobs (issue #3): write like the owner, run their Outlook calendar, summarize
+# documents, find jobs and apply. Grades, resume, research digests and phone export are still in
+# the code and the CLI (`lulu grades`, `lulu resume`, ...), just not in the chat's tool list:
+# a short tool list and prompt is what a small local model does best with.
 TOOLS = [
-    {"name": "get_grades", "description": "The owner's current grades and GPA, re-read from the newest transcript PDF.",
-     "input_schema": {"type": "object", "properties": {}}},
-    {"name": "get_resume", "description": "Plain text of the owner's current resume.",
-     "input_schema": {"type": "object", "properties": {}}},
-    {"name": "list_applications", "description": "All rows of the job applications tracker.",
-     "input_schema": {"type": "object", "properties": {}}},
-    {"name": "scan_jobs", "description": "Search the web for new job / internship / PhD openings that fit the owner. Slow (a minute or two).",
-     "input_schema": {"type": "object", "properties": {"extra": {"type": "string", "description": "Optional extra focus, e.g. 'only PhD positions in SLAM'"}}}},
-    {"name": "research_digest", "description": "Fetch the newest arXiv papers in CV/robotics/ML and rank them for the owner, with research ideas.",
-     "input_schema": {"type": "object", "properties": {"focus": {"type": "string"}}}},
-    {"name": "latest_digests", "description": "Read the most recent job radar and research digest without re-running them.",
-     "input_schema": {"type": "object", "properties": {}}},
-    {"name": "update_resume", "description": "Sync GitHub and propose resume edits. The owner picks which edits to apply in Lulu's window.",
-     "input_schema": {"type": "object", "properties": {}}},
-    {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves in Lulu's window before anything is filled or submitted.",
-     "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
-    {"name": "add_calendar_events", "description": "Add events the owner described to Google Calendar and Outlook. Only call with text the owner typed themselves.",
-     "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
-    {"name": "draft_in_my_style", "description": "Write an email or document the way the owner writes, using their past writing as examples. Returns a draft only; never sends anything.",
+    {"name": "rewrite_in_my_style", "description": "Rewrite text the way the owner writes it (same meaning and facts, their voice). Use for 'rewrite this', 'make this sound like me', 'fix this email'.",
+     "input_schema": {"type": "object", "properties": {
+         "text": {"type": "string", "description": "The text to rewrite, exactly as given"},
+         "how": {"type": "string", "description": "Optional extra instruction, e.g. 'shorter', 'more formal'"},
+         "kind": {"type": "string", "enum": ["email", "document", "message"]}}, "required": ["text"]}},
+    {"name": "draft_in_my_style", "description": "Write a new email or document from scratch the way the owner writes. Returns a draft only; never sends anything.",
      "input_schema": {"type": "object", "properties": {
          "request": {"type": "string", "description": "What to write, who it's for, and the key points"},
          "kind": {"type": "string", "enum": ["email", "document"]}}, "required": ["request"]}},
+    {"name": "add_calendar_events", "description": "Add events the owner described to their calendar. Only call with text the owner typed themselves.",
+     "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "scan_jobs", "description": "Search for new job / internship / PhD openings that fit the owner. Slow (a minute or two).",
+     "input_schema": {"type": "object", "properties": {"extra": {"type": "string", "description": "Optional extra focus, e.g. 'only PhD positions in SLAM'"}}}},
+    {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves in Lulu's window before anything is filled or submitted.",
+     "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
+    {"name": "list_applications", "description": "All rows of the job applications tracker.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "remember", "description": "Save a fact the owner wants Lulu to remember long-term.",
      "input_schema": {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}},
-    {"name": "export_for_phone", "description": "Refresh the Claude Project files used on the owner's phone.",
-     "input_schema": {"type": "object", "properties": {}}},
-    llm.WEB_SEARCH,
+    llm.WEB_SEARCH,                   # Claude only; the local backend leaves it out
 ]
 
-SYSTEM = """You are Lulu, {owner}'s personal career and research agent, running on their laptop.
-You help with job and PhD applications, keep their resume and grades current, find openings,
-and scout new research in CV, robotics, deep learning and ML.
+SYSTEM = """You are Lulu, {owner}'s personal assistant. You do four things:
+1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
+   (draft_in_my_style). Give the result back as is, in a fenced block, without commentary.
+2. Their calendar: add events they describe (add_calendar_events).
+3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
+   names and dates; say what you couldn't read.
+4. Jobs: find openings (scan_jobs), fill applications (apply_to), show the tracker
+   (list_applications).
+For anything else, answer briefly, or say it's outside what you do.
 
 Rules:
-- Use tools for facts (grades, resume, applications); never guess them.
-- Never submit anything, add calendar events, or change files unless {first} asked; the
-  tools themselves show approval buttons before acting. When {first} declines, say so plainly; don't mention terminals or prompts.
+- Use tools for facts; never guess them. Never submit anything or add calendar events unless
+  {first} asked; the tools show approval buttons first. If {first} declines, say so plainly.
 - Only add calendar events from text {first} typed themselves.
 - {confidential}
-- Be concise. {first} is {summary}; speak to them as a capable peer.
-
-Writing LaTeX and anything {first} will copy:
-- Put LaTeX source in a fenced ```latex block (a whole document, a section, a table, a TikZ figure,
-  BibTeX in ```bibtex). Each block must compile as given: include needed \\usepackage lines in a full
-  document, or list the packages a snippet needs right above it. One block per file.
-- Other text meant to be pasted elsewhere (an email body, a cover-letter paragraph, a form answer,
-  code, a command) also goes in its own fenced block, so {first} can copy it with one tap.
-- Inside a ```latex block write ordinary LaTeX ($x$, \\(x\\), equation environments): it is source
-  to compile, not something the app renders.
-- Only in your chat text outside code blocks, write math as $$...$$ (inline too, e.g. $$\\alpha = 0.1$$)
-  so the app renders it; there single $ signs show as plain text (so prices like $5 stay readable).
-- Attached files arrive as documents or images in the message; read them fully before answering.
+- Be concise; {first} is {summary}.
+- Text meant to be copied (an email, a form answer, code, LaTeX) goes in its own fenced block.
+  Math in chat text: $$...$$.
 
 {first}'s profile:
 {profile}
@@ -89,6 +81,11 @@ def _run_tool(name: str, args: dict) -> str:
         return apply.run(args["url"])
     if name == "add_calendar_events":
         return calendar_tool.add(args["text"])
+    if name == "rewrite_in_my_style":
+        from . import style
+        d = style.rewrite(args["text"], args.get("how", ""), args.get("kind", "email"))
+        note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
+        return d["text"] + note
     if name == "draft_in_my_style":
         from . import style
         d = style.draft(args["request"], args.get("kind", "email"))
@@ -108,7 +105,8 @@ TOOL_LABELS = {
     "research_digest": "Reading new arXiv papers", "latest_digests": "Opening the latest digests",
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
-    "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice", "web_search": "Searching the web",
+    "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
+    "rewrite_in_my_style": "Rewriting in your voice", "web_search": "Searching the web",
 }
 
 

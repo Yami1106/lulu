@@ -244,16 +244,17 @@ def test_local_chat_tool_call():
     fake = FakeOllama()
     try:
         with Config({"local": {"url": fake.url, "model": "fake"}, "tasks": {"chat": {"backend": "local"}}}) as c, \
-                mock.patch.object(chat, "_run_tool", lambda n, a: f"GPA 3.9 ({n})"):
-            fake.script = [{"content": "", "tool_calls": [{"function": {"name": "get_grades", "arguments": {}}}]},
-                           {"content": "Your GPA is 3.9."}]
+                mock.patch.object(chat, "_run_tool", lambda n, a: f"3 applications ({n})"):
+            fake.script = [{"content": "", "tool_calls": [{"function": {"name": "list_applications", "arguments": {}}}]},
+                           {"content": "You have 3 applications."}]
             lulu, h = chat.Lulu(), Hooks()
-            lulu.turn("What's my GPA?", h)
-            assert h.tools == [("get_grades", "")] and h.texts == ["Your GPA is 3.9."]
-            assert "get_grades" in _tool_calls(fake) and "web_search" not in _tool_calls(fake)
+            lulu.turn("How many applications do I have?", h)
+            assert h.tools == [("list_applications", "")] and h.texts == ["You have 3 applications."]
+            assert "list_applications" in _tool_calls(fake) and "web_search" not in _tool_calls(fake)
             second = fake.requests[1]["messages"]
-            assert second[-1] == {"role": "tool", "tool_name": "get_grades", "content": "GPA 3.9 (get_grades)"}
-            assert second[-2]["tool_calls"][0]["function"]["name"] == "get_grades"
+            assert second[-1] == {"role": "tool", "tool_name": "list_applications",
+                                  "content": "3 applications (list_applications)"}
+            assert second[-2]["tool_calls"][0]["function"]["name"] == "list_applications"
             assert "cache_control" not in json.dumps(fake.requests)   # Claude-only fields dropped
             c.create.assert_not_called()
     finally:
@@ -394,11 +395,13 @@ def test_live():
         return
     cfg = {"local": {"url": LIVE_URL, "model": LIVE_MODEL, "num_ctx": 8192, "temperature": 0},
            "tasks": {"chat": {"backend": "local"}}}
-    with Config(cfg) as c, mock.patch.object(chat, "_run_tool", lambda n, a: "Cumulative GPA: 3.87 (8 courses)"):
+    rows = '[{"Company": "Acme Robotics", "Role": "SLAM Engineer", "Status": "Submitted"}, ' \
+           '{"Company": "Beta Labs", "Role": "Perception Intern", "Status": "Submitted"}]'
+    with Config(cfg) as c, mock.patch.object(chat, "_run_tool", lambda n, a: rows):
         h = Hooks()
-        chat.Lulu().turn("What's my current GPA? Check with your tool.", h)
+        chat.Lulu().turn("Which companies have I applied to? Check my tracker.", h)
         print("  live tool turn:", h.tools, "->", " ".join(h.texts)[:160])
-        assert ("get_grades", "") in h.tools and "3.87" in " ".join(h.texts)
+        assert ("list_applications", "") in h.tools and "Acme" in " ".join(h.texts)
         meta = uploads.save("paper.tex", TEX.encode())
         blocks, _ = uploads.blocks([meta["id"]], lambda what: False)
         h = Hooks()

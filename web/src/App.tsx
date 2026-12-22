@@ -23,11 +23,7 @@ const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; 
 
 const PROMPTS: [string, string][] = [
   ['Find jobs & PhD openings', 'Scan for new jobs and PhD openings that fit me.'],
-  ['Research digest', "Give me today's research digest."],
-  ['Update my resume from GitHub', 'Update my resume from my GitHub.'],
-  ['Check my grades', 'What are my current grades and GPA?'],
   ['Show my applications', "Show my application tracker: what's submitted and what's pending?"],
-  ['Refresh iPhone files', 'Refresh the files for my iPhone.'],
 ]
 
 export default function App() {
@@ -55,6 +51,8 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
 
   const commands: Command[] = useMemo(() => [
     ...PROMPTS.map(([label, p], i) => ({ id: `p${i}`, group: 'Ask Lulu', label, run: () => run(p) })),
+    { id: 'rewrite', group: 'Ask Lulu', label: 'Rewrite in my style…', run: () => fill('Rewrite this in my style:\n') },
+    { id: 'summarize', group: 'Ask Lulu', label: 'Summarize a document…', run: () => fill('Summarize the attached document.') },
     { id: 'apply', group: 'Ask Lulu', label: 'Apply to a job…', run: () => fill('Apply to this job: ') },
     { id: 'cal', group: 'Ask Lulu', label: 'Add to calendar…', run: () => fill('Add to my calendar: ') },
     { id: 'remember', group: 'Ask Lulu', label: 'Remember something…', run: () => fill('Remember: ') },

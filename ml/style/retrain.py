@@ -30,6 +30,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # prepare.py's REWRITE_INSTRUCTION
+
 ROOT = Path(__file__).resolve().parents[2]
 STYLE = ROOT / "data" / "style"
 MODELS = STYLE / "models"
@@ -184,13 +186,39 @@ def restore(names: list[str]) -> None:
             shutil.copytree(src, dst)
 
 
-def test_draft() -> str:
-    body = {"model": NAME, "stream": False, "keep_alive": 0, "options": {"num_predict": 200},
-            "messages": [{"role": "user", "content": "Write a short email to a professor. "
-                                                     "Subject: Question about the reading for next week"}]}
+def _ask_style(prompt: str, keep_alive=0) -> str:
+    body = {"model": NAME, "stream": False, "keep_alive": keep_alive,
+            "options": {"num_predict": 200, "temperature": 0.3},
+            "messages": [{"role": "user", "content": prompt}]}
     req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(), method="POST")
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.loads(r.read())["message"]["content"].strip()
+
+
+def test_draft() -> str:
+    return _ask_style("Write a short email to a professor. Subject: Question about the reading for next week",
+                      keep_alive="1m")
+
+
+REWRITE_CHECKS = [   # (text, facts the rewrite must keep)
+    ("Hi team, the meeting is moved to 3pm Thursday in room 204. Please bring your progress slides.",
+     ["3", "thursday", "204", "slides"]),
+    ("I would like to request a one-week extension for the assignment due on Friday because I have been unwell.",
+     ["extension", "friday", "unwell"]),
+]
+
+
+def test_rewrite() -> bool:
+    """Does the new model keep the facts when it rewrites? If not, Lulu keeps rewriting with the
+    plain local model (lulu/style.py rewrite_trained())."""
+    from prepare import REWRITE_INSTRUCTION      # ml/style/prepare.py, same folder
+    for text, facts in REWRITE_CHECKS:
+        out = _ask_style(REWRITE_INSTRUCTION + text, keep_alive="1m").lower()
+        missing = [f for f in facts if f not in out]
+        log(f"Rewrite check: {out[:200]!r}" + (f" (missing {missing})" if missing else " (facts kept)"))
+        if missing:
+            return False
+    return True
 
 
 def route_writing() -> None:
@@ -266,6 +294,10 @@ def main() -> int:
             save_state(last_train=started, prompts_at_last_train=count)
         export()
         save_state(last_export=time.time(), last_error="")
+        if not export_only:                        # was it trained on rewrite pairs, and does it keep facts?
+            pairs = STYLE / "train" / "rewrite_count.txt"
+            trained = pairs.exists() and int(pairs.read_text() or 0) > 0
+            save_state(rewrite_pairs=trained and test_rewrite())
         mins = (time.time() - started) / 60
         log(f"Done in {mins:.0f} min.")
         notify(f"Lulu's writing-style model was {'rebuilt' if export_only else 'retrained'} "

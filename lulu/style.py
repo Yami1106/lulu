@@ -360,14 +360,15 @@ def _style_brief(prof: dict) -> str:
             f"{', '.join(prof['greetings']) or 'n/a'}. Usual sign-offs: {', '.join(prof['signoffs']) or 'n/a'}.")
 
 
-def draft(request: str, kind: str = "email") -> dict:
-    """Write something the way the owner would. Never sends anything."""
-    from . import llm
+def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str = "writing") -> dict:
+    """Shared by draft() and rewrite(): examples of the owner's writing + their measured style go
+    to the writing model (lulu-style, local only), then the AI-tells check and the spelling fix."""
+    from . import llm, spelling
     prof = profile()
     # Corpus examples go only to a local model once one is configured (llm.py privacy route);
     # then local-only sources (university mail) can be used as examples too.
     local = llm.local_configured()
-    examples = similar(request, k=4, allow_local_only=local, kind=kind if kind in ("email", "document") else None)
+    examples = similar(match_on, k=4, allow_local_only=local, kind=kind if kind in ("email", "document") else None)
     shots = "\n\n".join(f"<example subject=\"{e['subject']}\" audience=\"{e['audience']}\">\n{e['text'][:1500]}\n</example>"
                         for e in examples)
     avoid = ", ".join(prof.get("ai_markers_from_your_ai_docs", [])[:20])
@@ -376,21 +377,60 @@ def draft(request: str, kind: str = "email") -> dict:
               "phrases, no filler, no lists of three for rhythm, no em dashes unless the examples use them. "
               "Use only facts given in the request or examples. " + confidential.RULE_FOR_CLAUDE)
     prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
-              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:\n{shots or '(none matched)'}\n\n"
-              f"Write this {kind}: {request}\nReturn only the {kind} text.")
-    text = llm.ask("writing", prompt, system=system, effort="medium", private=True)
+              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:\n{shots or '(none matched)'}\n\n{task}")
+    text = llm.ask(model_task, prompt, system=system, effort="medium", private=True)
     issues = lint(text)
     if issues:
-        text = llm.ask("writing", f"Revise this {kind} to fix these issues while keeping the same voice "
+        text = llm.ask(model_task, f"Revise this {kind} to fix these issues while keeping the same voice "
                        f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
                        + f"\n\n{text}", system=system, effort="low", private=True)
         issues = lint(text)
     # The style model learned the owner's typos along with their voice: fix plain misspellings only.
-    from . import spelling
-    text, fixed = spelling.fix(text, keep=request)
+    text, fixed = spelling.fix(text, keep=keep)
     confidential.assert_clean(text, "The draft")
     return {"text": text, "issues_left": issues, "spelling_fixed": [f"{a} -> {b}" for a, b in fixed],
             "examples_used": [e["subject"] for e in examples]}
+
+
+def draft(request: str, kind: str = "email") -> dict:
+    """Write something the way the owner would. Never sends anything."""
+    return _in_my_voice(f"Write this {kind}: {request}\nReturn only the {kind} text.", request, kind, request)
+
+
+def rewrite(text: str, how: str = "", kind: str = "email") -> dict:
+    """Rewrite the owner's (or anyone's) text the way the owner writes: same meaning, names, numbers
+    and facts; only the voice changes. `how`: optional extra instruction ("shorter", "more formal")."""
+    task = (f"Rewrite the text below the way they would write it. Keep its meaning, every fact, name, "
+            f"date and number, and its language; don't add new content or answer it. Write complete, "
+            f"natural sentences, as they would in a real {kind}: keep a greeting and sign-off if the "
+            f"original has one, and keep roughly the same length unless told otherwise. "
+            f"{('Also: ' + how.strip() + '. ') if how.strip() else ''}Return only the rewritten text."
+            f"\n\n<text>\n{text}\n</text>")
+    if rewrite_trained():
+        # lulu-style was trained on rewrite pairs (ml/style/prepare.py) and passed the fact check:
+        # ask it exactly the way it was trained, then the usual checks.
+        from . import llm, spelling
+        out = llm.ask("writing", REWRITE_INSTRUCTION + text
+                      + (f"\n\n(Also: {how.strip()}.)" if how.strip() else ""), effort="medium", private=True)
+        out, fixed = spelling.fix(out, keep=text + " " + how)
+        confidential.assert_clean(out, "The draft")
+        return {"text": out, "issues_left": lint(out), "spelling_fixed": [f"{a} -> {b}" for a, b in fixed],
+                "examples_used": []}
+    # Until then the plain local model rewrites (it keeps the facts), guided by the owner's examples.
+    # The first lulu-style invented names and dates when asked to rewrite.
+    return _in_my_voice(task, text, kind, text + " " + how, "chat")
+
+
+# Must match ml/style/prepare.py REWRITE_INSTRUCTION (what the model was trained on).
+REWRITE_INSTRUCTION = "Rewrite this the way you would write it. Keep every fact, name, date and number.\n\n"
+
+
+def rewrite_trained() -> bool:
+    """Set by ml/style/retrain.py once a lulu-style trained with rewrite pairs is in Ollama."""
+    try:
+        return bool(json.loads((STYLE_DIR / "models" / "retrain_state.json").read_text()).get("rewrite_pairs"))
+    except (OSError, ValueError):
+        return False
 
 
 # ---------------------------------------------------------------- the owner's prompts (to Claude and to Lulu)

@@ -38,6 +38,16 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- **New focus** (issues #3-#8): Lulu does four jobs: rewrite/draft in the owner's voice, Outlook
+  calendar, document summaries, job search + applications; plus context across chats. Chat now
+  offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
+  research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
+- `rewrite_in_my_style` / `lulu style rewrite "…"` (issue #4): same facts, the owner's voice.
+  The first `lulu-style` invented names and dates when rewriting, so until a model trained on
+  **rewrite pairs** passes a fact check, plain Qwen rewrites (guided by the owner's examples).
+  `prepare.py` now builds rewrite pairs (plain Qwen's neutral version → the owner's original,
+  up to 600 new per night, cached in `data/style/train/neutral_cache.json`); `retrain.py` checks
+  the new model keeps facts and sets `rewrite_pairs` in `retrain_state.json`.
 - Chat history (issue #2): every chat is saved to `data/chats/<id>.json` on the server
   (`lulu/chats.py`; server only, git-ignored, not in the vault). After a restart the last chat
   reopens; the app's **History** button (chat header, desktop and phone) lists, reopens, continues

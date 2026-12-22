@@ -196,6 +196,12 @@ def style_cmd(rest: list[str]) -> None:
         print("\n".join(style.lint(text)) or "No AI tells found.")
     elif sub == "retrain":
         _style_retrain(args)
+    elif sub == "rewrite" and (pos or not sys.stdin.isatty()):
+        text = " ".join(pos) if pos else sys.stdin.read()
+        d = style.rewrite(text, opt("--how") or "", opt("--kind") or "email")
+        print(d["text"])
+        if d["issues_left"]:
+            print("\n[style flags] " + "; ".join(d["issues_left"]))
     elif sub == "draft" and pos:
         d = style.draft(" ".join(pos), opt("--kind") or "email")
         print(d["text"])
@@ -204,6 +210,7 @@ def style_cmd(rest: list[str]) -> None:
     else:
         print("lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
               "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
+              "lulu style rewrite \"TEXT\" [--how shorter]  (or pipe text in: rewrite it in your voice)\n"
               "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"
               "lulu style import-claude-export FILE.zip  (claude.ai data export: your typed prompts only)\n"
               "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"

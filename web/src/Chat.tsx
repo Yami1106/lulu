@@ -17,6 +17,7 @@ const ICON: Record<string, CallChipIcon> = {
   web_search: 'search', scan_jobs: 'search', research_digest: 'search', latest_digests: 'file',
   get_grades: 'file', get_resume: 'file', list_applications: 'file',
   update_resume: 'edit', remember: 'edit', apply_to: 'edit', add_calendar_events: 'edit',
+  rewrite_in_my_style: 'edit',
 }
 
 function briefArg(t: ToolItem) {
@@ -259,7 +260,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             className="size-8 max-md:size-9 grid place-items-center rounded-md text-faint hover:text-ink hover:bg-raised transition-colors duration-150">
             <Icon icon={Attachment01Icon} size={16} /></button>
           <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
-            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu…' : 'Ask Lulu to find jobs, apply, update your resume…')}
+            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu…' : 'Rewrite in my style, add to calendar, summarize a file, apply to a job…')}
             className="flex-1 resize-none bg-transparent outline-none text-[16px] max-md:text-[17.5px] leading-[1.5] py-1 placeholder:text-faint min-h-[24px]"
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
