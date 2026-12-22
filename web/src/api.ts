@@ -60,6 +60,17 @@ export async function upload(file: File): Promise<Upload> {
   return data as Upload
 }
 
+export type Doc = { id: string; title: string; name: string; mime: string; size: number }
+
+/** One of your documents, as a file. Fetched with the device key, so its address alone opens nothing. */
+export async function fetchDocument(d: Doc): Promise<File> {
+  const res = await fetch(`/api/documents/${d.id}`, {
+    headers: token ? { 'X-Lulu-Token': token } : { 'X-Lulu-Device': deviceKey() } })
+  if (res.status === 401) throw token ? staleDesktop() : new NotPaired()
+  if (!res.ok) throw new Error('That document isn’t on Lulu’s server.')
+  return new File([await res.blob()], d.name, { type: d.mime })
+}
+
 export async function pair(code: string): Promise<boolean> {
   const res = await fetch('/api/pair', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -79,6 +90,7 @@ export type LuluEvent =
   | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
   | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue';
       question: string; detail?: string; yes?: string; no?: string; options?: string[]; image?: string }
+  | { seq: number; at: number; type: 'document'; doc: Doc }
   | { seq: number; at: number; type: 'answered'; id: string; answer: unknown }
   | { seq: number; at: number; type: 'done' | 'aborted' | 'stopping' }
 

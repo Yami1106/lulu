@@ -85,7 +85,7 @@ def claude_prompt_count() -> int:
     since = md.stat().st_mtime if md.exists() else 0
     for f in CLAUDE_PROJECTS.glob("*/*.jsonl"):
         try:
-            if f.stat().st_mtime <= since:
+            if f.stat().st_mtime < since:
                 continue
             for line in f.open(encoding="utf-8", errors="replace"):
                 if '"type":"user"' in line.replace(" ", "") and '"isMeta":true' not in line.replace(" ", "") \

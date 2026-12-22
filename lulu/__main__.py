@@ -2,6 +2,8 @@
 
   lulu                      chat with Lulu
   lulu grades               re-read the newest transcript, show grades and GPA
+  lulu academics [section] ["query"]   undergraduate grades, school, certificates, letters
+  lulu document ["which"]   list your documents, or show where one is
   lulu resume               sync GitHub, propose resume edits, apply the ones you approve
   lulu jobs ["focus"]       scan for new jobs / internships / PhD openings
   lulu research ["focus"]   newest papers + research ideas
@@ -37,6 +39,15 @@ def main(argv: list[str]) -> None:
     elif cmd == "grades":
         from . import grades
         print(grades.report(grades.refresh()))
+    elif cmd == "document":
+        from . import library
+        print(library.give(arg, True) if arg else "\n".join(f"{d['kind']:<14} {d['title']}" for d in library.listing())
+              or "No documents on this machine yet.")
+    elif cmd == "academics":
+        from . import academics
+        if rest and rest[0] not in academics.SECTIONS:
+            sys.exit("Sections: " + ", ".join(academics.SECTIONS))
+        print(academics.lookup(rest[0] if rest else "summary", " ".join(rest[1:])))
     elif cmd == "resume":
         from . import grades, resume
         grades.refresh()
@@ -218,6 +229,12 @@ def style_cmd(rest: list[str]) -> None:
         print(json.dumps(style.import_prompts(), indent=2))
     elif sub == "profile":
         print(json.dumps(style.build_profile(), indent=2))
+    elif sub == "purge-private":              # saving filters them out (lulu/private_docs.py)
+        before = style._load_corpus()
+        style._save_corpus(before)
+        after = len(style._load_corpus())
+        print(f"Removed {len(before) - after} pieces from identity/immigration/finance/medical papers; {after} left.")
+        style.build_profile()
     elif sub == "stats":
         print(json.dumps(style.stats(), indent=2))
     elif sub == "lint" and pos:
@@ -245,6 +262,7 @@ def style_cmd(rest: list[str]) -> None:
               "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"
               "lulu style import-claude-export FILE.zip  (claude.ai data export: your typed prompts only)\n"
               "lulu style import-pst A.pst [B.pst] (Outlook export: sent = your voice, inbox = reference; protected work removed)\n"
+              "lulu style purge-private          (remove passport/visa/I-20/finance/medical text from the style data)\n"
               "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"
               "lulu style inventory-downloads     (sort Word/PDF/PowerPoint files; writes a CSV to review)\n"
               "lulu style import-documents        (extract text from the CSV rows marked include=yes)\n"

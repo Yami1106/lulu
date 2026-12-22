@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 
-from . import confidential, llm, persona, store
+from . import academics, confidential, library, llm, persona, store
 
-# Lulu does four jobs (issue #3): write like the owner, run their Outlook calendar, summarize
-# documents, find jobs and apply. Grades, resume, research digests and phone export are still in
-# the code and the CLI (`lulu grades`, `lulu resume`, ...), just not in the chat's tool list:
+# Lulu does five jobs (issue #3): write like the owner, run their Outlook calendar, summarize
+# documents, find jobs and apply, answer from their academic records. Resume, research digests and phone export are still in
+# the code and the CLI (`lulu resume`, ...), just not in the chat's tool list:
 # a short tool list and prompt is what a small local model does best with.
 TOOLS = [
     {"name": "rewrite_in_my_style", "description": "Rewrite text the way the owner writes it (same meaning and facts, their voice). Use for 'rewrite this', 'make this sound like me', 'fix this email'.",
@@ -38,6 +38,16 @@ TOOLS = [
          "answers": {"type": "string", "description": "The owner's own answers to the form's open questions, if any"}}, "required": ["url"]}},
     {"name": "list_applications", "description": "All rows of the job applications tracker.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "academic_records", "description": "The owner's exact academic records: undergraduate (B.Tech) subjects, grades, SGPA/CGPA, degree and provisional certificate; masters grades; 10th/12th marks; certificates; recommendation letters (LORs). Use for ANY question about their studies, grades, GPA, subjects or letters.",
+     "input_schema": {"type": "object", "properties": {
+         "section": {"type": "string", "enum": academics.SECTIONS},
+         "query": {"type": "string", "description": "Optional: one subject ('operating systems'), a semester ('semester 5'), or a letter writer's name"}},
+         "required": ["section"]}},
+    {"name": "send_document", "description": "Give the owner the actual file (PDF) of one of their documents: transcript, grade card, degree, provisional certificate, a certificate, a recommendation letter. ONLY when they explicitly ask for the document/PDF/file/copy itself. For questions about what's in it, use academic_records instead.",
+     "input_schema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "Which document, e.g. 'provisional certificate', 'letter Rivera', 'sem 3 grade card'"},
+         "all": {"type": "boolean", "description": "true only if they asked for every matching document (e.g. 'all my LORs')"}},
+         "required": ["query"]}},
     {"name": "recall_past_chats", "description": "Search the owner's earlier chats with Lulu (their summaries). Use when they refer to something from before ('what did we decide about…', 'the email from last week').",
      "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "What to look for"}}, "required": ["query"]}},
     {"name": "remember", "description": "Save a fact the owner wants Lulu to remember long-term.",
@@ -45,7 +55,7 @@ TOOLS = [
     llm.WEB_SEARCH,                   # Claude only; the local backend leaves it out
 ]
 
-SYSTEM = """You are Lulu, {owner}'s personal assistant. You do four things:
+SYSTEM = """You are Lulu, {owner}'s personal assistant. You do five things:
 1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
    (draft_in_my_style). Give the result back as is, in a fenced block, without commentary.
 2. Their Outlook calendar: add events they describe (add_calendar_events); to change or delete,
@@ -55,6 +65,9 @@ SYSTEM = """You are Lulu, {owner}'s personal assistant. You do four things:
 4. Jobs: find openings (scan_jobs), fill applications (apply_to), show the tracker
    (list_applications). If apply_to stops with questions, ask the owner, then call it again
    with their answers. Never answer those questions yourself.
+5. Their studies: for any question about grades, GPA, subjects, degree, school marks, certificates
+   or recommendation letters, call academic_records and answer from it. Never work out a GPA.
+   Only if {first} asks for the document itself (the PDF, a copy), call send_document. Don't offer it.
 For anything else, answer briefly, or say it's outside what you do.
 
 Rules:
@@ -112,6 +125,10 @@ def _run_tool(name: str, args: dict) -> str:
         d = style.draft(args["request"], args.get("kind", "email"))
         note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
         return d["text"] + note
+    if name == "send_document":
+        return library.give(args.get("query", ""), bool(args.get("all")))
+    if name == "academic_records":
+        return academics.lookup(args.get("section", "summary"), args.get("query", ""))
     if name == "recall_past_chats":
         from . import chats
         hits = chats.search(args.get("query", ""), k=4)
@@ -132,6 +149,7 @@ TOOL_LABELS = {
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
     "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
     "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document",
+    "send_document": "Getting your document", "academic_records": "Looking up your academic records",
     "recall_past_chats": "Looking through earlier chats", "calendar_events": "Reading your calendar",
     "calendar_change": "Changing a calendar event", "calendar_delete": "Deleting a calendar event", "web_search": "Searching the web",
 }
@@ -185,6 +203,7 @@ class Lulu:
     def __init__(self):
         self.messages: list = []
         self.chat_id = ""
+        self.typed: list[str] = []            # what the owner typed, for library.asked_for
         self._usage: tuple[int, int] | None = None   # (tokens the model last reported, len(messages) then)
         self.system = [{"type": "text",
                         "text": SYSTEM.format(profile=store.profile_text(), owner=persona.owner()['name'],
@@ -196,6 +215,7 @@ class Lulu:
                         "cache_control": {"type": "ephemeral"}}]
 
     def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
+        self.typed = [*self.typed[-3:], user]
         if attachments and llm.route_for("chat", {"messages": [{"role": "user", "content": attachments}]}).backend == "local":
             from . import summarize                # long files: read in parts on the local model
             attachments = summarize.condense(attachments, hooks)
@@ -239,7 +259,11 @@ class Lulu:
                 hooks.tool_start(c.id, c.name, TOOL_LABELS.get(c.name, c.name),
                                  _brief_input(c.input or {}))
                 try:
-                    out, err = str(_run_tool(c.name, c.input or {})), False
+                    if c.name == "send_document" and not library.asked_for(self.typed):
+                        out, err = ("Not sent: the owner didn't ask for the document itself. Answer from "
+                                    "academic_records instead."), True
+                    else:
+                        out, err = str(_run_tool(c.name, c.input or {})), False
                 except Exception as e:
                     out, err = f"{type(e).__name__}: {e}", True
                 hooks.tool_end(c.id, not err, out[:4000])

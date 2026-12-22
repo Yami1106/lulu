@@ -17,6 +17,7 @@ applications get submitted (browser logins) and where the vault was created.
 |---|---|---|
 | Code, docs (this file) | git, branch `main` on GitHub | The server pulls `origin/main` every 5 min and deploys by itself (*Auto-update*). On the laptop: `git pull` in the Lulu folder. |
 | Personal data (`data/`: profile, settings, memory, tracker, `private.yaml`) | the encrypted vault (`vault/`, in git) | `lulu vault push` locks this machine's copy, then commit + push `vault/`; `lulu vault restore --force --only <paths>` writes it on the other machine. Never by plain git. |
+| Documents (`data/documents/`: transcripts, certificates, letters) | `vault/docs/*.bin`, one encrypted file each | Locked by `lulu vault push` on the laptop; the server unlocks new ones by itself at start. |
 | Writing-style corpus (`data/style/corpus.jsonl`) | its own vault, `vault/style.vault.json` | Same commands. |
 | Ollama models (`qwen3:4b-instruct-2507-q4_K_M`, `lulu-style`), style adapters (`data/style/models/`), the spelling cache, saved chats (`data/chats/`) | **server only**, never synced | Rebuilt on the server by itself. Don't copy them; the laptop doesn't need them. |
 | Claude Code chats (`~/.claude/projects`) | each machine has its own | The server's are imported for style training automatically every night. The laptop's: see below. |
@@ -37,6 +38,34 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 `lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
+**What changed on 2026-12-22: academic records and documents**
+- **Studies** (`lulu/academics.py`, chat tool `academic_records`, CLI `lulu academics [section] ["query"]`):
+  every undergraduate subject and grade, SGPA/CGPA, school marks, certificates and recommendation
+  letters, from `data/memory/academics.json`. The numbers were checked against the printed averages;
+  Lulu looks them up and never computes a GPA. Masters grades still come from `grades.json`.
+- **Documents** (`lulu/library.py`, chat tool `send_document`, CLI `lulu document ["which"]`): Lulu gives
+  the actual PDF (transcripts, degree, certificates, letters) as a card in the chat: *Open* / save on
+  a computer, the share sheet on a phone. **Owner's rule: only when they explicitly ask for the
+  document.** `library.asked_for()` enforces it in code, whatever the model decides; the model sees
+  file names, never contents. Served by `GET /api/documents/<id>` to paired devices only.
+  Files are in `data/documents/`; in git each is its own encrypted `vault/docs/<random>.bin` (key inside
+  the main vault). Add one on the laptop with `library.add(path, title, kind)`, then `lulu vault push`.
+- **Never in Lulu's data** (owner's rule, `lulu/private_docs.py`): passport, visa, I-20/I-94/CPT,
+  national IDs, bank/loan/finance and medical papers. `style._save_corpus` filters every save, so no
+  importer can bring them back; 117 such pieces were removed from the corpus. Extra titles:
+  `style.skip_titles` in `private.yaml`. `lulu style purge-private` runs it by hand.
+- **The server catches up by itself**: `vault.catch_up()` runs at every start of `lulu.service` (so after
+  each auto-update). It takes a newer `academics.json` / `documents.json` from the vault, unlocks missing
+  documents, and purges private papers from the server's own corpus and rewrite cache. It never touches
+  `private.yaml`, `profile.yaml` or anything the server added. **No corpus restore is needed; don't
+  `--force` it.** Check on the server: `lulu document` lists 44, `lulu academics` prints the summary,
+  and Lulu's log shows the `vault:` lines.
+- **One step for the server's agent:** the current `lulu-style` was trained before the purge. Run
+  `~/lulu/ml/.venv/bin/python ml/style/retrain.py --force` once (or let tonight's run do it if new
+  writing came in), then delete this bullet. Also try both tools once on the local model ("what did I
+  study in semester 5?", "send me my provisional certificate"): the laptop has no Ollama, so they were
+  tested there with a scripted model only.
+
 **What changed on 2026-12-21** (newest first; `git log` has the details):
 - `067f4ae` App sidebar (desktop) works like a chat app: **New chat** on top, the views, then
   **Recents**, the saved chats grouped by day (Today, Yesterday, …), newest first, the open one
@@ -56,7 +85,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - `499d463` Chat: LaTeX (KaTeX; `$$…$$` in chat text, ordinary LaTeX inside ```latex blocks), copy
   buttons on replies and code blocks, document/image upload (paperclip or drag-drop; `lulu/uploads.py`,
   20 MB a file, PDF/Word/PowerPoint/text/images).
-- **New focus** (issues #3-#8): Lulu does four jobs: rewrite/draft in the owner's voice, Outlook
+- **New focus** (issues #3-#8; a fifth job, the owner's studies, was added 2026-12-22): Lulu does four jobs: rewrite/draft in the owner's voice, Outlook
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
   research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
@@ -160,6 +189,7 @@ the chat box's model picker; see *Local models* below. The interface is one Reac
 |---|---|
 | Code | This public repo (all rights reserved, see `LICENSE`). Contains **no personal details**. |
 | Personal data: profile, private settings, grades, memory, resume, tracker, API key | `vault/lulu.vault.json`, encrypted with AES-256-GCM. The key comes from **your passphrase** (PBKDF2, 600k rounds). Safe to keep in a public repo **only if the passphrase is strong**. |
+| Documents (transcripts, certificates, letters) | `vault/docs/*.bin`, AES-256-GCM, random names; the key is inside `lulu.vault.json`, so the same passphrase protects them. |
 | Unlocked copy on a machine | `data/` (git-ignored, never committed) |
 | Protected/confidential work | Keywords in `data/private.yaml` (inside the vault). Lulu asks twice before reading anything that matches, and never puts it in applications. |
 
@@ -185,6 +215,9 @@ lulu/            Python agent + server
   push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
   persona.py     reads data/private.yaml (owner details; nothing personal in code)
   confidential.py   protected-work rules
+  private_docs.py   keeps identity, immigration, finance and medical papers out of the data
+  academics.py   undergraduate/school grades, certificates, letters (academic_records tool)
+  library.py     documents given on request (send_document tool), locked in vault/docs/
   jobs.py research.py resume.py grades.py apply.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
   src/App.tsx    shell: sidebar (New chat, views, Recents), phone header/tab bar, panels
@@ -196,7 +229,7 @@ ml/style/        style-model training on the server: prepare, train_sft, train_d
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
                  test_style_retrain, test_spelling, test_summarize, test_outlook, test_jobs,
-                 test_vault
+                 test_vault, test_academics, test_library, test_mail_import
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)

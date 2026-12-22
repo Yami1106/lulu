@@ -478,6 +478,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"devices": [{k: v for k, v in d.items() if k != "hash"}
                                                for d in _devices()["devices"]],
                                    "host": phone_host()})
+        if url.path.startswith("/api/documents/"):      # a document Lulu gave in the chat
+            from . import library
+            hit = library.get(url.path.rsplit("/", 1)[1])
+            return self.send(200, hit[1].read_bytes(), hit[0]["mime"]) if hit else \
+                self.send(404, {"error": "That document isn't here any more."})
         if url.path in routes:
             return self.send(200, routes[url.path]())
         self.send(404, {"error": "not found"})
@@ -683,6 +688,8 @@ def main():
     server.daemon_threads = True
     from . import crashalert                  # "back up" if the last run crashed
     threading.Thread(target=crashalert.back_up, daemon=True).start()
+    from . import vault                       # new records/documents from the vault, private text out
+    threading.Thread(target=vault.catch_up, args=(_log_line,), daemon=True).start()
     from . import style_retrain               # nightly: retrain the writing-style model when due
     style_retrain.start(_log_line)
     if "--no-window" not in sys.argv:

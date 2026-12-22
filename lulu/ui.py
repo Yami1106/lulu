@@ -26,6 +26,14 @@ def say(text: str) -> None:
         print(text)
 
 
+def document(meta: dict, path) -> None:
+    """Hand the owner a file: a card in the chat window, its location in a terminal."""
+    if _bridge:
+        _bridge.emit({"type": "document", "doc": meta})
+    else:
+        print(f"{meta['name']}: {path}")
+
+
 def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", image: str = "") -> bool:
     """A yes/no question. Default (or nobody at the keyboard) is no.
     image: optional data: URL (e.g. a screenshot of a filled form) shown with the question."""

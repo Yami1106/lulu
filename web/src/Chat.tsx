@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, StopIcon } from '@hugeicons/core-free-icons'
-import { upload, type Upload } from './api'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Download04Icon, File02Icon, StopIcon } from '@hugeicons/core-free-icons'
+import { fetchDocument, upload, type Doc, type Upload } from './api'
 import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
@@ -18,6 +18,7 @@ const ICON: Record<string, CallChipIcon> = {
   get_grades: 'file', get_resume: 'file', list_applications: 'file',
   update_resume: 'edit', remember: 'edit', apply_to: 'edit', add_calendar_events: 'edit',
   rewrite_in_my_style: 'edit', recall_past_chats: 'search', read_document: 'file',
+  academic_records: 'file', send_document: 'file',
 }
 
 function briefArg(t: ToolItem) {
@@ -133,6 +134,40 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
   )
 }
 
+/** A document Lulu gave you. Phones get the share sheet (Save to Files, AirDrop, Mail); computers
+ *  open it in a new tab or save it. The file is fetched up front so the tap acts straight away
+ *  (browsers only allow sharing right after a tap). */
+function DocumentCard({ doc }: { doc: Doc }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [url, setUrl] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true, u = ''
+    fetchDocument(doc).then(f => { if (live) { u = URL.createObjectURL(f); setFile(f); setUrl(u) } })
+      .catch(e => live && setErr(e instanceof Error ? e.message : String(e)))
+    return () => { live = false; if (u) URL.revokeObjectURL(u) }
+  }, [doc.id])
+  const phone = matchMedia('(pointer: coarse)').matches && !!file && !!navigator.canShare?.({ files: [file] })
+  const size = doc.size >= 1 << 20 ? `${(doc.size / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(doc.size / 1024))} KB`
+  const link = 'inline-flex items-center gap-1.5 h-8 px-3 max-md:h-10 rounded-md text-[15px] font-medium transition-colors duration-150 '
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-line-strong bg-surface px-3.5 py-3 max-w-[560px]">
+      <span className="text-accent shrink-0"><Icon icon={File02Icon} size={22} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[15.5px] text-ink truncate" title={doc.name}>{doc.title}</div>
+        <div className={`text-[13px] ${err ? 'text-bad' : 'text-faint'}`}>{err || `${doc.name.split('.').pop()?.toUpperCase()} · ${size}`}</div>
+      </div>
+      {!err && (phone
+        ? <Button variant="primary" onClick={() => navigator.share({ files: [file!] }).catch(() => {})}>Open or save</Button>
+        : url ? (<>
+          <a href={url} target="_blank" rel="noreferrer" className={link + 'bg-accent text-accent-ink hover:bg-accent-hover'}>Open</a>
+          <a href={url} download={doc.name} aria-label={`Save ${doc.name}`} title="Save"
+            className={link + 'text-ink-2 hover:text-ink hover:bg-raised'}><Icon icon={Download04Icon} size={17} /></a>
+        </>) : <span className="text-[13px] text-faint">Loading…</span>)}
+    </div>
+  )
+}
+
 function Working({ lulu }: { lulu: Lulu }) {
   const elapsed = useElapsed(lulu.turnStart, lulu.busy)
   const steps = lulu.steps.slice(-3).map(s => s.label)
@@ -195,6 +230,7 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
             case 'error': return (
               <div key={it.key} className="border-l-2 border-bad pl-3 font-mono text-[13.5px] text-bad">{it.text}</div>)
             case 'tool': return <ToolStep key={it.key} t={it} />
+            case 'document': return <DocumentCard key={it.key} doc={it.doc} />
             case 'ask': return <Approval key={it.key} item={it} onAnswer={v => lulu.answer(it.ask.id, v)} />
             case 'aborted': return <div key={it.key} className="font-mono text-[13px] text-faint">— stopped —</div>
           }

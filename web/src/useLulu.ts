@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, NotPaired, type AskEvent, type LuluEvent } from './api'
+import { api, NotPaired, type AskEvent, type Doc, type LuluEvent } from './api'
 
 export type ToolItem = {
   kind: 'tool'; id: string; name: string; label: string; detail: string
@@ -9,6 +9,7 @@ export type ChatItem =
   | { kind: 'user' | 'assistant' | 'info' | 'error'; key: string; text: string; at: number; files?: string[] }
   | (ToolItem & { key: string })
   | { kind: 'ask'; key: string; ask: AskEvent; answer?: unknown }
+  | { kind: 'document'; key: string; doc: Doc }
   | { kind: 'aborted'; key: string }
 
 export type Context = { used: number; limit: number; model: string; local: boolean }
@@ -76,6 +77,7 @@ export function useLulu(onUnpaired: () => void) {
           break
         }
         case 'ask': items.push({ kind: 'ask', key: `a${e.id}`, ask: e, answer: answers.get(e.id) }); break
+        case 'document': items.push({ kind: 'document', key: `d${e.seq}`, doc: e.doc }); break
         case 'aborted': items.push({ kind: 'aborted', key: `e${e.seq}` }); break
       }
     }

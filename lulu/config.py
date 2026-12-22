@@ -18,7 +18,8 @@ JOB_TRACKER = RESUMES / "Job_Applications_Tracker.csv"
 PHD_TRACKER = DOWNLOADS / "PhD_Applications_Tracker.xlsx"
 
 # Lulu never reads these, even though they are in Downloads.
-BLOCKED_PATTERNS = ("ssn", "passport", "visa", "funds statement", "irs_", "student statement")
+BLOCKED_PATTERNS = ("ssn", "passport", "visa", "funds statement", "irs_", "student statement",
+                    "i-20", "i-94", "ds-160", "aadhaar", "certification-of-finances", "certification of finances")
 
 def _find_browser() -> Path:
     """Edge on Windows; Chromium or Chrome on Linux (used to print PDFs and open the window)."""

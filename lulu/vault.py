@@ -4,6 +4,8 @@ Files (in vault/, committed to GitHub):
   lulu.vault.json   AES-256-GCM, key from your passphrase (PBKDF2-SHA256, 600k rounds).
                     Holds your profile, private settings, memory, resume, tracker, secrets,
                     and the private half of the inbox key.
+  docs/*.bin        Your documents (transcripts, certificates, letters), each locked on its own
+                    with a key kept inside lulu.vault.json (see lulu/library.py).
   inbox.pub.json    Public RSA-3072 key. Anyone (e.g. the scheduled cloud scans) can lock a
                     message for you with it; only your vault can unlock it.
   inbox/*.json      Locked messages: digests from the cloud, tasks queued for the laptop.
@@ -228,6 +230,50 @@ def open_vault(p: str | None = None) -> dict:
     return unseal(json.loads(VAULT.read_text()), p or passphrase())
 
 
+def _docs_key(payload: dict, make: bool = False) -> bytes | None:
+    k = payload["secrets"].get("docs_key")
+    if not k and make:
+        k = payload["secrets"]["docs_key"] = b64(os.urandom(32))
+    return unb64(k) if k else None
+
+
+# Built on the laptop only, so a newer vault copy may replace the one here.
+LAPTOP_FILES = ("data/memory/academics.json", "data/memory/documents.json")
+
+
+def catch_up(log=print) -> None:
+    """On the always-on server, at every start (so after each auto-update): take new academic
+    records and documents from the vault, and drop private papers from the style data. Needs no
+    one there: it runs only where systemd hands over the passphrase, and touches nothing else."""
+    cred = os.environ.get("CREDENTIALS_DIRECTORY")
+    if not cred or not (Path(cred) / "vault_passphrase").exists() or not VAULT.exists():
+        return
+    try:
+        blob = json.loads(VAULT.read_text())
+        payload = unseal(blob, passphrase())
+        for rel in LAPTOP_FILES:
+            text, dest = payload["files"].get(rel), ROOT / rel
+            if text and (not dest.exists() or (_read(dest) != text and blob.get("updated", 0) > dest.stat().st_mtime)):
+                dest.write_text(text, encoding="utf-8")
+                log(f"vault: updated {rel}")
+        from . import library, private_docs, style
+        key = _docs_key(payload)
+        if key and (n := library.unlock_missing(key)):
+            log(f"vault: unlocked {n} documents")
+        items = style._load_corpus()
+        if len(private_docs.keep(items)) < len(items):
+            style._save_corpus(items)
+            log("style data: removed identity/immigration/finance/medical papers")
+        cache = style.STYLE_DIR / "train" / "neutral_cache.json"      # rewrites of pieces that are gone go too
+        if cache.exists():
+            ids, old = {str(i["id"]) for i in style._load_corpus()}, json.loads(cache.read_text(encoding="utf-8"))
+            new = {k: v for k, v in old.items() if k in ids}
+            if len(new) < len(old):
+                cache.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+    except Exception as e:
+        log(f"vault catch-up failed: {type(e).__name__}: {e}")
+
+
 def push() -> None:
     """Re-lock the vault with the laptop's current memory (keeps secrets and keys)."""
     p = passphrase()
@@ -235,6 +281,10 @@ def push() -> None:
     payload["files"] = collect()
     if not payload["secrets"].get("anthropic_api_key"):
         payload["secrets"]["anthropic_api_key"] = _api_key_from_this_pc()
+    from . import library
+    if library.listing():
+        n = library.lock_all(_docs_key(payload, make=True))
+        print(f"Documents: {len(library.listing())} in the vault, {n} newly locked.")
     VAULT.write_text(json.dumps(seal(payload, p)), encoding="utf-8")
     write_seen(payload)
     print(f"Vault updated: {len(payload['files'])} files locked.")
@@ -274,6 +324,9 @@ def restore(force: bool = False, only: list[str] | None = None) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
         wrote += 1
+    if not only and (key := _docs_key(payload)):
+        from . import library
+        print(f"Unlocked {library.unlock_missing(key)} document(s).")
     total = len(only) if only else len(payload["files"])
     print(f"Restored {wrote} file(s) from the vault ({total - wrote} kept as they were).")
 

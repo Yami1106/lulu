@@ -145,6 +145,8 @@ def _load_corpus() -> list[dict]:
 
 
 def _save_corpus(items: list[dict]) -> None:
+    from . import private_docs
+    items = private_docs.keep(items)          # identity, immigration, finance, medical papers never stay
     STYLE_DIR.mkdir(parents=True, exist_ok=True)
     CORPUS.write_text("\n".join(json.dumps(i, ensure_ascii=False) for i in items) + "\n", encoding="utf-8")
 
