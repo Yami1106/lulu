@@ -557,8 +557,36 @@ def log_prompt(text: str, source: str = "lulu") -> None:
         f.write(json.dumps({"ts": store.today(), "source": source, "text": t}, ensure_ascii=False) + "\n")
 
 
+def _spellfixed(texts: list[str]) -> tuple[list[str], int]:
+    """Spelling-only fixes (lulu/spelling.py) for the training copy of the owner's prompts.
+    prompts.md and lulu_prompts.jsonl, the originals, are never changed. Cached, so each prompt is
+    checked once; a prompt that can't be checked goes in as written."""
+    from . import spelling
+    SPELL_CACHE = STYLE_DIR / "spelling_cache.json"     # original prompt hash -> spell-fixed text
+    cache = json.loads(SPELL_CACHE.read_text(encoding="utf-8")) if SPELL_CACHE.exists() else {}
+    out, fixed, dirty = [], 0, False
+    for i, t in enumerate(texts):
+        h = hashlib.sha256(t.encode()).hexdigest()[:16]
+        if h not in cache:
+            try:
+                new, changes = spelling.fix(t)
+            except Exception:
+                out.append(t)
+                continue
+            cache[h] = {"text": new, "fixed": [f"{a} -> {b}" for a, b in changes]}
+            dirty = True
+            if dirty and i % 50 == 0:
+                SPELL_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        c = cache[h]
+        fixed += bool(c["fixed"])
+        out.append(c["text"])
+    if dirty:
+        SPELL_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    return out, fixed
+
+
 def import_prompts() -> dict:
-    """Add prompts.md + Lulu's prompt log to the style corpus (kind "prompt")."""
+    """Add prompts.md + Lulu's prompt log to the style corpus (kind "prompt"), spelling-fixed."""
     texts = []
     if PROMPTS_MD.exists():
         for block in PROMPTS_MD.read_text(encoding="utf-8").split("\n### ")[1:]:
@@ -567,14 +595,16 @@ def import_prompts() -> dict:
                 texts.append(body)
     if LULU_LOG.exists():
         texts += [json.loads(l)["text"] for l in LULU_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
+    texts = [t for t in texts if len(t.split()) >= 3 and not confidential.is_confidential(t)]
+    checked, nfixed = _spellfixed(texts)
     new = [{"id": hashlib.sha256(t.encode()).hexdigest()[:16], "source": "prompts", "kind": "prompt",
             "label": "mine", "local_only": False, "audience": "assistant", "subject": "message to an AI assistant",
-            "date": "", "words": len(t.split()), "text": t}
-           for t in texts if len(t.split()) >= 3 and not confidential.is_confidential(t)]
+            "date": "", "words": len(c.split()), "text": c}
+           for t, c in zip(texts, checked)]
     items = [i for i in _load_corpus() if i["kind"] != "prompt"]   # prompts are rebuilt from the sources each time
     _add(items, new)
     _save_corpus(items)
-    return {"total_prompts": len({n["id"] for n in new})}
+    return {"total_prompts": len({n["id"] for n in new}), "spelling_fixed_in": nfixed}
 
 
 def stats() -> dict:

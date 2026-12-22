@@ -127,8 +127,26 @@ def main():
     style.log_prompt("find me SLAM internships near Boston")
     style.log_prompt("SecretClient numbers please")                     # protected: never logged
     assert "SecretClient" not in style.LULU_LOG.read_text()
-    # 5 kept prompts + 1 logged; "check this" is under 3 words, so it isn't used for training
-    assert style.import_prompts()["total_prompts"] == 5
+    style.log_prompt("pelase make teh plot bigger")
+    log_before, md_before = style.LULU_LOG.read_text(), style.PROMPTS_MD.read_text()
+    from unittest import mock
+    from lulu import spelling
+    calls = []
+    def fake_fix(t, keep="", confirm=True):
+        calls.append(t)
+        out = t.replace("pelase", "please").replace("teh", "the")
+        return out, [("pelase", "please"), ("teh", "the")] if out != t else []
+    with mock.patch.object(spelling, "fix", side_effect=fake_fix):
+        # 5 kept prompts + 2 logged; "check this" is under 3 words, so it isn't used for training
+        r = style.import_prompts()
+        assert r["total_prompts"] == 6 and r["spelling_fixed_in"] == 1, r
+        texts = [i["text"] for i in style._load_corpus() if i["kind"] == "prompt"]
+        assert "please make the plot bigger" in texts and not any("pelase" in t for t in texts)
+        assert style.LULU_LOG.read_text() == log_before and style.PROMPTS_MD.read_text() == md_before, \
+            "the original prompts are never changed"
+        n = len(calls)
+        style.import_prompts()
+        assert len(calls) == n, "each prompt is spell-checked once (cached)"
 
     # claude.ai export: only the owner's typed text; Claude's replies, pasted logs/code and protected chats dropped
     export = [
@@ -154,7 +172,8 @@ def main():
     assert "make the planner faster pls" in md          # earlier prompts kept (merge, not overwrite)
 
     print("style ok: sent-only, quotes/signatures stripped, protected left out, local-only kept from prompts, "
-          "LaTeX cleaned, labels enforced, AI markers learned, lint, training data built")
+          "LaTeX cleaned, labels enforced, AI markers learned, lint, prompts spell-fixed (originals kept), "
+          "training data built")
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ def _retrain_module(tmp: Path):
     m.STYLE, m.MODELS = tmp, tmp / "models"
     m.LOG, m.STATE, m.LOCK = m.MODELS / "retrain.log", m.MODELS / "retrain_state.json", m.MODELS / ".training"
     m.PROMPT_LOG = tmp / "lulu_prompts.jsonl"
+    m.CLAUDE_PROJECTS = tmp / "claude-projects"
     m.MODELS.mkdir(parents=True)
     return m
 
@@ -39,6 +40,15 @@ def test_due_rule():
             assert r.due()[0] is False                                   # too soon
             r.save_state(last_train=time.time() - 31 * 86400, prompts_at_last_train=44)
             assert r.due()[0] is True                                    # a month, 1 new
+            # Claude Code chats count too: imported ones (prompts.md) and ones typed since
+            n = r.prompt_count()
+            (r.STYLE / "prompts.md").write_text("# prompts\n\n### a\nfirst\n\n### b\nsecond\n")
+            proj = r.CLAUDE_PROJECTS / "some-project"
+            proj.mkdir(parents=True)
+            later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 60))
+            (proj / "s.jsonl").write_text(json.dumps({"type": "user", "timestamp": later,
+                                                      "message": {"content": "a new chat"}}) + "\n")
+            assert r.prompt_count() == n + 3, r.prompt_count()
         with mock.patch.object(r, "ollama_models", lambda: []):
             (r.MODELS / "dpo-adapter").mkdir()
             (r.MODELS / "dpo-adapter" / "adapter_config.json").write_text("{}")

@@ -37,6 +37,7 @@ LOG = MODELS / "retrain.log"
 STATE = MODELS / "retrain_state.json"
 LOCK = MODELS / ".training"
 PROMPT_LOG = STYLE / "lulu_prompts.jsonl"
+CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"   # Claude Code transcripts on this machine
 LULU_PY = Path(os.environ.get("LULU_PY", Path.home() / ".venvs" / "lulu" / "bin" / "python"))
 ML_PY = Path(sys.executable)
 OLLAMA = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
@@ -67,8 +68,39 @@ def save_state(**kw) -> None:
 
 
 def prompt_count() -> int:
-    return sum(1 for l in PROMPT_LOG.read_text(encoding="utf-8").splitlines() if l.strip()) \
+    """Messages typed to Lulu, plus Claude Code chats on this machine (in prompts.md once imported,
+    else counted straight from the transcripts)."""
+    n = sum(1 for l in PROMPT_LOG.read_text(encoding="utf-8").splitlines() if l.strip()) \
         if PROMPT_LOG.exists() else 0
+    return n + claude_prompt_count()
+
+
+def claude_prompt_count() -> int:
+    md = STYLE / "prompts.md"
+    have = md.read_text(encoding="utf-8").count("\n### ") if md.exists() else 0
+    new = 0      # typed since the last import: Claude Code lines written after prompts.md was
+    since = md.stat().st_mtime if md.exists() else 0
+    for f in CLAUDE_PROJECTS.glob("*/*.jsonl"):
+        try:
+            if f.stat().st_mtime <= since:
+                continue
+            for line in f.open(encoding="utf-8", errors="replace"):
+                if '"type":"user"' in line.replace(" ", "") and '"isMeta":true' not in line.replace(" ", "") \
+                        and '"tool_result"' not in line and '"timestamp"' in line:
+                    ts = json.loads(line).get("timestamp", "")
+                    if ts and _ts(ts) > since:
+                        new += 1
+        except (OSError, json.JSONDecodeError):
+            continue
+    return have + new
+
+
+def _ts(iso: str) -> float:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def ollama_models() -> list[str]:
@@ -180,7 +212,8 @@ def export() -> None:
 
 
 def train() -> None:
-    run(LULU_PY, "-m", "lulu", "style", "import-prompts")
+    # Claude Code chats on this machine -> prompts.md, then those + Lulu's log -> corpus (spell-fixed copy)
+    run(LULU_PY, "-m", "lulu", "style", "import-claude-history", timeout=3 * 3600)
     run(ML_PY, ROOT / "ml" / "style" / "prepare.py")
     mb = free_gpu()
     if 0 <= mb < NEED_VRAM_MB:

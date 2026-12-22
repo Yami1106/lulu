@@ -316,8 +316,14 @@ of the owner's documents (reports, statements, coursework, slides) and ~1,380 re
 (papers, course material) from the laptop's Downloads, sorted by `lulu style inventory-downloads`.
 Never train on Claude's replies: Anthropic's terms don't allow using Claude outputs to train models.
 Lulu also logs every message the owner sends her (app, phone, `lulu chat`) to
-`data/style/lulu_prompts.jsonl` (protected-keyword matches left out), so the data keeps growing on
-its own. **Retraining is automatic** (see *Automatic retraining* below). To rebuild by hand on the server:
+`data/style/lulu_prompts.jsonl` (protected-keyword matches left out), and every nightly retrain
+first imports the owner's **Claude Code chats on the server** (`~/.claude/projects`, same filters
+as `import-claude-history`), so the data keeps growing on its own. (claude.ai chats aren't on disk:
+those come in only through `lulu style import-claude-export`.)
+**Prompts are spell-fixed for training, nothing else** (since 2026-12-21, owner's rule): the
+corpus copy goes through `lulu/spelling.py` (see *Spelling* above); the originals in `prompts.md`
+and `lulu_prompts.jsonl` are never changed. Results are cached per prompt in
+`data/style/spelling_cache.json`, so each prompt is checked once. **Retraining is automatic** (see *Automatic retraining* below). To rebuild by hand on the server:
 
 ```bash
 lulu vault restore --force --only data/style/prompts.md data/style/corpus.jsonl data/private.yaml   # asks for the passphrase
@@ -332,10 +338,11 @@ Mail and Overleaf (below) are optional extras.
 
 Lulu's server checks every night between 01:00 and 05:00 (`lulu/style_retrain.py`, a thread in
 `lulu.service`, no timer or sudo). A retrain is due once **40 new messages** to Lulu have come
-in **and a week** has passed since the last one (or a month, if anything new came in at all).
+in **and a week** has passed since the last one (or a month, if anything new came in at all);
+messages count from Lulu's log and from Claude Code chats on the server.
 Then `ml/style/retrain.py` runs, about 2 hours:
-`lulu style import-prompts` → `prepare.py` → `train_sft.py` (Qwen3-4B 4-bit, + 1500 domain
-passages) → `train_dpo.py` (1000 pairs) → `export_gguf.py` (merge, Ollama import, Q4_K_M) → a test
+`lulu style import-claude-history` (Claude Code chats + Lulu's log, spell-fixed copy) → `prepare.py` → `train_sft.py` (Qwen3-4B 4-bit, + 1500 domain
+passages) → `train_dpo.py` (1000 pairs) → `export_gguf.py` (merge, our Q8_0 GGUF, Ollama import) → a test
 draft → `writing` routed to `local:lulu-style` (only if it was on the plain local model).
 - Before training it unloads Ollama's models and needs 4.5 GB of free VRAM; while it trains
   (`data/style/models/.training`), Lulu's local chat runs on the CPU (slower, but no clash).
@@ -372,9 +379,8 @@ lulu style profile
 Drafting works right away: in the app, ask "write an email to … in my style", or run
 `lulu style draft "email to Prof. X asking about RA openings"`. Check any text with `lulu style lint FILE`.
 
-**Spelling (since 2026-12-21):** the style model learned the owner's typos along with their voice,
-so every draft goes through `lulu/spelling.py` before it's returned (the training data is left as
-it is). It fixes plain misspellings only (recieve, teh, datset, definately) and keeps lowercase,
+**Spelling (since 2026-12-21):** every draft goes through `lulu/spelling.py` before it's
+returned, and so does the training copy of the owner's prompts (below). It fixes plain misspellings only (recieve, teh, datset, definately) and keeps lowercase,
 "i", "dont", "im", British spellings, names, acronyms, technical terms, code and URLs. Two checks
 must agree: aspell (US and British dictionaries, plus the owner's document vocabulary and the
 request's words) and the local Qwen correcting the phrase by itself at temperature 0 (local only).
