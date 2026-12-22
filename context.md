@@ -279,7 +279,8 @@ Qwen model: the style model writes *as* the owner, not as an assistant.
   The local backend strips empty `<think>`/`<tool_call>` tags at the start of a reply.
 
 Tests: `python -m tests.test_llm_backends` (fake Ollama + mocked Claude; live checks run when
-Ollama and the default model are present) and `python -m tests.test_style_retrain`.
+Ollama and the default model are present), `python -m tests.test_style_retrain` and
+`python -m tests.test_spelling`.
 
 **Status (2026-12-21):** deployed (f02706b). Ollama is installed and enabled on the server with
 `qwen3:4b-instruct-2507-q4_K_M`; live checks pass (tool call, `.tex` attachment, protected prompt
@@ -370,6 +371,15 @@ lulu style profile
 
 Drafting works right away: in the app, ask "write an email to … in my style", or run
 `lulu style draft "email to Prof. X asking about RA openings"`. Check any text with `lulu style lint FILE`.
+
+**Spelling (since 2026-12-21):** the style model learned the owner's typos along with their voice,
+so every draft goes through `lulu/spelling.py` before it's returned (the training data is left as
+it is). It fixes plain misspellings only (recieve, teh, datset, definately) and keeps lowercase,
+"i", "dont", "im", British spellings, names, acronyms, technical terms, code and URLs. Two checks
+must agree: aspell (US and British dictionaries, plus the owner's document vocabulary and the
+request's words) and the local Qwen correcting the phrase by itself at temperature 0 (local only).
+It would rather miss a typo than change a real word; no local model means no changes. The draft
+result lists what was fixed (`spelling_fixed`). Test: `python -m tests.test_spelling`.
 
 ### 3. Fine-tune a local model (server GPU, RTX 4050 6 GB)
 

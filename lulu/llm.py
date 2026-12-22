@@ -152,10 +152,14 @@ def text_of(response) -> str:
 
 
 def ask(task: str, prompt, *, system: str | None = None, effort: str = "medium",
-        tools: list | None = None, max_tokens: int = 16000, private: bool = False) -> str:
-    """One request (plus pause_turn continuations for server tools). Returns text."""
+        tools: list | None = None, max_tokens: int = 16000, private: bool = False,
+        temperature: float | None = None) -> str:
+    """One request (plus pause_turn continuations for server tools). Returns text.
+    temperature: only for checks that must be repeatable (0 = always the same answer)."""
     messages = [{"role": "user", "content": prompt}]
     kw = {"max_tokens": max_tokens, "output_config": {"effort": effort}}
+    if temperature is not None:
+        kw["temperature"] = temperature
     if system:
         kw["system"] = system
     if tools:

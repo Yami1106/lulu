@@ -221,7 +221,8 @@ class OllamaBackend:
         self.settings = settings
 
     def create(self, *, model: str, messages: list, system=None, tools=None,
-               max_tokens: int = 4096, output_config: dict | None = None, **_ignored) -> Response:
+               max_tokens: int = 4096, output_config: dict | None = None, temperature: float | None = None,
+               **_ignored) -> Response:
         """Same keywords as Claude's messages.create; Claude-only ones are ignored."""
         s = self.settings
         otools, dropped = convert_tools(tools)
@@ -230,8 +231,8 @@ class OllamaBackend:
                 "options": {"num_ctx": int(s.get("num_ctx", 16384)),
                             "num_predict": int(min(max_tokens, s.get("max_tokens", max_tokens)))},
                 "keep_alive": s.get("keep_alive", "10m")}
-        if "temperature" in s:
-            body["options"]["temperature"] = float(s["temperature"])
+        if temperature is not None or "temperature" in s:
+            body["options"]["temperature"] = float(s["temperature"] if temperature is None else temperature)
         if training_now():                 # the GPU is busy training the style model: use the CPU
             body["options"]["num_gpu"] = 0
         if "think" in s:

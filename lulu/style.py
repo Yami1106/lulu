@@ -385,8 +385,12 @@ def draft(request: str, kind: str = "email") -> dict:
                        f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
                        + f"\n\n{text}", system=system, effort="low", private=True)
         issues = lint(text)
+    # The style model learned the owner's typos along with their voice: fix plain misspellings only.
+    from . import spelling
+    text, fixed = spelling.fix(text, keep=request)
     confidential.assert_clean(text, "The draft")
-    return {"text": text, "issues_left": issues, "examples_used": [e["subject"] for e in examples]}
+    return {"text": text, "issues_left": issues, "spelling_fixed": [f"{a} -> {b}" for a, b in fixed],
+            "examples_used": [e["subject"] for e in examples]}
 
 
 # ---------------------------------------------------------------- the owner's prompts (to Claude and to Lulu)
