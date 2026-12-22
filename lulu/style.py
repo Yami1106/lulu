@@ -368,13 +368,34 @@ AI_PHRASES = [
 ]
 
 
-def lint(text: str) -> list[str]:
-    """Things in a draft that read as AI-written or unlike the owner. Empty list = clean."""
+# Stock email lines: grammatical, but templated, and AI detectors score them high. Flagged (and
+# the writer is asked to rephrase them) unless the owner's own text already had them.
+STOCK_PHRASES = [
+    r"it'?s been (a while|too long|ages) since (we )?(last )?(connected|spoke|talked|caught up)",
+    r"\blooking forward to hearing from you\b", r"\bi look forward to (hearing from you|your reply|your response)\b",
+    r"\blet me know if (that|this) works( for you)?\b", r"\bi hope (you'?re|you are) (doing )?well\b",
+    r"\bhope (this|it) finds you well\b", r"\b(please )?(don'?t|do not) hesitate to\b",
+    r"\bfeel free to (reach out|contact|let me know)\b", r"\bi wanted to (reach out|touch base|follow up)\b",
+    r"\btouch(ing)? base\b", r"\bcircle back\b", r"\bthank you for your (time and )?consideration\b",
+    r"\bat your (earliest )?convenience\b", r"\bshould you have any (questions|concerns)\b",
+    r"\bi trust this (email|message)\b", r"\bjust a (quick|friendly) (reminder|note)\b",
+    r"\bplease let me know your (thoughts|availability)\b", r"\bi'?d love to (catch up|connect|hear)\b",
+    r"\bthank you in advance\b", r"\bi appreciate your (time|help|understanding)\b",
+]
+
+
+def lint(text: str, allow: str = "") -> list[str]:
+    """Things in a draft that read as AI-written or unlike the owner. Empty list = clean.
+    allow: the owner's own text (what they asked to rewrite); phrases already in it aren't flagged."""
     issues = []
-    low = text.lower()
+    low = text.lower().replace("\u2019", "'")
+    mine = allow.lower().replace("\u2019", "'")
     for rx in AI_PHRASES:
         if (m := re.search(rx, low, re.M)):
             issues.append(f"AI-sounding phrase: \"{m.group(0)}\"")
+    for rx in STOCK_PHRASES:
+        if (m := re.search(rx, low)) and not re.search(rx, mine):
+            issues.append(f"Stock phrase that reads as AI: \"{m.group(0)}\" (say it the way you would)")
     try:
         prof = profile()
     except SystemExit:
@@ -406,7 +427,56 @@ def _style_brief(prof: dict) -> str:
             f"{', '.join(prof['greetings']) or 'n/a'}. Usual sign-offs: {', '.join(prof['signoffs']) or 'n/a'}.")
 
 
-def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str = "writing") -> dict:
+_MORE = re.compile(r"\b(?:over|at least|more than|minimum( of)?|min\.?)\s+(\d+)\s+words\b", re.I)
+_LESS = re.compile(r"\b(?:under|at most|less than|fewer than|max(?:imum)?(?: of)?|no more than|within)\s+(\d+)\s+words\b", re.I)
+
+
+def length_target(instruction: str) -> tuple[int | None, int | None]:
+    """(at least, at most) words asked for in an instruction, e.g. 'over 50 words' -> (51, None)."""
+    lo = _MORE.search(instruction or "")
+    hi = _LESS.search(instruction or "")
+    return ((int(lo.group(2)) + (1 if lo.group(0).lower().startswith(("over", "more")) else 0)) if lo else None,
+            int(hi.group(1)) if hi else None)
+
+
+def _invented(new: str, source: str) -> list[str]:
+    """Numbers, times and names in `new` that `source` doesn't have (made-up facts)."""
+    have = source.lower()
+    toks = set(re.findall(r"\d[\d:.,]*(?:\s?[ap]\.?m\.?)?|\b\d+(?:st|nd|rd|th)\b", new, re.I))
+    toks |= {w.lower() for w in re.findall(r"\b(noon|midday|midnight|morning|afternoon|evening|tonight|"
+                                            r"tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                                            r"weekend|lunch|dinner|breakfast|brunch)\b", new, re.I)}
+    for sent in _SENT.split(new):            # capitalised words not at a sentence or line start
+        for line in sent.splitlines():
+            words = re.findall(r"[A-Za-z][\w'’-]*", line)
+            toks |= {w for w in words[1:] if w[0].isupper() and w.lower() not in ("i", "i'm", "i’m", "i'll", "i’ll", "i've", "i’ve", "i'd", "i’d")}
+    return sorted(t for t in toks if t.lower().strip(".,") not in have)
+
+
+def _fit_length(text: str, instruction: str, redo, source: str = "") -> tuple[str, str | None]:
+    """The small model often ignores 'over 50 words': count, and ask once more with the numbers.
+    A longer version that adds numbers, times or names the owner didn't give is thrown away.
+    Returns (text, note for the owner or None)."""
+    lo, hi = length_target(instruction)
+    n = len(text.split())
+    if lo and n < lo:
+        new = redo(f"This has {n} words; it must have at least {lo}. Say the same things in a little more "
+                   f"detail: no new facts, times, places or names, no stock phrases. Return only the text.\n\n{text}")
+        made_up = _invented(new, source + " " + text)
+        if made_up:
+            return text, (f"Kept it at {n} words: the longer version made things up ({', '.join(made_up[:4])}). "
+                          f"Tell me a detail to add (a time, the place) and I'll lengthen it.")
+        m = len(new.split())
+        return new, (None if m >= lo else f"It came out at {m} words, short of {lo}.")
+    if hi and n > hi:
+        new = redo(f"This has {n} words; it must have at most {hi}. Shorten it, keeping every fact. "
+                   f"Return only the text.\n\n{text}")
+        return new, (None if len(new.split()) <= hi else f"It came out at {len(new.split())} words, over {hi}.")
+    return text, None
+
+
+def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str = "writing",
+                 instruction: str = "") -> dict:
     """Shared by draft() and rewrite(): examples of the owner's writing + their measured style go
     to the writing model (lulu-style, local only), then the AI-tells check and the spelling fix."""
     from . import grammar, llm
@@ -435,15 +505,25 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
     prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
               f"them): {avoid or 'n/a'}\n\nThings they actually wrote:{note}\n{shots or '(none matched)'}\n\n{task}")
     text = llm.ask(model_task, prompt, system=system, effort="medium", private=True)
-    issues = lint(text)
+    issues = lint(text, allow=keep)
     if issues:
         text = llm.ask(model_task, f"Revise this {kind} to fix these issues while keeping the same voice "
                        f"and content. Return only the revised text.\nIssues:\n- " + "\n- ".join(issues)
                        + f"\n\n{text}", system=system, effort="low", private=True)
-        issues = lint(text)
+        issues = lint(text, allow=keep)
     if any("em dash" in i for i in issues):        # the model often keeps them even when asked not to
         text = re.sub(r"\s*—\s*", ", ", text)
-        issues = lint(text)
+        issues = lint(text, allow=keep)
+    # length last: the clean-up above can shorten the text again
+    text, length_note = _fit_length(text, instruction or match_on, lambda ask: llm.ask(
+        model_task, ask, system=system, effort="low", private=True), source=keep)
+    if length_note is None and instruction and length_target(instruction) != (None, None):
+        issues = lint(text, allow=keep)
+        if any("em dash" in i for i in issues):
+            text = re.sub(r"\s*—\s*", ", ", text)
+            issues = lint(text, allow=keep)
+    if length_note:
+        issues.append(length_note)
     if kind == "email" and not prof["samples"]["emails"]:
         issues.append("No sent emails imported yet, so this is guessed from your documents. "
                       "Import your sent mail (lulu style import-outlook) for a closer match.")
@@ -456,7 +536,8 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
 
 def draft(request: str, kind: str = "email") -> dict:
     """Write something the way the owner would. Never sends anything."""
-    return _in_my_voice(f"Write this {kind}: {request}\nReturn only the {kind} text.", request, kind, request)
+    return _in_my_voice(f"Write this {kind}: {request}\nReturn only the {kind} text.", request, kind, request,
+                        instruction=request)
 
 
 def rewrite(text: str, how: str = "", kind: str = "email") -> dict:
@@ -474,12 +555,15 @@ def rewrite(text: str, how: str = "", kind: str = "email") -> dict:
         from . import grammar, llm
         out = llm.ask("writing", REWRITE_INSTRUCTION + text
                       + (f"\n\n(Also: {how.strip()}.)" if how.strip() else ""), effort="medium", private=True)
+        out, length_note = _fit_length(out, how, lambda ask: llm.ask("writing", ask, effort="low", private=True),
+                                       source=text + " " + how)
         checked = grammar.proofread(out, keep=text + " " + how)
         confidential.assert_clean(checked["text"], "The draft")
-        return {**checked, "issues_left": lint(checked["text"]), "examples_used": []}
+        return {**checked, "issues_left": lint(checked["text"], allow=text + " " + how) + ([length_note] if length_note else []),
+                "examples_used": []}
     # Until then the plain local model rewrites (it keeps the facts), guided by the owner's examples.
     # The first lulu-style invented names and dates when asked to rewrite.
-    return _in_my_voice(task, text, kind, text + " " + how, "chat")
+    return _in_my_voice(task, text, kind, text + " " + how, "chat", instruction=how)
 
 
 # Must match ml/style/prepare.py REWRITE_INSTRUCTION (what the model was trained on).

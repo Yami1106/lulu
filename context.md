@@ -38,6 +38,28 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 `lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
+**TO DO on the main Windows laptop: send the owner's sent mail for style training (asked 2026-12-22)**
+The server's style corpus has 0 sent emails (936 documents, the rest prompts), so Lulu's emails are
+guessed from academic writing and read as generic/AI ("No sent emails imported yet" on every draft).
+The owner's mail is on the laptop. Claude on the laptop: please do this.
+1. `git pull`. Import the owner's **sent** mail only (their voice): `.\lulu.cmd style import-outlook`
+   (Outlook desktop; `--limit 2000` by default), or `import-pst` / `import-mbox` from an export.
+   Protected work (keywords in `data/private.yaml`) is dropped by the importer; never pass
+   `--include-protected`. University mail stays `local_only` (never sent to Claude).
+2. **Don't push the laptop's whole corpus over the server's.** `lulu vault restore` replaces
+   `data/style/corpus.jsonl` wholesale, and the server's copy is newer: private papers were purged
+   from it on 2026-12-22, which an older laptop copy would bring back. Instead write only the new
+   mail items to a separate file, `data/style/sent_mail.jsonl` (same item format as the corpus;
+   add a `--out` option to the importers if needed), add that path to `STYLE_FILES` in
+   `lulu/vault.py`, `.\lulu.cmd vault push`, then commit and push `vault/` plus the code change.
+3. On the server (Claude there, after auto-update): `lulu vault restore --force --only
+   data/style/sent_mail.jsonl`, merge it into the corpus (skip ids already there, run the
+   protected-work filter again), `lulu style profile`, and check `lulu style stats` shows emails.
+   The next nightly retrain (01:00 to 05:00) picks them up; greetings, sign-offs and the email
+   register then come from real mail.
+Rules: mail data only ever moves inside the encrypted vault, never as plain files in git;
+never upload it anywhere else; never train on Claude's replies.
+
 **What changed on 2026-12-22: academic records and documents**
 - **Studies** (`lulu/academics.py`, chat tool `academic_records`, CLI `lulu academics [section] ["query"]`):
   every undergraduate subject and grade, SGPA/CGPA, school marks, certificates and recommendation
@@ -68,6 +90,18 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Tools picked in code for what the small local chat model kept getting wrong (2026-12-22):
+  `lulu/compose.py` sends every email/document write, rewrite or follow-up ("again", "over 50
+  words", "slightly more professional") to the writer, and the writer's text is shown exactly as it
+  came out in a copyable block with the check line under it. The chat model no longer retypes it;
+  it had been putting em dashes back. `lulu/router.py` hands over a document when the owner asks for
+  the file ("give me my undergraduate transcript" -> send_document, reply written in code), and runs
+  academic_records before the model answers any grades/GPA/subjects/school/certificate question.
+  The style lint also flags stock email lines ("Looking forward to hearing from you", "It's been a
+  while since we last connected"; `STOCK_PHRASES` in `style.py`) unless the owner's own text had
+  them. Word counts asked for ("over 50 words") are checked and retried once; a longer version that
+  adds numbers, times or names the owner didn't give is thrown away and the owner is told.
+  Tests: `tests.test_compose`, `tests.test_router`.
 - Spelling + grammar checks on every email and document Lulu writes (2026-12-22, `lulu/grammar.py`):
   aspell and LanguageTool must agree on a spelling fix, then LanguageTool's grammar rules fix clear
   mistakes only (one possible fix, never style or tone). No AI anywhere in either check: the old
@@ -247,7 +281,7 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_grammar, test_summarize, test_outlook, test_jobs,
+                 test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_summarize, test_outlook, test_jobs,
                  test_vault, test_academics, test_library, test_mail_import
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)

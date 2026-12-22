@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from . import academics, confidential, library, llm, persona, store
+from . import academics, compose, confidential, library, llm, persona, router, store
 
 # Lulu does five jobs (issue #3): write like the owner, run their Outlook calendar, summarize
 # documents, find jobs and apply, answer from their academic records. Resume, research digests and phone export are still in
@@ -57,8 +57,8 @@ TOOLS = [
 
 SYSTEM = """You are Lulu, {owner}'s personal assistant. You do five things:
 1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
-   (draft_in_my_style). Give the result back as is, in a fenced block, without commentary;
-   copy any "(Spelling and grammar check: ...)" line from the tool, unchanged, under the block.
+   (draft_in_my_style). Always use these tools for emails and documents, never write one yourself;
+   the app shows their result to the owner exactly as it comes out.
 2. Their Outlook calendar: add events they describe (add_calendar_events); to change or delete,
    first list the days involved (calendar_events), then use the event's ref.
 3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
@@ -232,6 +232,8 @@ class Lulu:
             content = self._with_recall(user, content)
         self.messages.append({"role": "user", "content": content})
         self._fit()
+        if self._route(user, hooks, bool(attachments)):
+            return
         while not hooks.stopped():
             # Top-level cache_control caches the conversation up to its last block, so attached
             # documents aren't paid for in full again on every later turn.
@@ -278,7 +280,56 @@ class Lulu:
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": out[:60000], "is_error": err})
             self.messages.append({"role": "user", "content": results})
+            if all(c.name in compose.WRITER_TOOLS for c in calls) and not any(x["is_error"] for x in results):
+                # The writer's text goes to the owner as it came out: the chat model used to retype
+                # it, putting back em dashes and dropping the check line (lulu/compose.py).
+                self._say("\n\n".join(compose.reply(x["content"]) for x in results), hooks)
+                return
 
+    def _say(self, text: str, hooks: Hooks) -> None:
+        self.messages.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
+        hooks.text(text)
+
+    def _route(self, user: str, hooks: Hooks, has_attachments: bool) -> bool:
+        """Some requests get their tool picked in code, not by the chat model (which on the small
+        local model often answered by itself and got it wrong). Returns True when the turn is done.
+          - the document itself ("give me my transcript")   -> send_document, reply in code;
+          - an email or document to write or rewrite         -> the writer, its text shown as is;
+          - an academic question (grades, GPA, subjects...)  -> academic_records first, then the
+            chat model answers from it."""
+        if hooks.stopped():
+            return False
+        if (route := router.document(user, has_attachments)):
+            out, err = self._forced(*route, hooks)
+            if not err:
+                self._say(router.document_reply(out), hooks)
+                return True
+            return False
+        if (route := compose.detect(user, compose.last_draft(self.messages[:-1]), has_attachments)):
+            out, err = self._forced(*route, hooks)
+            if not err:
+                self._say(compose.reply(out), hooks)
+                return True
+            return False                   # let the chat model explain what went wrong
+        if (route := router.academics(user, has_attachments)):
+            self._forced(*route, hooks)    # the model answers from the records next
+        return False
+
+    def _forced(self, name: str, args: dict, hooks: Hooks) -> tuple[str, bool]:
+        """Run a tool the router picked, recorded in the history as if the model had called it."""
+        import secrets
+        tid = f"toolu_route_{secrets.token_hex(8)}"
+        self.messages.append({"role": "assistant", "content": [
+            {"type": "tool_use", "id": tid, "name": name, "input": args}]})
+        hooks.tool_start(tid, name, TOOL_LABELS.get(name, name), _brief_input(args))
+        try:
+            out, err = str(_run_tool(name, args)), False
+        except Exception as e:
+            out, err = f"{type(e).__name__}: {e}", True
+        hooks.tool_end(tid, not err, out[:4000])
+        self.messages.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": out[:60000], "is_error": err}]})
+        return out, err
 
     def _with_recall(self, user: str, content):
         try:
