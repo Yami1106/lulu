@@ -42,6 +42,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
   research and phone export stay in the code and CLI (`lulu grades`, `lulu resume`, ...).
+- Context across chats (issue #6): when the owner leaves a chat, the local model writes a short
+  summary into its `data/chats/<id>.json`; a new chat automatically gets the 1-2 most related
+  earlier chats (word overlap on titles, summaries, first messages), and `recall_past_chats`
+  searches on request. A long local chat folds its oldest turns into a summary once the history
+  passes ~36k characters (cuts only before a typed message, so tool calls stay paired). Claude
+  keeps the full history.
 - Long attachments on the local model (issue #5, `lulu/summarize.py`): a document over ~30k
   characters is read in ~10k-character parts; notes per part (facts, numbers, names, dates) go to
   the model in place of the full text, condensed again if still too long. Progress shows as a

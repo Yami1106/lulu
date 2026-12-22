@@ -186,10 +186,23 @@ class Session:
             with LOG.open("a", encoding="utf-8") as f:
                 f.write(traceback.format_exc() + "\n")
 
+    def _summarize_later(self, cid: str) -> None:
+        """The chat being left gets a short summary (context for later chats), in the background."""
+        def run():
+            try:
+                chats.summarize(cid)
+            except Exception:
+                with LOG.open("a", encoding="utf-8") as f:
+                    f.write(traceback.format_exc() + "\n")
+        threading.Thread(target=run, daemon=True, name="chat-summary").start()
+
     def _reset(self, cid: str, events: list[dict], messages: list, created: float) -> None:
         from .chat import Lulu
+        if getattr(self, "chat_id", None) and self.chat_id != cid and self.events:
+            self._summarize_later(self.chat_id)
         self.lulu = Lulu()
         self.lulu.messages = messages
+        self.lulu.chat_id = cid
         self.chat_id, self.created = cid, created
         with self.cond:
             self.epoch = secrets.token_hex(4)   # windows notice a new conversation by this

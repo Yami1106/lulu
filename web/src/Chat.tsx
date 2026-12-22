@@ -17,7 +17,7 @@ const ICON: Record<string, CallChipIcon> = {
   web_search: 'search', scan_jobs: 'search', research_digest: 'search', latest_digests: 'file',
   get_grades: 'file', get_resume: 'file', list_applications: 'file',
   update_resume: 'edit', remember: 'edit', apply_to: 'edit', add_calendar_events: 'edit',
-  rewrite_in_my_style: 'edit',
+  rewrite_in_my_style: 'edit', recall_past_chats: 'search', read_document: 'file',
 }
 
 function briefArg(t: ToolItem) {

@@ -27,6 +27,8 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
     {"name": "list_applications", "description": "All rows of the job applications tracker.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "recall_past_chats", "description": "Search the owner's earlier chats with Lulu (their summaries). Use when they refer to something from before ('what did we decide about…', 'the email from last week').",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string", "description": "What to look for"}}, "required": ["query"]}},
     {"name": "remember", "description": "Save a fact the owner wants Lulu to remember long-term.",
      "input_schema": {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}},
     llm.WEB_SEARCH,                   # Claude only; the local backend leaves it out
@@ -91,6 +93,10 @@ def _run_tool(name: str, args: dict) -> str:
         d = style.draft(args["request"], args.get("kind", "email"))
         note = ("\n\n(Remaining style flags: " + "; ".join(d["issues_left"]) + ")") if d["issues_left"] else ""
         return d["text"] + note
+    if name == "recall_past_chats":
+        from . import chats
+        hits = chats.search(args.get("query", ""), k=4)
+        return chats.recall_text(hits) if hits else "No earlier chat matches that."
     if name == "remember":
         store.remember(args["note"])
         return "Saved."
@@ -106,7 +112,8 @@ TOOL_LABELS = {
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
     "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
-    "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document", "web_search": "Searching the web",
+    "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document",
+    "recall_past_chats": "Looking through earlier chats", "web_search": "Searching the web",
 }
 
 
@@ -129,11 +136,28 @@ def _search_summary(block) -> str:
     return f"Search error: {getattr(content, 'error_code', 'unknown')}"
 
 
+HISTORY_BUDGET = 36_000   # characters of chat history a local request may carry (num_ctx 16k)
+
+
+def _size(x) -> int:
+    return len(json.dumps(x, default=str, ensure_ascii=False))
+
+
+def _is_plain_user(m) -> bool:
+    """A user message the owner typed (not tool results): a safe place to cut the history."""
+    if m.get("role") != "user":
+        return False
+    c = m.get("content")
+    return isinstance(c, str) or not any((b.get("type") if isinstance(b, dict) else getattr(b, "type", ""))
+                                         == "tool_result" for b in c)
+
+
 class Lulu:
     """One conversation with Lulu."""
 
     def __init__(self):
         self.messages: list = []
+        self.chat_id = ""
         self.system = [{"type": "text",
                         "text": SYSTEM.format(profile=store.profile_text(), owner=persona.owner()['name'],
                                               first=persona.name(), summary=persona.owner()['summary'],
@@ -147,7 +171,10 @@ class Lulu:
             from . import summarize                # long files: read in parts on the local model
             attachments = summarize.condense(attachments, hooks)
         content = [*attachments, {"type": "text", "text": user}] if attachments else user
+        if not self.messages:                  # a new chat: bring in related earlier chats (issue #6)
+            content = self._with_recall(user, content)
         self.messages.append({"role": "user", "content": content})
+        self._fit()
         while not hooks.stopped():
             # Top-level cache_control caches the conversation up to its last block, so attached
             # documents aren't paid for in full again on every later turn.
@@ -161,6 +188,7 @@ class Lulu:
                                      (b.input or {}).get("query", "") if isinstance(b.input, dict) else "")
                 elif b.type == "web_search_tool_result":
                     hooks.tool_end(b.tool_use_id, True, _search_summary(b))
+            self._fit()
             if r.stop_reason == "pause_turn":
                 continue
             if r.stop_reason == "refusal":
@@ -188,6 +216,45 @@ class Lulu:
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": out[:60000], "is_error": err})
             self.messages.append({"role": "user", "content": results})
+
+
+    def _with_recall(self, user: str, content):
+        try:
+            from . import chats
+            hits = chats.search(user, k=2, exclude=self.chat_id, min_score=2)
+        except Exception:
+            return content
+        if not hits:
+            return content
+        note = {"type": "text", "text": "[Earlier chats that may be relevant; use them only if they help:\n"
+                + chats.recall_text(hits) + "]"}
+        return [note, *content] if isinstance(content, list) else [note, {"type": "text", "text": content}]
+
+    def _fit(self) -> None:
+        """Local model only: fold the oldest turns into a summary once the history outgrows its
+        context, cutting only before a message the owner typed (tool calls stay paired)."""
+        if _size(self.messages) <= HISTORY_BUDGET or \
+                llm.route_for("chat", {"messages": self.messages}).backend != "local":
+            return
+        cut = None
+        for k in range(len(self.messages) - 1, 0, -1):
+            if _is_plain_user(self.messages[k]) and _size(self.messages[k:]) <= HISTORY_BUDGET // 2:
+                cut = k
+        if cut is None:
+            return
+        from . import chats
+        old = [{"type": "user" if m["role"] == "user" else "assistant",
+                "text": m["content"] if isinstance(m["content"], str) else " ".join(
+                    (b.get("text") if isinstance(b, dict) else getattr(b, "text", "")) or ""
+                    for b in m["content"])} for m in self.messages[:cut]]
+        summary = llm.ask("chat", "Summarize the earlier part of this conversation so it can be "
+                          "continued: what the owner asked, what was decided or produced (keep names, "
+                          "dates, numbers, file names), open items. Short bullets.\n\n"
+                          + chats.transcript(old, 24_000), effort="low", max_tokens=600,
+                          private=True, temperature=0)
+        self.messages = [{"role": "user", "content": f"[Summary of the earlier part of this chat:\n{summary}]"},
+                         {"role": "assistant", "content": "Got it, I have the earlier context."},
+                         *self.messages[cut:]]
 
 
 class _TerminalHooks(Hooks):

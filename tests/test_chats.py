@@ -79,6 +79,61 @@ def main():
             except ValueError:
                 pass
     print("chats ok: saved per turn, restart reopens the last, open/continue/delete, ids checked")
+    test_context()
+
+
+def test_context():
+    """Issue #6: chat summaries, search, recall in a new chat, long chats folded into a summary."""
+    from lulu import chat, llm, models
+    tmp = Path(tempfile.mkdtemp())
+    asked = []
+    def fake_ask(task, prompt, **kw):
+        assert kw.get("private") is True, "summaries stay on the local model"
+        asked.append(prompt)
+        if "Summarize this conversation" in prompt:
+            return "- Owner asked to email Prof. Varga about the lidar budget; decided 48,500 dollars."
+        return "- earlier: owner planned the lidar field test for June."
+    ev = lambda *pairs: [{"type": t, "text": x, "seq": i} for i, (t, x) in enumerate(pairs)]
+    with mock.patch.object(chats, "CHATS", tmp / "chats"), mock.patch.object(llm, "ask", side_effect=fake_ask):
+        chats.save("aaaaaaaaaaaa", ev(("user", "email Prof. Varga about the lidar budget"),
+                                      ("assistant", "Here is a draft.")), [], 1.0)
+        chats.save("bbbbbbbbbbbb", ev(("user", "add dentist on friday to my calendar"), ("assistant", "Added.")), [], 2.0)
+        assert "48,500" in chats.summarize("aaaaaaaaaaaa")
+        assert chats.summarize("aaaaaaaaaaaa") is None, "unchanged chats aren't summarized again"
+        chats.save("aaaaaaaaaaaa", ev(("user", "email Prof. Varga about the lidar budget"),
+                                      ("assistant", "Here is a draft.")), [], 1.0)
+        assert "48,500" in json.loads((tmp / "chats" / "aaaaaaaaaaaa.json").read_text())["summary"], "kept on save"
+        hits = chats.search("what budget did we agree for the lidar?")
+        assert hits[0]["id"] == "aaaaaaaaaaaa" and "48,500" in hits[0]["summary"]
+        assert chats.search("hello there") == [], "small talk finds nothing"
+        assert [h["id"] for h in chats.search("lidar budget", exclude="aaaaaaaaaaaa")] == []
+
+        with mock.patch.object(chat.Lulu, "__init__", lambda self: (setattr(self, "messages", []),
+                                                                    setattr(self, "chat_id", "cccccccccccc"))[0]):
+            lulu = chat.Lulu()
+            c = lulu._with_recall("remind me what lidar budget we agreed", "remind me what lidar budget we agreed")
+            assert isinstance(c, list) and "48,500" in c[0]["text"] and c[1]["text"].startswith("remind me")
+            assert lulu._with_recall("hi", "hi") == "hi"
+
+            local = models.Route("local", "fake")
+            with mock.patch.object(llm, "route_for", return_value=local), mock.patch.object(chat, "HISTORY_BUDGET", 2000):
+                lulu.messages = []
+                for i in range(12):
+                    lulu.messages += [{"role": "user", "content": f"question {i} " + "x" * 150},
+                                      {"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "remember", "input": {}}]},
+                                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "ok"}]},
+                                      {"role": "assistant", "content": [{"type": "text", "text": f"answer {i}"}]}]
+                lulu._fit()
+                assert lulu.messages[0]["content"].startswith("[Summary of the earlier part")
+                assert chat._size(lulu.messages) <= 2000
+                assert chat._is_plain_user(lulu.messages[2]), "cut only before a typed message (tool pairs intact)"
+                assert lulu.messages[-1]["content"][0]["text"] == "answer 11"
+            with mock.patch.object(llm, "route_for", return_value=models.Route("anthropic", "claude-opus-5-5")), \
+                 mock.patch.object(chat, "HISTORY_BUDGET", 10):
+                before = list(lulu.messages)
+                lulu._fit()
+                assert lulu.messages == before, "Claude keeps the full history"
+    print("context ok: summaries, search, recall in new chats, long local chats folded, Claude untouched")
 
 
 if __name__ == "__main__":
