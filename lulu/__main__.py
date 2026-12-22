@@ -186,7 +186,8 @@ def style_cmd(rest: list[str]) -> None:
     if sub == "import-mbox" and pos:
         print(json.dumps(style.import_mbox(pos[0], opt("--source") or "gmail", flag("--include-protected")), indent=2))
     elif sub == "import-pst" and pos:
-        print(json.dumps(style.import_pst(pos[0], opt("--source") or "uni", flag("--include-protected")), indent=2))
+        from . import mail_import          # sent = your voice, inbox = reference; protected work removed
+        print(json.dumps(mail_import.import_pst(pos), indent=2))
         print(json.dumps(style.build_profile()["samples"], indent=2))
     elif sub == "import-outlook":
         from . import outlook
@@ -238,12 +239,12 @@ def style_cmd(rest: list[str]) -> None:
             print("\n[style flags] " + "; ".join(d["issues_left"]))
     else:
         print("lulu style import-outlook [--limit 2000]   your Outlook Sent Items (after lulu outlook connect)\n"
-              "lulu style import-pst FILE.pst             an Outlook .pst export (needs pst-utils)\n"
               "lulu style import-mbox FILE.mbox --source gmail|uni [--include-protected]\n"
               "lulu style import-overleaf mine-X.zip ai-Y.zip [--label mine|ai]\n"
               "lulu style rewrite \"TEXT\" [--how shorter]  (or pipe text in: rewrite it in your voice)\n"
               "lulu style import-claude-history   (your Claude Code prompts -> data/style/prompts.md)\n"
               "lulu style import-claude-export FILE.zip  (claude.ai data export: your typed prompts only)\n"
+              "lulu style import-pst A.pst [B.pst] (Outlook export: sent = your voice, inbox = reference; protected work removed)\n"
               "lulu style import-prompts          (prompts.md + what you've typed to Lulu -> style data)\n"
               "lulu style inventory-downloads     (sort Word/PDF/PowerPoint files; writes a CSV to review)\n"
               "lulu style import-documents        (extract text from the CSV rows marked include=yes)\n"
