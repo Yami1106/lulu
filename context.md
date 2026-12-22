@@ -402,7 +402,9 @@ those come in only through `lulu style import-claude-export`.)
 **Prompts are spell-fixed for training, nothing else** (since 2026-12-21, owner's rule): the
 corpus copy goes through `lulu/spelling.py` (see *Spelling* above); the originals in `prompts.md`
 and `lulu_prompts.jsonl` are never changed. Results are cached per prompt in
-`data/style/spelling_cache.json`, so each prompt is checked once. **Retraining is automatic** (see *Automatic retraining* below). To rebuild by hand on the server:
+`data/style/spelling_cache.json`, so each prompt is checked once. First pass (2026-12-21, 21:30): 3,089 prompts
+checked, 301 typos fixed in 275 (plcae→place, becasue→because); run-together words like
+"algorithmto" are left as written, since splitting them isn't a spelling fix. **Retraining is automatic** (see *Automatic retraining* below). To rebuild by hand on the server:
 
 ```bash
 lulu vault restore --force --only data/style/prompts.md data/style/corpus.jsonl data/private.yaml   # asks for the passphrase
