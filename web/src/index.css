@@ -3,27 +3,27 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 
-/* Palette: soft charcoal base (not pure black, not blue) with warm near-white text for easy reading.
-   Pink stays Lulu's accent, used only for actions, active items and focus. */
+/* Palette: deep space navy, starlight text, pink reserved for actions/active/focus.
+   Text is brighter than the first space palette so replies are easy to read over the dark blue. */
 @theme {
-  --color-canvas: #18181b;
-  --color-surface: #1f1f23;
-  --color-raised: #27272c;
-  --color-overlay: #2e2e34;
-  --color-line: #34343a;
-  --color-line-strong: #4a4a52;
-  --color-ink: #f3f1ec;
-  --color-ink-2: #d4d1ca;
-  --color-mute: #a8a59e;
-  --color-faint: #7d7a74;
-  --color-space: #34343c;
-  --color-space-hover: #404049;
-  --color-accent: #f590c0;
-  --color-accent-hover: #f8a8cf;
-  --color-accent-ink: #2a0b1b;
-  --color-ok: #6fd3a2;
-  --color-warn: #f0bd5c;
-  --color-bad: #f28b8d;
+  --color-canvas: #0b0f2a;
+  --color-surface: #10153a;
+  --color-raised: #182050;
+  --color-overlay: #1e2760;
+  --color-line: #273170;
+  --color-line-strong: #3a4592;
+  --color-ink: #f5f6ff;
+  --color-ink-2: #d3d7f5;
+  --color-mute: #a3a9d8;
+  --color-faint: #747bb3;
+  --color-space: #23306e;
+  --color-space-hover: #2c3b84;
+  --color-accent: #ff7ac6;
+  --color-accent-hover: #ff94d2;
+  --color-accent-ink: #22091a;
+  --color-ok: #62dba5;
+  --color-warn: #f3bf5a;
+  --color-bad: #ff8a8d;
 
   --font-sans: "Atkinson Hyperlegible Next Variable", "Inter Variable", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -44,6 +44,37 @@
   :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; border-radius: 4px; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 8px; border: 3px solid var(--color-canvas); }
+  /* Star field: two fixed layers of tiny stars plus a faint nebula glow; the second layer twinkles slowly.
+     Pure CSS, so it costs no battery on the phone. */
+  body::before, body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1; }
+  body::before {
+    background:
+      radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 27% 72%, #cfe0ff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 41% 33%, #ffd6ef 50%, transparent 51%),
+      radial-gradient(1px 1px at 58% 84%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 66% 12%, #cfe0ff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 79% 57%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 91% 28%, #ffd6ef 50%, transparent 51%),
+      radial-gradient(1px 1px at 6% 91%, #cfe0ff 50%, transparent 51%),
+      radial-gradient(1px 1px at 35% 6%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 86% 93%, #fff 50%, transparent 51%),
+      radial-gradient(60vmax 40vmax at 85% 0%, rgba(255,122,198,0.07), transparent 70%),
+      radial-gradient(70vmax 50vmax at 0% 100%, rgba(90,120,255,0.09), transparent 70%);
+    background-size: 340px 340px, 420px 420px, 520px 520px, 380px 380px, 460px 460px, 560px 560px, 300px 300px, 480px 480px, 400px 400px, 620px 620px, 100% 100%, 100% 100%;
+    opacity: 0.8;
+  }
+  body::after {
+    background:
+      radial-gradient(1.5px 1.5px at 22% 44%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 48% 61%, #ffd6ef 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 73% 21%, #cfe0ff 50%, transparent 51%),
+      radial-gradient(1px 1px at 9% 39%, #fff 50%, transparent 51%);
+    background-size: 510px 510px, 690px 690px, 590px 590px, 450px 450px;
+    animation: lulu-twinkle 6s ease-in-out infinite alternate;
+  }
+  @keyframes lulu-twinkle { from { opacity: 0.2; } to { opacity: 0.85; } }
+  @media (prefers-reduced-motion: reduce) { body::after { animation: none; opacity: 0.35; } }
   button { cursor: pointer; }
   button:disabled { cursor: default; }
 }
@@ -63,7 +94,7 @@
 .prose-lulu ul { list-style: disc; } .prose-lulu ol { list-style: decimal; }
 .prose-lulu li + li { margin-top: 0.2em; }
 .prose-lulu li::marker { color: var(--color-faint); }
-.prose-lulu strong { font-weight: 700; color: #fff; }
+.prose-lulu strong { font-weight: 700; color: #ffd6ef; }
 .prose-lulu a { color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-line-strong);
   text-underline-offset: 2px; transition: text-decoration-color 150ms var(--ease-out); }
 .prose-lulu a:hover { text-decoration-color: var(--color-accent); }

@@ -323,7 +323,7 @@ function PhonePairing() {
   const start = async () => {
     const p = await api<{ code: string; expires: number; url: string | null }>('/api/pair/start', {})
     setPair(p)
-    setQr(p.url ? await QRCode.toDataURL(p.url, { margin: 1, width: 360, color: { dark: '#18181b', light: '#ffffff' } }) : '')
+    setQr(p.url ? await QRCode.toDataURL(p.url, { margin: 1, width: 360, color: { dark: '#0b0f2a', light: '#ffffff' } }) : '')
   }
   return (
     <section>

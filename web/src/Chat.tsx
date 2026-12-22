@@ -236,7 +236,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
   }
 
   return (
-    <div className="border-t border-line bg-canvas safe-b">
+    <div className="border-t border-line bg-canvas/75 backdrop-blur-md safe-b">
       <div className="mx-auto max-w-[760px] px-5 max-md:px-3 pt-3 pb-2">
         {(files.length > 0 || uploading > 0 || upErr) && (
           <div className="flex flex-wrap items-center gap-1.5 pb-2">

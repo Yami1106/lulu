@@ -92,7 +92,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <ChatStream lulu={lulu} />
           <Composer ref={composer} lulu={lulu} compact={!isDesktop} />
         </div>
-        <aside className="w-[280px] shrink-0 border-l border-line bg-surface overflow-y-auto max-[1100px]:hidden">
+        <aside className="w-[280px] shrink-0 border-l border-line bg-surface/80 backdrop-blur-md overflow-y-auto max-[1100px]:hidden">
           <div className="h-12 flex items-center px-3 border-b border-line text-[15px] font-semibold">Tasks & approvals</div>
           <TasksPanel lulu={lulu} onReview={review} />
         </aside>
@@ -117,7 +117,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   return (
     <div className="h-full flex max-md:flex-col">
       {/* Desktop sidebar */}
-      <nav className="w-[216px] shrink-0 bg-surface border-r border-line flex flex-col max-md:hidden">
+      <nav className="w-[216px] shrink-0 bg-surface/80 backdrop-blur-md border-r border-line flex flex-col max-md:hidden">
         <div className="h-12 flex items-center gap-2.5 px-3.5 border-b border-line">
           <img src="/icon-192.png" alt="" className="size-[22px] rounded-[6px]" />
           <span className="font-semibold tracking-[-0.01em]">Lulu</span>
@@ -157,7 +157,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       </nav>
 
       {/* Phone header */}
-      <header className="md:hidden safe-t bg-surface border-b border-line">
+      <header className="md:hidden safe-t bg-surface/80 backdrop-blur-md border-b border-line">
         <div className="h-12 flex items-center gap-2.5 px-4">
           <img src="/icon-192.png" alt="" className="size-6 rounded-[6px]" />
           <span className="font-semibold">Lulu</span>
@@ -172,7 +172,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       <main className="flex-1 min-w-0 min-h-0">{body}</main>
 
       {/* Phone tab bar */}
-      <nav className="md:hidden bg-surface border-t border-line safe-b">
+      <nav className="md:hidden bg-surface/80 backdrop-blur-md border-t border-line safe-b">
         <div className="grid grid-cols-5 h-14">
           {NAV.map(n => (
             <button key={n.id} onClick={() => setView(n.id)}
