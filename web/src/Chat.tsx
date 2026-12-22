@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, Download04Icon, File02Icon, StopIcon } from '@hugeicons/core-free-icons'
 import { fetchDocument, upload, type Doc, type Upload } from './api'
+import type { AskEvent } from './api'
 import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
@@ -62,6 +63,50 @@ export function ToolStep({ t }: { t: ToolItem }) {
 }
 
 /** Lulu asking you something: approvals, choices, "tell me when you're done". */
+/** Questions from an application form that only you can answer, with Lulu's drafts to edit. */
+function FormAsk({ ask, done, reply }: { ask: AskEvent; done: boolean; reply: (v: unknown) => void }) {
+  const fields = ask.fields ?? []
+  const [vals, setVals] = useState<Record<string, string | string[]>>(() =>
+    Object.fromEntries(fields.map(f => [f.id, f.kind === 'multi' ? (f.value ? [f.value] : []) : f.value ?? ''])))
+  const set = (id: string, v: string | string[]) => setVals(p => ({ ...p, [id]: v }))
+  const missing = fields.filter(f => f.required && !(vals[f.id]?.length)).length
+  const box = 'w-full bg-canvas border border-line rounded-md px-2.5 py-2 text-[15px] max-md:text-[17px] outline-none focus:border-accent'
+  return (<>
+    <div className="mx-3.5 mb-3 flex flex-col gap-4 max-h-[60vh] overflow-auto">
+      {fields.map(f => (
+        <div key={f.id}>
+          <label htmlFor={`${ask.id}-${f.id}`} className="block text-[15px] max-md:text-[16px] pb-0.5">{f.label}{f.required && <span className="text-accent"> *</span>}</label>
+          {f.why && <div className="text-[13.5px] text-mute pb-1">{f.why}</div>}
+          {f.kind === 'long' ? (
+            <textarea id={`${ask.id}-${f.id}`} rows={5} className={box} disabled={done} value={vals[f.id] as string} onChange={e => set(f.id, e.target.value)} />
+          ) : f.kind === 'select' ? (
+            <select id={`${ask.id}-${f.id}`} className={box} disabled={done} value={vals[f.id] as string} onChange={e => set(f.id, e.target.value)}>
+              <option value="">Choose…</option>
+              {f.options.map((o, i) => <option key={i} value={o}>{o}</option>)}
+            </select>
+          ) : f.kind === 'multi' ? (
+            <div id={`${ask.id}-${f.id}`} className="border border-line rounded-md divide-y divide-line">
+              {f.options.map((o, i) => (
+                <label key={i} className="flex gap-2.5 px-3 py-2 text-[15px] max-md:text-[16px]">
+                  <input type="checkbox" className="mt-[3px] accent-[var(--color-accent)]" disabled={done} checked={(vals[f.id] as string[]).includes(o)}
+                    onChange={e => set(f.id, e.target.checked ? [...vals[f.id] as string[], o] : (vals[f.id] as string[]).filter(x => x !== o))} />{o}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <input id={`${ask.id}-${f.id}`} className={box} disabled={done} value={vals[f.id] as string} onChange={e => set(f.id, e.target.value)} />
+          )}
+        </div>
+      ))}
+    </div>
+    <div className="flex items-center gap-2 px-3.5 pb-3">
+      <Button variant="primary" disabled={done || missing > 0} onClick={() => reply(vals)}>{ask.yes ?? 'Use these answers'}</Button>
+      <Button disabled={done} onClick={() => reply('no')}>{ask.no ?? 'Stop here'}</Button>
+      {missing > 0 && <span className="text-[13.5px] text-mute">{missing} required left</span>}
+    </div>
+  </>)
+}
+
 export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: 'ask' }>; onAnswer: (v: unknown) => void }) {
   const { ask, answer } = item
   const [picked, setPicked] = useState<number[]>(() => (ask.options ?? []).map((_, i) => i))
@@ -72,6 +117,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
   if (answer !== undefined) {
     const txt = ask.kind === 'multi'
       ? (Array.isArray(answer) && answer.length ? `Applied ${answer.map(i => Number(i) + 1).join(', ')}` : 'Chose none')
+      : ask.kind === 'form' ? (answer === 'no' ? 'Stopped' : 'Answered')
       : ask.kind === 'continue' ? (ask.yes ?? 'Done')
       : answer === 'yes' ? (ask.yes ?? 'Yes') : (ask.no ?? 'No')
     return (
@@ -118,7 +164,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
           ))}
         </div>
       )}
-      <div className="flex gap-2 px-3.5 pb-3">
+      {ask.kind === 'form' ? <FormAsk ask={ask} done={done} reply={reply} /> : <div className="flex gap-2 px-3.5 pb-3">
         {ask.kind === 'multi' ? (<>
           <Button variant="primary" disabled={done || !picked.length} onClick={() => reply(picked.sort((a, b) => a - b))}>
             Apply {picked.length} selected</Button>
@@ -129,7 +175,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
           <Button variant="primary" disabled={done} onClick={() => reply('yes')}>{ask.yes ?? 'Yes'}</Button>
           <Button disabled={done} onClick={() => reply('no')}>{ask.no ?? 'No'}</Button>
         </>)}
-      </div>
+      </div>}
     </div>
   )
 }

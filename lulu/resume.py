@@ -156,6 +156,32 @@ def apply(plan: EditPlan, approved: list[int]) -> str:
     return src
 
 
+def for_applications() -> Path:
+    """The resume file that may be uploaded. If the owner's PDF mentions protected work, a version
+    without that entry is made and used instead; if that isn't possible, nothing is uploaded."""
+    pdf = Path(store.profile()["documents"]["resume_pdf"]).expanduser()
+    def clean(p: Path) -> bool:
+        return not confidential.is_confidential(" ".join((x.extract_text() or "") for x in PdfReader(p).pages))
+    if pdf.exists() and clean(pdf):
+        return pdf
+    src = redacted_html()
+    if confidential.is_confidential(src):
+        raise confidential.ConfidentialLeak("The resume still mentions protected work, so it wasn't uploaded.")
+    out = RESUME_DIR / "for_applications" / f"{STEM}.pdf"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not out.exists() or out.stat().st_mtime < WORKING.stat().st_mtime:
+        with tempfile.TemporaryDirectory() as tmp:
+            page, made = Path(tmp) / "resume.html", Path(tmp) / "resume.pdf"
+            page.write_text(src, encoding="utf-8")
+            subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={made}", page.as_uri()],
+                           check=True, capture_output=True, timeout=120)
+            shutil.copy2(made, out)
+    if not clean(out):
+        out.unlink()
+        raise confidential.ConfidentialLeak("The resume still mentions protected work, so it wasn't uploaded.")
+    return out
+
+
 def render_pdf() -> tuple[Path, int]:
     """Print the working HTML to PDF with Edge; back up the old PDF first."""
     if OUT_PDF.exists():

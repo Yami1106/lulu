@@ -264,6 +264,10 @@ def convert_messages(messages: list, system, settings: dict, extra_system: str =
     return out
 
 
+# Models that think out loud first unless told not to (their "instruct" builds don't have the switch)
+_THINKS = re.compile(r"(^|/)(qwen3(\.\d+)?|qwen35)(:(?!.*(instruct|coder))|$)", re.I)
+
+
 # ---------------------------------------------------------------- the backend
 class OllamaBackend:
     name = "local"
@@ -288,6 +292,8 @@ class OllamaBackend:
             body["options"]["num_gpu"] = 0
         if "think" in s:
             body["think"] = bool(s["think"])
+        elif _THINKS.search(model):        # answers in seconds, not after a page of hidden reasoning
+            body["think"] = False
         if otools:
             body["tools"] = otools
         fmt = (output_config or {}).get("format") or {}

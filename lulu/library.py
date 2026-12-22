@@ -38,6 +38,9 @@ REQUEST = re.compile(rf"\b(send|give|share|show|open|download|attach|fetch|get m
 # "what grade does my transcript show", "tell me about the letter": questions, not requests for the file
 ABOUT = re.compile(r"\b(what|which|who|when|why|how (many|much|did|do|good)|tell me|summari[sz]e|explain|say|says|"
                    r"grades?|marks?|gpa|cgpa|sgpa)\b", re.I)
+# "I need help with a file in python", "how do I open a pdf": about files, not a request for one of theirs
+NOT_MINE = re.compile(r"\b(help (me )?(with|to|understand)|how (do|can|to|should|would)|python|code|script|csv|json|excel|folder|directory|upload|"
+                      r"attached|this (file|pdf|document)|write|draft|template|example|idea|format|convert|merge|edit)\b", re.I)
 STOP = {"the", "my", "me", "a", "an", "of", "for", "and", "please", "can", "you", "i", "to", "in", "from", "send", "give",
         "share", "show", "open", "download", "attach", "get", "need", "want", "document", "documents", "pdf", "pdfs",
         "file", "files", "copy", "copies", "scan", "scans", "all", "dr", "actual", "original", "certificate", "certificates"}
@@ -48,6 +51,8 @@ def asked_for(texts: list[str]) -> bool:
     "the second one" works after Lulu asked which)? texts: what they typed, oldest first."""
     def one(t: str) -> bool:
         t = t or ""
+        if NOT_MINE.search(t):
+            return False
         if FILE_WORD.search(t) and GIVE.search(t):
             return True
         return bool(REQUEST.search(t)) and not ABOUT.search(t)

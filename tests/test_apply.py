@@ -1,0 +1,112 @@
+"""Filling and submitting applications on the practice sites (tests/practice.py), and the rules around
+it: nothing sent without a yes, no guessing, the login only where allowed. Run: python -m tests.test_apply"""
+import sys
+from concurrent.futures import ThreadPoolExecutor
+import subprocess
+from unittest import mock
+
+from lulu import accounts, answers as A, apply, confidential, resume, ui
+from tests import practice as P
+
+
+def test_sites(name):
+    site = P.Site(name)
+    with P.applicant() as log:
+        out = apply.run(site.url)
+        ok, wrong = P.score(site.key, site.sent[0] if site.sent else {})
+        assert not wrong and len(site.sent) == 1 and not site.bad, (name, wrong, out)
+        assert out.startswith("Submitted") and log["rows"][-1]["Status"].startswith("Submitted")
+        last = log["confirm"][-1]
+        assert last["q"].startswith("Submit") and last["image"].startswith("data:image/jpeg") and "Alex" in last["detail"]
+        assert P.LOGIN["password"] not in repr(log), "the password must never be shown, asked or logged"
+        if name == "workday":                          # made its own account, once, after one yes for the site
+            assert site.accounts == {P.LOGIN["email"]: P.LOGIN["password"]}
+            assert sum("job-site login" in c["q"] for c in log["confirm"]) == 1
+            again = apply.run(site.url)                # second time: signs in, no new question about the login
+            assert again.startswith("Submitted") and sum("job-site login" in c["q"] for c in log["confirm"]) == 1
+
+
+def test_rules():
+    site = P.Site("greenhouse")
+    with P.applicant(approve=False) as log:            # declined at the last step
+        out = apply.run(site.url)
+        assert out.startswith("Not submitted") and not site.sent and "declined" in log["rows"][-1]["Status"]
+    with P.applicant(answer=False) as log:             # nobody answers her questions
+        out = apply.run(site.url)
+        assert "need your answers" in out and "Why do you want to work" in out and not site.sent
+        assert not any(c["q"].startswith("Submit") for c in log["confirm"])
+    site = P.Site("captcha")
+    with P.applicant() as log:
+        out = apply.run(site.url)
+        assert "CAPTCHA" in out and not site.sent and not any(c["q"].startswith("Submit") for c in log["confirm"])
+    site = P.Site("workday")
+    with P.applicant(login=False):                     # no login saved: says where to add it
+        out = apply.run(site.url)
+        assert "Job-site login" in out and not site.sent and not site.accounts
+    with P.applicant(), mock.patch.object(ui, "confirm", side_effect=lambda q, **k: "login" not in q):
+        out = apply.run(site.url)                      # login refused for this site: never typed
+        assert "chose not to" in out and not site.accounts
+
+
+def test_answers():
+    with P.applicant() as log:
+        F = A.facts()
+        q = lambda label, options=(), kind=None, required=True: A.answer({"label": label, "options": list(options), "kind": kind or ("select" if options else "text"),
+                                                                         "required": required, "name": "", "section": ""}, F, {"company": "Acme"})
+        yn = ["Yes", "No"]
+        for label, opts in [("Do you have any relatives employed here?", yn), ("Candidate AI usage attestation", ["I agree"]), ("Have you ever been convicted of a felony?", yn),
+                            ("I agree to the mutual arbitration agreement", ["I agree"]), ("Are you subject to a non-compete?", yn), ("Gender", ["Male", "Female"]), ("Date of birth", ()),
+                            ("What are your salary expectations?", ()), ("Are you legally authorized to work in Canada?", yn), ("Enter the verification code we emailed you", ())]:
+            assert q(label, opts) is A.ASK, label                       # hers to ask, never to answer
+        for label, opts, want in [("Are you currently enrolled in a PhD program?", yn, "No"), ("Are you currently located in the US?", yn, "Yes"), ("Do you live in Mexico?", yn, "No"),
+                                  ("Are you a U.S. citizen?", yn, "No"), ("What year will you graduate?", ["2026", "2027"], "2027"), ("GRE score", ["Did not take", "340"], "Did not take"),
+                                  ("Will you require sponsorship now or in the future?", yn, "Yes"), ("Have you previously worked at Acme?", yn, "No")]:
+            assert q(label, opts).value == want, (label, q(label, opts))
+        assert q("What is your preferred end date for the internship?") is A.ASK           # not "referred"
+        assert q("From where do you intend to work?") is A.ASK                             # not "end ... work"
+        # options: the right one or none, never a near miss
+        assert A.choose("Springfield, Massachusetts, United States", ["Springfield, Illinois, United States", "Boston, Massachusetts, United States"]) is None
+        assert A.choose("Yes", ["I am authorized for any employer", "I need sponsorship"]) is None
+        assert A.choose("Master's", ["Bachelor's Degree", "Master's Degree"]) == 1 and A.choose("Massachusetts", ["CA", "MA"]) == 1
+        # memory: stable facts are reused, job-specific answers only offered again, declarations never kept
+        f = lambda label: {"label": label, "kind": "select", "options": ["Man", "Woman", "Decline"], "required": True, "name": "", "section": ""}
+        A.remember(f("Gender"), "Decline")
+        assert A.answer(f("What is your gender identity?"), F, {}).value == "Decline"
+        A.remember({"label": "Salary expectations", "kind": "text"}, "35 per hour")
+        assert q("What is your desired salary?") is A.ASK and A.suggestion({"label": "What is your desired salary?"}) == "35 per hour"
+        A.remember({"label": "Do you have any relatives here?", "kind": "select"}, "No")
+        assert "relatives" not in repr(log["mem"])
+
+
+def test_login():
+    with P.applicant():
+        raw = accounts.FILE.read_bytes()
+        assert P.LOGIN["password"].encode() not in raw and accounts.load() == P.LOGIN
+        assert P.LOGIN["password"] not in repr(accounts.status()) and P.LOGIN["email"] not in repr(accounts.status())
+        for url in ("https://accounts.google.com/signin", "https://www.linkedin.com/login", "https://login.microsoftonline.com/x", "http://jobs.example.com/login"):
+            assert accounts.refuse(url), url
+        assert not accounts.refuse("https://acme.wd5.myworkdayjobs.com/en-US/careers") and not accounts.allowed("https://acme.wd5.myworkdayjobs.com/x")
+    for typed, hidden in [("use email a@b.co and password: Hunter-22x for accounts", True), ("my password is correcthorse", True), ("password Rob0ts!99", True),
+                          ("I forgot my password again, how do I reset the password for workday?", False), ("does the password field show up", False)]:
+        out, hid = accounts.scrub(typed)
+        assert hid == hidden and not any(w in out for w in ("Hunter-22x", "correcthorse", "Rob0ts!99")), (typed, out)
+
+
+def test_resume_is_clean():
+    from pypdf import PdfReader
+    text = " ".join((p.extract_text() or "") for p in PdfReader(resume.for_applications()).pages)
+    assert len(text) > 500 and not confidential.is_confidential(text)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        test_sites(sys.argv[1])
+    else:
+        names = [n for n in P.SITES if n != "captcha"]
+        with ThreadPoolExecutor(3) as ex:                  # one browser each, a few at a time
+            for n, r in zip(names, ex.map(lambda n: subprocess.run([sys.executable, "-m", "tests.test_apply", n], capture_output=True, text=True), names)):
+                assert r.returncode == 0, (n, r.stderr[-1500:])
+        test_answers(); test_login(); test_resume_is_clean(); test_rules()
+        print(f"apply ok: {len(names)} kinds of career site filled and submitted with every field right; nothing sent without a yes; "
+              "declarations, CAPTCHAs and unknown sites handed over; login encrypted and never shown; protected work kept out of the resume")
+# Cups_Y1106

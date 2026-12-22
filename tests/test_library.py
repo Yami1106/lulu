@@ -32,7 +32,7 @@ def main():
     assert library.asked_for(["send me my transcript", "the second one"])          # answering "which one?"
     assert not library.asked_for(["send me my transcript", "thanks", "what is my GPA"])
 
-    saved = store.load, store.save, library.FILES, library.LOCKED, ui._bridge, llm._create
+    saved = store.load, store.save, library.FILES, library.LOCKED, ui._default, llm._create
     data = {}
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -99,7 +99,7 @@ def main():
                 assert fetch(f"/api/documents/{bad}", **tok)[0] == 404, bad
             srv.shutdown()
         finally:
-            store.load, store.save, library.FILES, library.LOCKED, ui._bridge, llm._create = saved
+            store.load, store.save, library.FILES, library.LOCKED, ui._default, llm._create = saved
     print("documents ok: matched, only when asked, contents kept from the model, locked, served to paired devices only")
 
 

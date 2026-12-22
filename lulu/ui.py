@@ -6,30 +6,41 @@ With nobody there (scheduled daily run), every question is answered "no".
 from __future__ import annotations
 
 import sys
+import threading
 
-_bridge = None   # set by the chat window server: has .emit(event) and .ask(event) -> answer
+_default = None   # set by the chat window server: has .emit(event) and .ask(event) -> answer
+_mine = threading.local()   # the chat whose task runs on this thread (several can run at once)
 
 
 def use_window(bridge) -> None:
-    global _bridge
-    _bridge = bridge
+    global _default
+    _default = bridge
+
+
+def use_here(bridge) -> None:
+    """Questions and messages from this thread go to this chat."""
+    _mine.bridge = bridge
+
+
+def _window():
+    return getattr(_mine, "bridge", None) or _default
 
 
 def interactive() -> bool:
-    return _bridge is not None or bool(sys.stdin and sys.stdin.isatty())
+    return _window() is not None or bool(sys.stdin and sys.stdin.isatty())
 
 
 def say(text: str) -> None:
-    if _bridge:
-        _bridge.emit({"type": "info", "text": text})
+    if _window():
+        _window().emit({"type": "info", "text": text})
     else:
         print(text)
 
 
 def document(meta: dict, path) -> None:
     """Hand the owner a file: a card in the chat window, its location in a terminal."""
-    if _bridge:
-        _bridge.emit({"type": "document", "doc": meta})
+    if _window():
+        _window().emit({"type": "document", "doc": meta})
     else:
         print(f"{meta['name']}: {path}")
 
@@ -37,8 +48,8 @@ def document(meta: dict, path) -> None:
 def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", image: str = "") -> bool:
     """A yes/no question. Default (or nobody at the keyboard) is no.
     image: optional data: URL (e.g. a screenshot of a filled form) shown with the question."""
-    if _bridge:
-        return _bridge.ask({"kind": "yesno", "question": question, "detail": detail,
+    if _window():
+        return _window().ask({"kind": "yesno", "question": question, "detail": detail,
                             "yes": yes, "no": no, **({"image": image} if image else {})}) == "yes"
     if not interactive():
         return False
@@ -54,8 +65,8 @@ def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", i
 
 def choose(question: str, options: list[str], detail: str = "") -> list[int]:
     """Pick any number of options; returns their indexes (empty = none)."""
-    if _bridge:
-        ans = _bridge.ask({"kind": "multi", "question": question, "detail": detail,
+    if _window():
+        ans = _window().ask({"kind": "multi", "question": question, "detail": detail,
                            "options": options})
         return [i for i in ans if isinstance(i, int) and 0 <= i < len(options)] \
             if isinstance(ans, list) else []
@@ -72,10 +83,31 @@ def choose(question: str, options: list[str], detail: str = "") -> list[int]:
             if x.isdigit() and 0 < int(x) <= len(options)]
 
 
+def form(question: str, fields: list[dict], detail: str = "", send: str = "Use these answers") -> dict | None:
+    """Several questions at once. fields: {id, label, kind: text|long|select|multi, options, value, why, required}.
+    Returns {id: answer}, or None if declined / nobody is there."""
+    if _window():
+        ans = _window().ask({"kind": "form", "question": question, "detail": detail, "fields": fields, "yes": send, "no": "Stop here"})
+        if not isinstance(ans, dict):
+            return None
+        ok = {f["id"] for f in fields}
+        return {k: v for k, v in ans.items() if k in ok and (isinstance(v, str) or isinstance(v, list) and all(isinstance(x, str) for x in v))}
+    if not interactive():
+        return None
+    print(question)
+    out = {}
+    for f in fields:
+        if f.get("options"):
+            print("  options: " + " / ".join(f["options"][:30]))
+        a = input(f"  {f['label']}" + (f" [{f['value']}]" if f.get("value") else "") + ": ").strip() or f.get("value") or ""
+        out[f["id"]] = [x.strip() for x in a.split("|")] if f["kind"] == "multi" and a else a
+    return out
+
+
 def wait_for_you(message: str, button: str = "Done") -> None:
     """Pause until you've done something yourself (log in, fix a field...)."""
-    if _bridge:
-        _bridge.ask({"kind": "continue", "question": message, "yes": button})
+    if _window():
+        _window().ask({"kind": "continue", "question": message, "yes": button})
     elif interactive():
         input(f"{message} Press Enter when done... ")
 # Cups_Y1106

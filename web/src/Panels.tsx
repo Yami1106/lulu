@@ -385,6 +385,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
               ))}
             </div>
           </section>
+          <JobLoginSettings />
           {isDesktop ? <PhonePairing /> : (
             <section>
               <h2 className="text-[15px] font-semibold pb-1">This phone</h2>
@@ -401,6 +402,44 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
         </div>
       </div>
     </div>
+  )
+}
+
+type JobLogin = { saved: boolean; email?: string; sites?: string[]; error?: string }
+
+/** The one login Lulu may use on job sites. Write-only: the password never comes back to this page. */
+function JobLoginSettings() {
+  const { data, reload } = useData<JobLogin>('/api/job-login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async (body: object, ok: string) => {
+    setBusy(true); setNote('')
+    try { await api('/api/job-login', body); setEmail(''); setPassword(''); setNote(ok); reload() }
+    catch (e) { setNote((e as Error).message) }
+    setBusy(false)
+  }
+  const box = 'h-9 max-md:h-11 bg-surface border border-line rounded-md px-2.5 text-[15px] max-md:text-[17px] outline-none focus:border-accent'
+  return (
+    <section>
+      <h2 className="text-[15px] font-semibold pb-1">Job-site login</h2>
+      <p className="text-mute text-[14px] pb-3 leading-relaxed">
+        Lulu uses this to sign in or create accounts on job sites, after you say yes once per site. Make up a new password just for
+        this, never your email or university one. It stays encrypted on this machine and isn’t sent to GitHub.
+      </p>
+      {data?.saved && <p className="text-[14.5px] pb-3">Saved for {data.email}{data.sites?.length ? ` · used on ${data.sites.join(', ')}` : ''}</p>}
+      {data?.error && <p className="text-[14.5px] pb-3">{data.error}</p>}
+      <form className="flex flex-col gap-2 max-w-[380px]" onSubmit={e => { e.preventDefault(); void send({ email, password }, 'Saved.') }}>
+        <input aria-label="Email for job sites" type="email" autoComplete="off" required placeholder="Email for job sites" className={box} value={email} onChange={e => setEmail(e.target.value)} />
+        <input aria-label="Password for job sites" type="password" autoComplete="new-password" required minLength={8} placeholder="New password for job sites" className={box} value={password} onChange={e => setPassword(e.target.value)} />
+        <div className="flex items-center gap-2">
+          <Button type="submit" variant="primary" disabled={busy}>{data?.saved ? 'Replace' : 'Save'}</Button>
+          {data?.saved && <Button type="button" disabled={busy} onClick={() => void send({ forget: true }, 'Removed.')}>Remove</Button>}
+          {note && <span className="text-[14px] text-mute">{note}</span>}
+        </div>
+      </form>
+    </section>
   )
 }
 

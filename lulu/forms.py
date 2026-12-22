@@ -1,0 +1,366 @@
+"""See and operate any application form: the "hands and eyes" of applying (no decisions here).
+
+  read(page)          every question on the page, through iframes and shadow DOM, as plain dicts:
+                      id, kind, label, help, section, options, required, value, error, frame
+  fill(page, f, v)    answer one, whatever it's built from, then read it back to be sure
+  buttons(page)       what can be pressed, sorted by what it does (next, submit, sign_in, ...)
+  problems(page)      the page's own error messages
+
+Kinds: text, email, tel, url, number, date, month, textarea, select, combo (custom dropdowns,
+search-as-you-type), radio, checks (tick several), check (one box), choice (Yes/No button pairs),
+file, password.
+"""
+from __future__ import annotations
+
+import re
+import time
+
+SCAN_JS = r"""
+(prefix) => {
+  const out = [], seen = new Set();
+  const all = (root, sel, acc = []) => {                       // querySelectorAll that enters shadow DOM
+    for (const el of root.querySelectorAll('*')) {
+      if (el.matches(sel)) acc.push(el);
+      if (el.shadowRoot) all(el.shadowRoot, sel, acc);
+    }
+    return acc;
+  };
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const shown = el => { if (!el || !el.getClientRects().length) return false;
+    const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; };
+  const byId = (el, ids) => (ids || '').split(/\s+/).map(i => i && el.getRootNode().getElementById?.(i))
+    .filter(Boolean).map(e => clean(e.innerText || e.textContent)).join(' ');
+  const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=listbox],[role=option]';
+  const textOf = el => { const c = el.cloneNode(true); c.querySelectorAll(CONTROL + ',script,style').forEach(x => x.remove()); return clean(c.textContent); };
+  const own = el => {                                          // the control's own label
+    let t = byId(el, el.getAttribute('aria-labelledby')); if (t) return t;
+    if (el.id) { const l = el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l && textOf(l)) return textOf(l); }
+    const w = el.closest('label'); if (w && textOf(w)) return textOf(w);
+    return clean(el.getAttribute('aria-label'));
+  };
+  const around = (el, stop) => {                               // nearest text that isn't another control's
+    for (let p = el.parentElement, k = 0; p && k < 6; p = p.parentElement, k++) {
+      if (p.matches('form,body,main')) break;
+      const others = [...p.querySelectorAll(CONTROL)].filter(x => x !== el && !(stop || []).includes(x) && x.type !== 'hidden' && !el.contains(x) && !x.contains(el) && shown(x) && x.tagName !== 'BUTTON');
+      if (others.length) break;
+      const t = textOf(p); if (t) return t.slice(0, 600);
+    }
+    return '';
+  };
+  const groupLabel = (els) => {                                // the question over several options
+    const el = els[0];
+    const g = el.closest('fieldset,[role=group],[role=radiogroup]');
+    if (g && els.every(e => g.contains(e))) {
+      const t = byId(g, g.getAttribute('aria-labelledby')) || clean(g.querySelector('legend')?.innerText) || clean(g.getAttribute('aria-label'));
+      if (t) return t;
+    }
+    for (let p = el.parentElement, k = 0; p && k < 7; p = p.parentElement, k++) {
+      if (!els.every(e => p.contains(e))) continue;
+      const c = p.cloneNode(true); let t = clean(c.textContent);
+      for (const e of els) t = t.replace(own(e) || clean(e.innerText), '');
+      t = clean(t); if (t.length > 2) return t.slice(0, 600);
+    }
+    return '';
+  };
+  const section = el => {
+    for (let p = el; p; p = p.parentElement) {
+      for (let s = p.previousElementSibling; s; s = s.previousElementSibling) {
+        const h = s.matches('h1,h2,h3,h4,h5,[role=heading]') ? s : [...s.querySelectorAll('h1,h2,h3,h4,h5,[role=heading]')].pop();
+        if (h && shown(h)) return clean(h.innerText).slice(0, 120);
+      }
+      const g = p.matches?.('fieldset,[role=group]') && (clean(p.querySelector('legend')?.innerText) || byId(p, p.getAttribute('aria-labelledby')) || clean(p.getAttribute('aria-label')));
+      if (g && p !== el && !el.closest('label')?.contains(p)) return g.slice(0, 120);
+    }
+    return '';
+  };
+  const err = el => {
+    const t = byId(el, el.getAttribute('aria-errormessage')) || (el.getAttribute('aria-invalid') === 'true' ? byId(el, el.getAttribute('aria-describedby')) || 'invalid' : '');
+    return t.slice(0, 200);
+  };
+  const tag = (el, id) => el.setAttribute('data-lulu', id);
+  const req = (els, label) => els.some(e => e.required || e.getAttribute('aria-required') === 'true') ||
+    !!els[0].closest('[aria-required=true]') || /[*✱]|\(required\)/i.test(label);
+  const push = (els, kind, label, extra = {}) => {
+    // An element keeps its id for as long as it lives, so fields that appear later don't renumber the rest
+    const had = els[0].getAttribute('data-lulu'), multi = els.length > 1 || extra.multi;
+    const id = had ? (multi ? had.replace(/-0$/, '') : had) : prefix + (window.__luluN = (window.__luluN || 0) + 1); els.length > 1 || extra.multi ? els.forEach((e, i) => tag(e, id + '-' + i)) : tag(els[0], id);
+    const el = els[0]; els.forEach(e => seen.add(e));
+    delete extra.multi;
+    out.push({ id, kind, label: clean(label).slice(0, 600), name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '',
+      placeholder: el.getAttribute('placeholder') || '', help: byId(el, el.getAttribute('aria-describedby')).slice(0, 300), section: section(el), options: [],
+      required: req(els, label), value: '', error: els.map(err).find(Boolean) || '', max: el.maxLength > 0 ? el.maxLength : 0, ...extra });
+  };
+  const labelShown = e => shown(e) || shown(e.closest('label')) || (e.id && shown(e.getRootNode().querySelector(`label[for="${CSS.escape(e.id)}"]`)));
+  const usable = e => !e.disabled && !(e.getAttribute('aria-hidden') === 'true' && e.type !== 'file') && e.getAttribute('aria-disabled') !== 'true' && !e.closest('[data-lulu-skip],nav,header [role=search],[role=search]');
+
+  // Yes/No drawn as a pair of buttons
+  const pair = /^(yes|no)$/i;
+  for (const b of all(document, 'button,[role=button]').filter(b => shown(b) && usable(b) && pair.test(clean(b.innerText)) && !b.matches('[role=radio]'))) {
+    if (seen.has(b)) continue;
+    const mates = [...(b.parentElement?.querySelectorAll('button,[role=button]') || [])].filter(x => pair.test(clean(x.innerText)));
+    if (mates.length === 2 && !b.closest('[role=dialog][aria-modal=true]')) {
+      const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /\b(active|selected)\b/i.test(m.className));
+      push(mates, 'choice', groupLabel(mates), { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
+    }
+  }
+  const radios = all(document, 'input[type=radio],[role=radio]').filter(e => usable(e) && labelShown(e));
+  const groups = new Map();
+  for (const r of radios) { const g = r.closest('[role=radiogroup]'); const k = r.name || g || r.closest('fieldset') || r.parentElement; groups.set(k, [...(groups.get(k) || []), r]); }
+  for (const els of groups.values()) {
+    const opts = els.map(e => own(e) || clean(e.innerText) || e.value), on = els.findIndex(e => e.checked || e.getAttribute('aria-checked') === 'true');
+    push(els, 'radio', groupLabel(els), { options: opts, value: on < 0 ? '' : opts[on], multi: true });
+  }
+  const boxes = all(document, 'input[type=checkbox],[role=checkbox]').filter(e => usable(e) && labelShown(e)), sets = new Map();
+  for (const c of boxes) {
+    const g = c.closest('fieldset,[role=group]'); let k = c;
+    if (g && boxes.filter(b => g.contains(b)).length > 1 && !g.querySelector('input:not([type=checkbox]):not([type=hidden]),select,textarea')) k = g;
+    else if (c.name && boxes.filter(b => b.name === c.name).length > 1) k = c.name;
+    sets.set(k, [...(sets.get(k) || []), c]);
+  }
+  for (const els of sets.values()) {
+    const isOn = e => e.checked || e.getAttribute('aria-checked') === 'true';
+    if (els.length > 1) { const opts = els.map(e => own(e) || e.value); push(els, 'checks', groupLabel(els), { options: opts, value: opts.filter((_, i) => isOn(els[i])).join(' | '), multi: true }); }
+    else push(els, 'check', own(els[0]) || around(els[0]), { value: isOn(els[0]) ? 'yes' : '' });
+  }
+  for (const el of all(document, 'input,select,textarea,[role=combobox],button[aria-haspopup=listbox],[role=button][aria-haspopup=listbox],[contenteditable=true]')) {
+    if (seen.has(el) || !usable(el)) continue;
+    const type = el.tagName === 'INPUT' ? (el.type || 'text') : el.tagName.toLowerCase();
+    if (['hidden', 'submit', 'button', 'image', 'reset', 'radio', 'checkbox', 'search'].includes(type) && !(type === 'button' && el.hasAttribute('aria-haspopup'))) continue;
+    if (type === 'file') {
+      const g = el.closest('[role=group],fieldset'), dull = t => !t || /^(attach|upload|browse|choose|select|drop)\b.{0,25}$/i.test(t);
+      const gl = g ? byId(g, g.getAttribute('aria-labelledby')) || clean(g.querySelector('legend')?.innerText) : '';
+      push([el], 'file', !dull(own(el)) ? own(el) : gl || (dull(around(el, [])) ? '' : around(el, [])) || own(el) || el.name,
+        { value: [...(el.files || [])].map(f => f.name).join(', '), accept: el.accept || '' }); continue;
+    }
+    const inner = el.querySelector?.('input[role=combobox],input[aria-autocomplete]'); if (inner) continue;
+    if (!shown(el) || el.readOnly && !el.hasAttribute('aria-haspopup') && el.getAttribute('role') !== 'combobox') continue;
+    if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
+    const label = own(el) || around(el) || el.getAttribute('placeholder') || el.name || '';
+    if (type === 'select') {
+      push([el], 'select', label, { options: [...el.options].filter(o => o.value !== '' && !/^(select|choose|please select|--)/i.test(clean(o.text))).map(o => clean(o.text)).filter(Boolean).slice(0, 400),
+        value: el.selectedIndex >= 0 && el.value !== '' && !/^(select|choose|please select|--)/i.test(clean(el.options[el.selectedIndex].text)) ? clean(el.options[el.selectedIndex].text) : '' }); continue;
+    }
+    const isCombo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || el.getAttribute('aria-autocomplete') === 'list' || !!el.list;
+    if (isCombo) {
+      const shell = el.closest('[class*=control]') || el.parentElement;
+      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) : clean(el.innerText);
+      if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
+      push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
+    }
+    const kind = { password: 'password', email: 'email', tel: 'tel', url: 'url', number: 'number', date: 'date', month: 'month', textarea: 'textarea' }[type] || (el.isContentEditable ? 'textarea' : 'text');
+    push([el], kind, label, { value: kind === 'password' ? (el.value ? '(set)' : '') : (el.value ?? clean(el.innerText)) || '' });
+  }
+  const order = new Map(all(document, '[data-lulu]').map((e, i) => [e.getAttribute('data-lulu').replace(/-\d+$/, m => /^.*-\d+-\d+$/.test(e.getAttribute('data-lulu')) ? '' : m), i]));
+  return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+}
+"""
+
+BUTTONS_JS = r"""
+(prefix) => { const out = []; let n = 0;
+  const all = (root, acc = []) => { for (const el of root.querySelectorAll('*')) { if (el.matches('button,a,[role=button],input[type=submit],input[type=button]')) acc.push(el); if (el.shadowRoot) all(el.shadowRoot, acc); } return acc; };
+  for (const el of all(document)) { if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); if (!text || text.length > 60) continue;
+    const id = prefix + (n++); el.setAttribute('data-lulu-btn', id);
+    let sec = ''; for (let p = el; p && !sec; p = p.parentElement) for (let s = p.previousElementSibling; s && !sec; s = s.previousElementSibling) { const h = s.matches('h1,h2,h3,h4,[role=heading],legend') ? s : [...s.querySelectorAll('h1,h2,h3,h4,[role=heading]')].pop(); if (h) sec = h.innerText.trim().slice(0, 80); }
+    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit' });
+  } return out; }
+"""
+
+DOES = [   # first match wins
+    ("social", r"\b(google|linkedin|facebook|apple|microsoft|indeed|github|seek)\b"),
+    ("back", r"^(back|previous|cancel|close|save (for|and finish) later|delete|remove|withdraw|discard)\b"),
+    ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b"),
+    ("create", r"^(create|register|sign ?up)\b.*|\bcreate (an |your )?account\b|^join\b"),
+    ("sign_in", r"^(sign|log) ?in\b"),
+    ("next", r"^(next|continue|proceed|save (and|&) (continue|next)|save & continue|review( (my |your )?application)?|go to next.*|start( (my |your )?application)?|begin|confirm and continue|verify( (code|email))?)\b"),
+    ("add", r"^(\+ ?)?add( another| new)?\b"),
+    ("apply", r"^(apply|i'm interested|start applying|quick apply|easy apply)\b|^apply (now|manually|for|here|online|to)\b|^use my last application$"),
+]
+
+
+def does(text: str) -> str:
+    t = re.sub(r"[→›»>←]+", "", text).strip().lower()
+    return next((k for k, rx in DOES if re.search(rx, t)), "")
+
+
+def _frames(page):
+    for i, fr in enumerate(page.frames):
+        if fr.is_detached() or re.search(r"recaptcha|hcaptcha|challenges\.cloudflare|doubleclick|googletagmanager", fr.url):
+            continue
+        yield i, fr
+
+
+def read(page) -> list[dict]:
+    out = []
+    for i, fr in _frames(page):
+        try:
+            out += [{**f, "frame": i} for f in fr.evaluate(SCAN_JS, f"f{i}-")]
+        except Exception:                                  # a frame that went away while reading
+            continue
+    return out
+
+
+def buttons(page) -> list[dict]:
+    out = []
+    for i, fr in _frames(page):
+        try:
+            out += [{**b, "frame": i, "does": does(b["text"])} for b in fr.evaluate(BUTTONS_JS, f"b{i}-")]
+        except Exception:
+            continue
+    return out
+
+
+def press(page, button: dict) -> None:
+    page.frames[button["frame"]].locator(f'[data-lulu-btn="{button["id"]}"]').click(timeout=8000)
+
+
+def problems(page) -> list[str]:
+    js = r"""() => [...document.querySelectorAll('[role=alert],[aria-live=assertive],[class*=error i],[data-automation-id*=error i]')]
+        .filter(e => e.getClientRects().length).map(e => e.innerText.replace(/\s+/g, ' ').trim()).filter(t => t && t.length < 300)"""
+    out = [f"{f['label'][:80]}: {f['error']}" for f in read(page) if f["error"]]
+    for _, fr in _frames(page):
+        try:
+            out += fr.evaluate(js)
+        except Exception:
+            pass
+    return list(dict.fromkeys(out))[:12]
+
+
+# ---------------------------------------------------------------- answering one question
+def _loc(page, f: dict, k: int | None = None):
+    return page.frames[f["frame"]].locator(f'[data-lulu="{f["id"]}{"" if k is None else f"-{k}"}"]')
+
+
+def _options_open(page, f: dict) -> list[tuple[str, object]]:
+    """Options of the dropdown that is open now: (text, locator)."""
+    fr = page.frames[f["frame"]]
+    ctl = _loc(page, f)
+    for sel in filter(None, [f'[id="{c}"] [role=option]' if (c := ctl.get_attribute("aria-controls") or ctl.get_attribute("aria-owns")) else "",
+                             "[role=option]", "[role=listbox] li", ".pac-item"]):
+        loc = fr.locator(sel)
+        seen = loc.evaluate_all("els => els.map((e, i) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' ? [i, e.innerText] : null).filter(Boolean)")
+        texts = [(" ".join((t or "").split()), loc.nth(i)) for i, t in seen]        # a page can hold other lists, hidden
+        texts = [(t, l) for t, l in texts if t and not re.match(r"(no (results|options|matches)|loading)", t, re.I)]
+        if texts:
+            return texts[:400]
+    return []
+
+
+def _wait_options(page, f: dict, seconds: float) -> list[tuple[str, object]]:
+    end = time.time() + seconds
+    while time.time() < end:
+        if (o := _options_open(page, f)):
+            return o
+        page.wait_for_timeout(120)
+    return []
+
+
+def options_of(page, f: dict) -> list[str]:
+    """What a custom dropdown offers (opens it, reads it, closes it)."""
+    if f["options"] or f["kind"] != "combo":
+        return f["options"]
+    try:
+        _loc(page, f).click(timeout=4000)
+        got = [t for t, _ in _wait_options(page, f, 1.5)]
+        page.keyboard.press("Escape")
+        return got
+    except Exception:
+        return []
+
+
+def _pick(page, f: dict, i: int) -> None:
+    """Tick option i of a radio/checkbox group; many are hidden behind a styled label."""
+    loc = _loc(page, f, i)
+    try:
+        loc.check(timeout=1500) if loc.evaluate("e => e.tagName") == "INPUT" else loc.click(timeout=1500)
+    except Exception:
+        loc.evaluate("e => (e.closest('label') || (e.id && e.getRootNode().querySelector(`label[for=\"${CSS.escape(e.id)}\"]`)) || e).click()")
+
+
+def fill(page, f: dict, value, choose) -> str:
+    """Answer one field. choose(value, options) -> index or None. Returns "" when the page shows the
+    answer afterwards, else what went wrong."""
+    kind, val = f["kind"], value if isinstance(value, str) else ""
+    try:
+        if kind == "file":
+            _loc(page, f).set_input_files([str(v) for v in (value if isinstance(value, list) else [value])])
+            return ""
+        if kind == "check":
+            loc, want = _loc(page, f), val.lower() in ("yes", "true", "agree")
+            if want != bool(f["value"]):
+                try:
+                    loc.click(timeout=1500)
+                except Exception:
+                    loc.evaluate("e => (e.closest('label') || e).click()")
+            return ""
+        if kind in ("radio", "choice", "checks"):
+            want = value if isinstance(value, list) else [v for v in val.split(" | ")] if kind == "checks" else [val]
+            for w in want:
+                i = choose(w, f["options"])
+                if i is None:
+                    return f"no option matches '{w}'"
+                if f["options"][i] in f["value"].split(" | "):
+                    continue
+                _loc(page, f, i).click(timeout=3000) if kind == "choice" else _pick(page, f, i)
+            return ""
+        if kind == "select":
+            i = choose(val, f["options"])
+            if i is None:
+                return f"no option matches '{val}'"
+            _loc(page, f).select_option(label=f["options"][i], timeout=4000)
+            return ""
+        if kind == "combo":
+            return _fill_combo(page, f, val, choose)
+        loc = _loc(page, f)
+        if kind in ("date", "month"):
+            loc.fill(val[:7] if kind == "month" else val, timeout=4000)
+        else:
+            text = val[:f["max"]] if f.get("max") else val
+            loc.fill(text, timeout=4000)
+            got = loc.evaluate("e => e.value ?? e.innerText")
+            if kind != "password" and _bare(got) != _bare(text):       # input masks (phones, dates) want real keys
+                loc.fill("", timeout=2000)
+                loc.press_sequentially(text, delay=15)
+                got = loc.evaluate("e => e.value ?? e.innerText")
+                if _bare(got) != _bare(text) and not (kind == "tel" and _bare(got)[-10:] == _bare(text)[-10:]):
+                    return f"the page kept '{got[:40]}'"
+        loc.blur()
+        return ""
+    except Exception as e:
+        return f"{type(e).__name__}"
+
+
+def _bare(s: str) -> str:
+    return re.sub(r"\W+", "", str(s or "")).lower()
+
+
+def _fill_combo(page, f: dict, val: str, choose) -> str:
+    loc = _loc(page, f)
+    loc.click(timeout=4000)
+    opts = _wait_options(page, f, 1.0)
+    i = choose(val, [t for t, _ in opts]) if opts else None
+    if i is None and f.get("typing"):                       # search as you type: full, then shorter
+        for q in dict.fromkeys([val, val.split(",")[0], val.split(" (")[0].split()[0] if val.split() else val]):
+            loc.fill("", timeout=2000)
+            loc.press_sequentially(q, delay=20)
+            page.wait_for_timeout(250)
+            opts = _wait_options(page, f, 2.0)
+            i = choose(val, [t for t, _ in opts]) if opts else None
+            if i is None and opts and len(opts) == 1 and _bare(q) in _bare(opts[0][0]):
+                i = 0
+            if i is not None:
+                break
+    if i is None:
+        page.keyboard.press("Escape")
+        if f.get("typing") and not opts:                      # free text allowed (a school not in the list)
+            loc.fill(val, timeout=2000)
+            loc.blur()
+            return "" if loc.input_value() == val else f"nothing in the list matches '{val}'"
+        return f"nothing in the list matches '{val}'"
+    text, target = opts[i]
+    target.click(timeout=4000)
+    page.wait_for_timeout(120)
+    now = next((x for x in read(page) if x["id"] == f["id"]), None)
+    return "" if not now or now["value"] and _bare(now["value"])[:12] in _bare(text) or _bare(text)[:12] in _bare((now or {}).get("value", "")) \
+        else f"the list closed without choosing '{text}'"
+# Cups_Y1106

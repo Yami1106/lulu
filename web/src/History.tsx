@@ -35,7 +35,7 @@ function group(t: number): string {
 }
 
 /** The desktop sidebar's list of recent chats, like a chat app: newest on top, the open one highlighted. */
-export function RecentChats({ tick, busy, onOpen, phone = false }: { tick: unknown; busy: boolean; onOpen: () => void; phone?: boolean }) {
+export function RecentChats({ tick, working, onOpen, phone = false }: { tick: unknown; working: Record<string, 'working' | 'waiting'>; onOpen: () => void; phone?: boolean }) {
   const { chats, current, refresh } = useChats(tick)
   const [confirm, setConfirm] = useState('')
   const [err, setErr] = useState('')
@@ -60,14 +60,17 @@ export function RecentChats({ tick, busy, onOpen, phone = false }: { tick: unkno
             {head && <div className="px-2.5 pt-3 pb-1 text-[12.5px] font-medium text-faint">{g}</div>}
             <div className={`group relative flex items-center rounded-md transition-colors duration-150 ${active ? 'bg-raised' : 'hover:bg-raised/60'}`}>
               {active && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-accent" />}
-              <button disabled={busy && !active} onClick={() => active ? onOpen() : act('/api/chats/open', c.id)}
+              <button onClick={() => active ? onOpen() : act('/api/chats/open', c.id)}
                 title={`${c.title}\n${ago(c.updated)} · ${c.messages} message${c.messages === 1 ? '' : 's'}`}
                 className={`flex-1 min-w-0 text-left px-2.5 truncate disabled:opacity-50 ${phone ? 'h-11 text-[16.5px]' : 'h-8 text-[14.5px]'} ${active ? 'text-ink' : 'text-ink-2'}`}>
                 {c.title}</button>
-              {confirm === c.id
-                ? <button onClick={() => act('/api/chats/delete', c.id)} disabled={busy}
+              {working[c.id] && !active && (
+                <span className={`shrink-0 mr-1.5 text-[12.5px] ${working[c.id] === 'waiting' ? 'text-accent' : 'text-mute'}`}>
+                  {working[c.id] === 'waiting' ? 'Needs you' : 'Working…'}</span>)}
+              {working[c.id] ? null : confirm === c.id
+                ? <button onClick={() => act('/api/chats/delete', c.id)}
                     className="shrink-0 mr-1 h-6 px-1.5 rounded text-[13px] text-bad hover:bg-bad/10">Delete?</button>
-                : <button onClick={() => setConfirm(c.id)} disabled={busy} aria-label={`Delete "${c.title}"`}
+                : <button onClick={() => setConfirm(c.id)} aria-label={`Delete "${c.title}"`}
                     className={`shrink-0 mr-1 size-6 grid place-items-center rounded text-faint hover:text-bad ${phone ? 'opacity-60' : 'opacity-0'} group-hover:opacity-100 focus:opacity-100 transition-opacity duration-150`}>
                     <Icon icon={Delete02Icon} size={13} /></button>}
             </div>

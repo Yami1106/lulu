@@ -7,6 +7,9 @@ answering by itself (and getting wrong): handing over a document, and academic q
   - academics(): a question about grades, GPA, subjects, semesters, school marks, certificates or
     letters -> academic_records first; the chat model then answers from what it returned, so it
     can't make numbers or dates up.
+  - needs(): which tools, and whether the owner's profile, a message calls for. The small model was
+    shown every tool and the whole profile each time, so it recited the profile or used a tool for
+    plain questions ("how are you"). Now a general question gets neither.
 Emails and documents to write are lulu/compose.py.
 """
 from __future__ import annotations
@@ -24,18 +27,44 @@ _NOT_ACADEMIC = re.compile(r"\b(write|draft|compose|rewrite|e-?mail|mail|calenda
                            r"resume|cover letter|cv)\b", re.I)
 
 
+# Questions about the world, not about the owner's own records, even when they say "course" or "degree".
+_GENERAL = re.compile(r"^\W*(?:(?:hey|hi|ok|okay|so|and|please|lulu|can you|could you)\W+)*(?:explain|define|translate|what(?:'s| is| are| does| do) (?:an?|the difference|the best|masters?|most)\b|"
+                      r"how (?:do|does|can|could|should|would|to|is|are)\b|is it\b|are there\b|should i\b|why\b|give me (?:some |a few |\w+ )?(?:ideas|tips|advice|examples)|"
+                      r"(?:share|suggest|recommend) (?:some|a few|tips)|tips\b)", re.I)
+_OWN = re.compile(r"\b(my|mine|me|i|i've|i'm|myself)\b", re.I)
+_HARD = re.compile(r"\b(s?c?gpa|sgpa|semester ?\d|sem ?\d|lors?|10th|12th|marks?|transcripts?|grade card)\b", re.I)
+
+
 def document(user: str, has_attachments: bool = False) -> tuple[str, dict] | None:
     if has_attachments or not library.asked_for([user]):
         return None
     query = user if library.find(user) else re.sub(r"\b(\w{3,}?)s\b", r"\1", user)   # "grade cards"
-    if not library.find(query):
+    found = library.find(query)
+    if not found or not _names_it(query, found[0]):
         return None
     every = bool(re.search(r"\b(all|every|each)\b", user, re.I))
     return "send_document", {"query": query, "all": every}
 
 
+def _names_it(query: str, doc: dict) -> bool:
+    """Most of what they asked for must be in the document's name: one shared word isn't a request."""
+    words = {w for w in library._words(query) if len(w) > 2 and w not in _FILLER}
+    if not words:
+        return False
+    have = set(library._words(f"{doc['title']} {doc['kind']} {doc.get('also', '')}"))
+    hit = sum(any(w == h or len(w) > 3 and h.startswith(w) or len(h) > 3 and w.startswith(h) for h in have) for w in words)
+    return hit / len(words) > 0.5
+
+
+_FILLER = set("lulu hey could would will may have provide export fetch hand pull just now here again back also only overall full complete latest "
+              "current official real original it that this those these one ones from for with thank thanks quick send give email mail".split())
+
+
 def academics(user: str, has_attachments: bool = False) -> tuple[str, dict] | None:
     if has_attachments or not _ACADEMIC.search(user) or _NOT_ACADEMIC.search(user):
+        return None
+    short_lookup = len(user.split()) <= 5 and _HARD.search(user)          # "cgpa?", "sem 5 grades"
+    if _GENERAL.search(user) or not (_OWN.search(user) or short_lookup):
         return None
     low = user.lower()
     section = ("letters" if re.search(r"\b(lors?|recommendation|letters?)\b", low) else
@@ -45,6 +74,44 @@ def academics(user: str, has_attachments: bool = False) -> tuple[str, dict] | No
                "undergraduate" if re.search(r"\b(undergrad\w*|b\.? ?tech|bachelor'?s?|srm|semesters?|sem ?\d|"
                                             r"sgpa|subjects?|courses?)\b", low) else "summary")
     return "academic_records", {"section": section, "query": user}
+
+
+_GROUPS = [   # (pattern on the message, tools it may need, does it need the profile?)
+    (r"\b(rewrite|reword|rephrase|draft|compose|write|proofread|polish|make (this|it|that) sound|e-?mails?|mail|cover letter|statement of purpose|sop)\b",
+     ("rewrite_in_my_style", "draft_in_my_style"), True),
+    (r"\b(calendar|schedule|meeting|appointments?|events?|remind|reschedule|free (on|at|this|next)|busy (on|this|next)|(what'?s|what do i have) (on|today|tomorrow))\b",
+     ("add_calendar_events", "calendar_events", "calendar_change", "calendar_delete"), False),
+    (r"\b(jobs?|internships?|openings?|positions?|vacanc\w+|appl(y|ied|ying|ications?)|recruiters?|tracker|https?://\S+)\b",
+     ("scan_jobs", "apply_to", "list_applications"), True),
+    (r"\b(last (time|week|chat)|earlier|previous(ly)?|before|we (decided|discussed|talked|agreed)|you (said|told|wrote)|remember when|other chat|yesterday)\b", ("recall_past_chats",), False),
+    (r"\b(remember|don'?t forget|note that|keep in mind|save this)\b", ("remember",), False)]
+_GROUPS = [(re.compile(p, re.I), t, prof) for p, t, prof in _GROUPS]
+_ABOUT_OWNER = re.compile(r"\b(about me|who am i|my (name|profile|background|experience|projects?|skills?|research|publications?|papers?|resume|cv|visa|status|address|phone|e-?mail|"
+                          r"links?|portfolio|github|linkedin|interests?|work|university|school|degrees?|major|goals?|strengths?|weakness\w*|qualifications?|education)|"
+                          r"(do|did|am|have|should|can|would) i\b.{0,60}\b(qualif\w+|fit|eligible|experience|good enough|publish\w*|work(ed)?|stud(y|ied)|graduate)|introduce (me|myself))\b", re.I)
+_FOLLOW = re.compile(r"^\W*(yes|yeah|yep|no|ok(ay)?|sure|do it|go ahead|the (first|second|third|last|other)|that one|this one|both|all|again|and\b|also\b|what about|how about|"
+                     r"make it|change it|shorter|longer|it\b|e\d+\b)", re.I)
+
+
+def needs(user: str, before: str = "", has_attachments: bool = False) -> tuple[set[str], bool]:
+    """(tool names, wants the profile) for this message. A short follow-up ("yes", "the second one")
+    also keeps what the message before it needed."""
+    tools: set[str] = set()
+    profile = bool(_ABOUT_OWNER.search(user))
+    general = bool(_GENERAL.search(user)) and not re.search(r"\b(my|mine)\b", user, re.I)
+    if not general:
+        for rx, names, prof in _GROUPS:
+            if rx.search(user):
+                tools |= set(names)
+                profile = profile or prof
+    if academics(user, has_attachments):
+        tools.add("academic_records")
+    if library.asked_for([user]):
+        tools |= {"send_document", "academic_records"}
+    if before and not general and (_FOLLOW.search(user) or len(user.split()) <= 3):
+        t, p = needs(before)
+        tools, profile = tools | t, profile or p
+    return tools, profile
 
 
 def document_reply(out: str) -> str:

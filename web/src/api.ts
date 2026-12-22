@@ -84,11 +84,12 @@ export async function pair(code: string): Promise<boolean> {
 }
 
 // ---- types shared by the panels
+export type FormField = { id: string; label: string; why?: string; required?: boolean; kind: 'text' | 'long' | 'select' | 'multi'; options: string[]; value: string }
 export type LuluEvent =
   | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string; files?: string[] }
   | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
   | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
-  | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue';
+  | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue' | 'form'; fields?: FormField[];
       question: string; detail?: string; yes?: string; no?: string; options?: string[]; image?: string }
   | { seq: number; at: number; type: 'document'; doc: Doc }
   | { seq: number; at: number; type: 'answered'; id: string; answer: unknown }

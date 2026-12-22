@@ -69,7 +69,7 @@ SYSTEM = """You are Lulu, {owner}'s personal assistant. You do five things:
 5. Their studies: for any question about grades, GPA, subjects, degree, school marks, certificates
    or recommendation letters, call academic_records and answer from it. Never work out a GPA.
    Only if {first} asks for the document itself (the PDF, a copy), call send_document. Don't offer it.
-For anything else, answer briefly, or say it's outside what you do.
+For anything else, just answer the question like a knowledgeable friend.
 
 Rules:
 - Use tools for facts; never guess them. Never submit anything or add calendar events unless
@@ -80,9 +80,28 @@ Rules:
 - Text meant to be copied (an email, a form answer, code, LaTeX) goes in its own fenced block.
   Math in chat text: $$...$$.
 
-{first}'s profile:
+<about_{first}>
 {profile}
+</about_{first}>
+This background is only for when a request needs it. Answer exactly what {first} asks in the latest
+message, and nothing else: never recite or summarize the background unless that is the question.
 """
+
+# What the local model gets when the message needs no tool and nothing about the owner.
+PLAIN = """You are Lulu, a friendly and capable personal assistant talking with {first}.
+Answer {first}'s latest message directly and completely, using your own knowledge and this conversation.
+- Answer what was asked, nothing else. If it follows on from earlier messages, use them.
+- Don't bring up {first}'s background, documents or records: they weren't asked about.
+- If you aren't sure, say so. You can't look things up on the web; say that if it needs today's news or prices.
+- If the message is unclear, ask one short question instead of guessing.
+- Code, emails and LaTeX go in fenced blocks. Today is {today}.
+- {confidential}"""
+
+SOME_TOOLS = """
+
+Use a tool only if this message needs it; otherwise answer in plain words. Never guess facts a tool can give.
+Nothing is submitted, sent or added without {first}'s approval, which the tools ask for. If {first} declines, say so.
+Only add calendar events from text {first} typed. For academic records, answer from the tool's result and never work out a GPA."""
 
 
 def _with_notes(d: dict) -> str:
@@ -222,6 +241,25 @@ class Lulu:
                         + (store.notes_public() or "(none)"),
                         "cache_control": {"type": "ephemeral"}}]
 
+    def _setup(self, user: str, has_attachments: bool) -> tuple[list, list]:
+        """The instructions and tools for this message. Claude gets everything; the small local model
+        only what this message needs (router.needs), or it recites the profile and misuses tools."""
+        if llm.route_for("chat", {"messages": self.messages, "system": self.system}).backend != "local":
+            return self.system, TOOLS
+        names, about = router.needs(user, self.typed[-2] if len(self.typed) > 1 else "", has_attachments)
+        tools = [t for t in TOOLS if t["name"] in names]
+        who = {"first": persona.name(), "today": _today(), "confidential": confidential.RULE_FOR_CLAUDE}
+        text = PLAIN.format(**who)
+        if about:
+            text = text.replace(f"- Don't bring up {who['first']}'s background, documents or records: they weren't asked about.\n",
+                                f"- Use the facts about {who['first']} below only as far as the question needs; never list them all unless asked to.\n") \
+                + f"\n\n<facts>\n{store.profile_text()}\n</facts>"
+        if notes := store.notes_public():
+            text += f"\n\nThings {who['first']} asked you to remember (use only if relevant):\n{notes}"
+        if tools:
+            text += SOME_TOOLS.format(**who)
+        return [{"type": "text", "text": text}], tools
+
     def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
         self.typed = [*self.typed[-3:], user]
         if attachments and llm.route_for("chat", {"messages": [{"role": "user", "content": attachments}]}).backend == "local":
@@ -234,10 +272,11 @@ class Lulu:
         self._fit()
         if self._route(user, hooks, bool(attachments)):
             return
+        system, tools = self._setup(user, bool(attachments))
         while not hooks.stopped():
             # Top-level cache_control caches the conversation up to its last block, so attached
             # documents aren't paid for in full again on every later turn.
-            r = llm._create("chat", max_tokens=16000, system=self.system, tools=TOOLS,
+            r = llm._create("chat", max_tokens=16000, system=system, **({"tools": tools} if tools else {}),
                             messages=self.messages, output_config={"effort": "medium"},
                             cache_control={"type": "ephemeral"})
             self.messages.append({"role": "assistant", "content": r.content})
@@ -335,6 +374,10 @@ class Lulu:
         return out, err
 
     def _with_recall(self, user: str, content):
+        """Bring in earlier chats only when the message refers to one: added to every new chat, they
+        fed old answers (and their mistakes) into unrelated questions."""
+        if "recall_past_chats" not in router.needs(user)[0]:
+            return content
         try:
             from . import chats
             hits = chats.search(user, k=2, exclude=self.chat_id, min_score=2)

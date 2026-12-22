@@ -28,6 +28,45 @@ def test_detect():
     print("detect ok: file requests -> send_document, questions -> academic_records")
 
 
+def test_needs():
+    """Plain questions get no tools and no profile; real requests get only their own (2026-12-22: she
+    recited the profile for everything and answered a Python question with a certificate)."""
+    docs = [*DOCS, {**DOCS[0], "id": "b2", "title": "Provisional and migration certificates with final grade cards", "also": "provisional degree"}]
+    with mock.patch.object(router.library, "listing", return_value=docs):
+        for q in ("What is the capital of Australia?", "hey lulu how are you", "Explain what a Kalman filter does", "what does a masters thesis usually need?",
+                  "how do I file my taxes as a student?", "is it a good idea to take 4 courses in one semester?", "give me three ideas for dinner", "tell me a joke",
+                  "translate 'see you at school' to Spanish", "I need help with a file in python, how do I read it?", "what's the difference between lidar and a depth camera?"):
+            assert router.needs(q) == (set(), False), (q, router.needs(q))
+            assert router.document(q) is None and router.academics(q) is None, q
+        for q in ("can you open a file in python and get the final line", "share a report on SLAM", "I want a document template", "give me the file format", "I need a certificate for my SSL server"):
+            assert router.document(q) is None, q
+        for q in ("send me my provisional certificate", "give me my undergraduate transcript", "can I get the provisional certificate pdf"):
+            assert router.document(q), q
+        for q, tool, about in [("what internships should I apply to", "scan_jobs", True), ("what do I have on my calendar tomorrow", "calendar_events", False),
+                               ("remember that I prefer mornings", "remember", False), ("what did we decide last week", "recall_past_chats", False), ("what is my cgpa", "academic_records", False)]:
+            tools, p = router.needs(q)
+            assert tool in tools and p == about, (q, tools, p)
+        assert router.needs("what are my research interests?") == (set(), True)
+        assert "calendar_events" in router.needs("yes, the second one", "move my meeting on friday")[0]          # follow-ups keep their tools
+        assert router.needs("how are you", "move my meeting on friday") == (set(), False)
+    print("needs ok: general questions get no profile, tools or documents; follow-ups keep theirs")
+
+
+def test_prompt():
+    """What the local model is really sent."""
+    sent = []
+    def create(task, **kw):
+        sent.append(kw); return mock.Mock(content=[mock.Mock(type="text", text="ok")], stop_reason="end_turn", usage=None)
+    with mock.patch.object(chat.store, "profile_text", return_value="PROFILE-SECRET"), mock.patch.object(chat.store, "notes_public", return_value=""), \
+         mock.patch.object(chat.llm, "_create", create), mock.patch.object(chat.llm, "text_of", lambda r: "ok"), \
+         mock.patch.object(chat.llm, "route_for", return_value=mock.Mock(backend="local")), mock.patch("lulu.chats.search", side_effect=AssertionError("no old chats")):
+        lulu = chat.Lulu()
+        lulu.turn("What is the capital of Australia?", Hooks()); lulu.turn("what are my research interests?", Hooks()); lulu.turn("tell me a joke", Hooks())
+    has = ["PROFILE-SECRET" in repr(kw["system"]) for kw in sent]
+    assert has == [False, True, False] and not any(kw.get("tools") for kw in sent), has
+    print("prompt ok: the profile is only sent with questions about the owner")
+
+
 class Hooks(chat.Hooks):
     def __init__(self):
         self.said = []
@@ -52,7 +91,7 @@ def test_chat():
 
 
 def main():
-    test_detect(); test_chat()
+    test_detect(); test_needs(); test_prompt(); test_chat()
     print("ALL ROUTER TESTS PASSED")
 
 

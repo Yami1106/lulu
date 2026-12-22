@@ -65,7 +65,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     { id: 'remember', group: 'Ask Lulu', label: 'Remember something…', run: () => fill('Remember: ') },
     ...NAV.map(n => ({ id: `go-${n.id}`, group: 'Go to', label: n.label, hint: `${MOD} ${n.key}`, run: () => setView(n.id) })),
     { id: 'go-settings', group: 'Go to', label: 'Settings', hint: `${MOD} ,`, run: () => setView('settings') },
-    { id: 'new', group: 'Conversation', label: 'New conversation', run: () => { if (!lulu.busy) lulu.newChat() } },
+    { id: 'new', group: 'Conversation', label: 'New conversation', run: () => { void lulu.newChat() } },
     ...(lulu.busy ? [{ id: 'stop', group: 'Conversation', label: 'Stop the current task', hint: 'Esc', run: () => lulu.abort() }] : []),
   ], [run, fill, lulu])
 
@@ -159,7 +159,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
             {lulu.busy && <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono text-[14px]" />}
             {!lulu.online && <span className="text-warn text-[14px]">reconnecting…</span>}
           </div>
-          <button disabled={lulu.busy} onClick={() => { lulu.newChat(); setView('chat') }} aria-label="New chat"
+          <button onClick={() => { void lulu.newChat(); setView('chat') }} aria-label="New chat"
             className="size-11 grid place-items-center text-ink-2 disabled:opacity-40">
             <Icon icon={PencilEdit02Icon} size={21} /></button>
         </div>
@@ -201,7 +201,7 @@ function Sidebar({ view, go, lulu, status, badge, onSearch, phone = false }: {
           GPA <CountUp to={status.gpa} decimals={2} duration={0.8} /></span>}
       </div>
       <div className="shrink-0 flex flex-col gap-px p-2.5">
-        <button disabled={lulu.busy} onClick={() => { lulu.newChat(); go('chat') }}
+        <button onClick={() => { void lulu.newChat(); go('chat') }}
           className={`${row} flex items-center gap-2.5 px-2.5 rounded-md text-ink hover:bg-raised/60 disabled:opacity-40 transition-colors duration-150`}>
           <span className="size-[20px] -ml-[1px] grid place-items-center rounded-full bg-accent text-accent-ink"><Icon icon={PlusSignIcon} size={13} /></span>
           <span className="flex-1 text-left">New chat</span></button>
@@ -222,7 +222,7 @@ function Sidebar({ view, go, lulu, status, badge, onSearch, phone = false }: {
         ))}
       </div>
       <div className="shrink-0 px-5 pt-1 text-[12.5px] font-semibold tracking-wide uppercase text-faint">Recents</div>
-      <RecentChats tick={`${lulu.items.length}|${lulu.busy}|${lulu.loaded}`} busy={lulu.busy} onOpen={() => go('chat')} phone={phone} />
+      <RecentChats tick={`${lulu.items.length}|${lulu.busy}|${lulu.loaded}|${JSON.stringify(lulu.working)}`} working={lulu.working} onOpen={() => go('chat')} phone={phone} />
       <div className="shrink-0 p-2.5 flex flex-col gap-px border-t border-line">
         <div className="h-8 flex items-center gap-2 px-2.5 text-[13.5px]">
           {lulu.busy

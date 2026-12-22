@@ -4,11 +4,12 @@
 """
 import json
 import tempfile
+import threading
 import time
 from pathlib import Path
 from unittest import mock
 
-from lulu import chats, ollama, server
+from lulu import chats, ollama, server, ui
 
 
 class FakeLulu:
@@ -59,6 +60,46 @@ def main():
         s2.start_turn("and next week?"); _wait_idle(s2)                 # continue an old chat
         assert len(s2.lulu.messages) == 4
         assert chats.listing()[0]["id"] == first and chats.listing()[0]["messages"] == 2
+
+        # a new chat while another works: both run, each keeps its own messages and questions
+        gate = threading.Event()
+        class Slow(FakeLulu):
+            def turn(self, text, hooks, attachments=None):
+                if "slow" in text:
+                    self.said = ui.confirm("Submit?")        # asks in its own chat, from its own thread
+                    gate.wait(5)
+                super().turn(text, hooks, attachments)
+        ui.use_window(s2)
+        with mock.patch("lulu.chat.Lulu", Slow):
+            s2.new_conversation()
+            assert s2.start_turn("slow job"); slow = s2.current
+            while not slow.pending: time.sleep(0.01)
+            s2.new_conversation()
+            assert s2.current is not slow and not s2.busy and s2.working() == {slow.chat_id: "waiting"}
+            with mock.patch.object(server, "SESSION", s2):
+                assert server.state()["busy"], "the updater must see background work"
+            c, evs = s2.poll(99)
+            assert c is s2.current and evs == []
+            t0 = time.time()                                  # a window still on the old chat hears at once, not after a long wait
+            c, evs = s2.poll(0, slow.epoch)
+            assert c is s2.current and evs == [] and not c.busy and time.time() - t0 < 1
+            woke = []                                         # and one already waiting on a chat is woken by the switch
+            th = threading.Thread(target=lambda: woke.append(s2.poll(0, s2.epoch))); th.start(); time.sleep(0.1)
+            s2.new_conversation(); th.join(2)
+            assert woke and woke[0][0] is s2.current
+            assert s2.start_turn("quick question"); _wait_idle(s2)
+            assert [e["text"] for e in s2.events if e["type"] == "assistant"] == ["echo: quick question"]
+            quick = s2.chat_id
+            assert not any(e["type"] == "ask" for e in s2.events) and slow.busy
+            s2.open_conversation(slow.chat_id)                # back to it: still going, question still open
+            assert s2.current is slow and s2.busy
+            assert s2.answer(next(iter(slow.pending)), "yes")
+            s2.open_conversation(quick)
+            gate.set(); _wait_idle(slow)
+            assert slow.lulu.said is True and s2.working() == {}
+            assert any(e.get("text") == "echo: slow job" for e in chats.load(slow.chat_id)["events"])   # finished and saved unseen
+            chats.delete(slow.chat_id); chats.delete(quick)
+        ui.use_window(None)
 
         # an open question left by a crash is dropped on load
         d = json.loads((tmp / "chats" / f"{first}.json").read_text())

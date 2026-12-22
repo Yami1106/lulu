@@ -1,57 +1,35 @@
-"""Apply to a job or PhD posting, with one approval from you before anything is submitted.
+"""Apply to a job or PhD posting: fill the whole form, page after page, and submit it once you say yes.
 
-Flow:
-  1. Open the posting in Edge (your own browser profile for Lulu, so logins persist).
-  2. Lulu reads it and writes a plan: fit, concerns, cover letter, answers.
-  3. Lulu finds the form, fills every field it can from your profile, uploads files.
-  4. Lulu shows you WHERE it is applying and EVERY value it filled, plus anything it
-     could not answer. You fill those in the browser window yourself.
-  5. Only after you type "yes" does Lulu press Submit. Then it logs the tracker.
+Flow (decisions about facts: lulu/answers.py; working the page: lulu/forms.py; login: lulu/accounts.py):
+  1. Open the posting, read it, show you the plan. You say "Prepare it".
+  2. Find the form: press Apply, sign in or create an account with your saved job-site login (asked
+     once per site), go through every page with Next / Continue.
+  3. Known facts are filled by rule. Files are uploaded. Everything else on that page comes to you as
+     ONE card: questions only you can answer, and drafts for open questions, for you to edit. Lulu
+     remembers your answers and offers them next time.
+  4. At the last page you see WHERE it is going and EVERY answer. Only "Submit application" sends it.
 
-Lulu never enters passwords, never pays application fees, and never solves CAPTCHAs:
-it stops and lets you do those in the browser window.
-
-On the always-on server (no screen) the browser runs headless (issue #8): you review a
-screenshot of the filled form and every value in Lulu's app before it submits. Anything it
-can't do there (a login, an account, a CAPTCHA, questions it can't answer from your profile)
-stops it with the link and the open questions; answer them in the chat and it tries again
-with your answers (apply_to's `answers`), or finish that one yourself.
+Never: guess a personal fact, sign a declaration for you, pay a fee, solve a CAPTCHA, or press a
+submit button without that yes. A CAPTCHA, a rejected login or a dead end stops it with the link.
 """
 from __future__ import annotations
 
-import json
+import re
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import confidential, llm, store, ui
+from . import accounts, answers as facts, confidential, forms, llm, store, ui
 from .config import BROWSER_PROFILE, EDGE, PLAYWRIGHT_CHANNEL, RESUMES
 
-FIELDS_JS = """
-() => {
-  const out = [];
-  const els = document.querySelectorAll('input, select, textarea');
-  let n = 0;
-  for (const el of els) {
-    const type = (el.type || el.tagName).toLowerCase();
-    if (['hidden','submit','button','image','reset'].includes(type)) continue;
-    if (el.offsetParent === null && type !== 'file') continue;
-    const id = 'lulu-' + (n++);
-    el.setAttribute('data-lulu', id);
-    let label = '';
-    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) label = l.innerText; }
-    if (!label) { const l = el.closest('label'); if (l) label = l.innerText; }
-    if (!label) { const f = el.closest('fieldset, .field, .application-question, div');
-                  if (f) label = f.innerText.slice(0, 300); }
-    const opts = el.tagName === 'SELECT' ? [...el.options].map(o => o.text.trim()).filter(Boolean) : [];
-    out.push({id, type, name: el.name || '', label: label.trim().slice(0, 300),
-              placeholder: el.placeholder || '', required: el.required, options: opts.slice(0, 60),
-              value: type === 'checkbox' || type === 'radio' ? String(el.checked) : (el.value || '')});
-  }
-  return out;
-}
-"""
+MAX_PAGES = 25
+DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
+                  r"successfully (submitted|applied)|we('ve| have) received your|your application was", re.I)
+CLOSED = re.compile(r"no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
+EXISTS = re.compile(r"already (exists?|registered|in use|have an account|been used)", re.I)
 
 
 class Plan(BaseModel):
@@ -64,23 +42,15 @@ class Plan(BaseModel):
     should_apply: bool
 
 
-class FieldValue(BaseModel):
-    id: str                   # the lulu-N id of the field
-    action: str               # "fill" | "select" | "check" | "uncheck" | "upload_resume" | "upload_cover_letter"
-    value: str                # text to type, or option text to select ("" for checks/uploads)
-    label: str                # short human label for the summary
+class Draft(BaseModel):
+    answer: str
 
 
-class Question(BaseModel):
-    id: str
-    label: str
-    why: str                  # why Lulu can't answer it from your profile
+_ONE = threading.Lock()          # one browser profile: one application at a time, whichever chat asks
 
 
-class FillPlan(BaseModel):
-    values: list[FieldValue]
-    ask_user: list[Question]
-    is_application_form: bool
+class Stop(Exception):
+    """Something only the owner can do; carries what to tell them."""
 
 
 def _page_text(page, limit=15000) -> str:
@@ -121,37 +91,6 @@ Set should_apply false only if a concern rules him out.""", Plan, effort="high")
     return plan
 
 
-def make_fill_plan(fields: list[dict], plan: Plan, answers: str = "") -> FillPlan:
-    fill = llm.ask_json("apply",
-        f"""Fill this application form for the owner.
-{confidential.RULE_FOR_CLAUDE}
-
-<profile>
-{store.profile_text()}
-</profile>
-<grades>GPA {(store.load('grades') or {}).get('gpa')}</grades>
-<plan>{plan.model_dump_json()}</plan>
-<owner_answers>{answers or "(none)"}</owner_answers>
-<fields>
-{json.dumps(fields, ensure_ascii=False)}
-</fields>
-
-Rules:
-- Use only facts in the profile, plan, grades, or owner_answers (the owner's own answers to
-  this form's questions: use them for the matching fields). Never guess personal data.
-- Profile values that are null (date of birth, gender, race, disability, pronouns, TOEFL)
-  go in ask_user, not values. So does anything else you cannot answer truthfully.
-- For select fields, `value` must be one of that field's options, copied exactly.
-- Resume file inputs -> action upload_resume. Cover letter file inputs -> upload_cover_letter.
-  A cover-letter textarea -> fill with the plan's cover letter.
-- Skip fields that are already correctly filled, and search boxes or newsletter opt-ins.
-- Never put passwords or payment details anywhere.
-- Set is_application_form false if these fields are not an application (e.g. a login page).""",
-        FillPlan, effort="medium")
-    confidential.assert_clean(" ".join(v.value for v in fill.values), "A form answer")
-    return fill
-
-
 def _read(p: Path) -> str:
     if confidential.is_confidential(str(p)) and not confidential.allow_read(str(p)):
         return ""
@@ -185,57 +124,432 @@ def _cover_letter_pdf(text: str, plan: Plan) -> Path:
     return out
 
 
-def _fill(page, plan: FillPlan, resume_pdf: Path, cover_pdf: Path) -> list[str]:
-    done = []
-    for v in plan.values:
-        loc = page.locator(f'[data-lulu="{v.id}"]')
+# ---------------------------------------------------------------- open questions and suggestions
+def draft_answer(question: str, plan: Plan, posting: str, limit: int = 0) -> str:
+    """A first draft for "Why us?" / "Describe a project", from true facts only. The owner edits it."""
+    from . import purpose
+    try:
+        text = llm.ask_json("apply", f"""Answer this job application question for the owner, in first person.
+<question>{question}</question>
+<job>{plan.role} at {plan.company}</job>
+<posting>{posting[:3000]}</posting>
+<true_facts>
+{purpose.owner_facts()}
+</true_facts>
+Answer the question directly in 60 to 120 words, plain and specific. Use only the true facts: never invent
+experience, numbers, or feelings about products not in the posting. If the facts don't cover what is asked,
+return an empty answer.""", Draft, effort="medium", private=True, max_tokens=1500).answer.strip()
+    except Exception:
+        return ""
+    if confidential.is_confidential(text):
+        return ""
+    known = set(re.findall(r"\d+(?:\.\d+)?", purpose.owner_facts() + question + posting))
+    if any(n not in known for n in re.findall(r"\d+(?:\.\d+)?", text)):
+        text = " ".join(s for s in re.split(r"(?<=[.!?])\s+", text) if all(n in known for n in re.findall(r"\d+(?:\.\d+)?", s)))
+    if limit and len(text) > limit:
+        text = text[:limit].rsplit(".", 1)[0] + "."
+    return text
+
+
+# ---------------------------------------------------------------- one application
+class Application:
+    def __init__(self, ctx, url: str, headless: bool, said: str = ""):
+        self.ctx, self.url, self.headless, self.said = ctx, url, headless, said
+        self.page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        self.plan: Plan | None = None
+        self.posting, self.filled, self.left = "", {}, []
+        self.resume: Path | None = None
+        self.cover: Path | None = None
+        self.answered: dict[str, object] = {}          # this form's owner answers, by question
+        self.login_tried: set[str] = set()
+        self.logged_in: set[str] = set()
+        self.added: dict[str, int] = {}
+        self.phone_ways: set[tuple[str, str]] = set()
+
+    # -- looking at the page
+    def settle(self, was: str = "", seconds: float = 8) -> None:
+        """Wait until the page has changed from `was` and stopped changing."""
+        end, last, still = time.time() + seconds, None, 0
+        while time.time() < end:
+            if self.ctx.pages and self.ctx.pages[-1] is not self.page:       # Apply opened a new tab
+                self.page = self.ctx.pages[-1]
+            try:
+                now = self.mark()
+            except Exception:
+                now = None
+            still = still + 1 if now is not None and now == last else 0
+            if still >= 2 and now != was:
+                return
+            if still >= 6 and was and self.page.evaluate("document.readyState") == "complete" and (forms.problems(self.page) or time.time() > end - seconds / 2):
+                return
+            last = now
+            self.page.wait_for_timeout(200)
+
+    def mark(self) -> str:
+        text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 4000) : ''")
+        return self.page.url + "|" + "|".join(f["label"][:60] for f in forms.read(self.page)) + "|" + text[:1500]
+
+    def text(self) -> str:
+        return "\n".join(fr.evaluate("() => document.body ? document.body.innerText : ''") for _, fr in forms._frames(self.page))
+
+    def captcha(self) -> bool:
+        """A challenge a person must do. The invisible badge many forms carry isn't one."""
+        js = r"""() => [...document.querySelectorAll("iframe[src*='recaptcha'],iframe[src*='hcaptcha'],iframe[src*='challenges.cloudflare'],.g-recaptcha,.h-captcha,.cf-turnstile")]
+          .some(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+            if (e.closest('.grecaptcha-badge') || e.dataset.size === 'invisible' || /size=invisible/.test(e.src || '')) return false;
+            return s.visibility !== 'hidden' && s.display !== 'none' && (r.width > 60 && r.height > 40 || (e.classList.length && !e.children.length && e.isConnected && r.width > 0)); })"""
+        for _, fr in forms._frames(self.page):
+            try:
+                if fr.evaluate(js):
+                    return True
+            except Exception:
+                pass
+        return bool(re.search(r"verify (that )?you are (a )?human|i'm not a robot|unusual traffic", self.text()[:5000], re.I))
+
+    def person(self, why: str) -> None:
+        """Hand one step to the owner (possible only where they can see the browser)."""
+        if self.headless:
+            raise Stop(why)
+        was = self.mark()
+        ui.wait_for_you(f"{why[0].upper()}{why[1:]}. Please do that in the browser window Lulu opened.", button="I've done it")
+        self.settle("" if self.mark() != was else "", 3)
+
+    # -- filling one page
+    def context(self) -> dict:
+        return {"company": self.plan.company, "country": "", "cover_letter": self.plan.cover_letter,
+                "files": {"resume": [str(self.resume)], "cover_letter": [str(self.cover)] if self.cover else []}}
+
+    def put(self, f: dict, value, why: str) -> str:
+        """Fill, note what was put where, return what went wrong."""
+        shown = ", ".join(Path(v).name for v in value) if f["kind"] == "file" else " | ".join(value) if isinstance(value, list) else str(value)
+        if f["kind"] != "file":
+            confidential.assert_clean(shown, "A form answer")
+        bad = forms.fill(self.page, f, value, facts.choose)
+        if not bad:
+            self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
+        return bad
+
+    def fill_page(self) -> None:
+        F, asks, tried = facts.facts(), [], set()
+        fields = forms.read(self.page)
+        up = [f for f in fields if f["kind"] == "file" and facts.key_of(f) == "resume" and not f["value"]]
+        if not up and len(files := [f for f in fields if f["kind"] == "file"]) == 1 and facts.key_of(files[0]) == "file" and files[0]["required"]:
+            up = files                                           # a single unnamed required file is the resume
+        for f in up[:1]:                                         # first: many sites fill the form from it
+            self.put(f, [str(self.resume)], "your documents")
+            self.page.wait_for_timeout(1200)
+            self.settle(seconds=5)
+        self.add_blocks(F)
+        for _ in range(4):                                       # answers can reveal more questions
+            fields = [f for f in forms.read(self.page) if self.name(f) not in tried and f["kind"] != "password"]
+            if not fields:
+                break
+            for f in fields:
+                tried.add(self.name(f))
+                self.one(f, F, asks)
+            self.page.wait_for_timeout(250)
+        if asks:
+            self.ask_owner(asks)
+            fresh = []                                           # and the owner's answers can too
+            for f in forms.read(self.page):
+                if self.name(f) not in tried and f["kind"] != "password":
+                    self.one(f, F, fresh)
+            if fresh:
+                self.ask_owner(fresh)
+        self.page.wait_for_timeout(200)                          # last look: is anything required still empty?
+        empty = [f for f in forms.read(self.page) if f["required"] and not f["value"] and f["kind"] not in ("password",)
+                 and not any(facts.norm(f["label"])[:100] in x for x in self.left)]
+        if empty:
+            self.ask_owner([(f, f"still empty on the page{': ' + f['error'] if f['error'] else ''}") for f in empty])
+
+    @staticmethod
+    def name(f: dict) -> str:
+        return f"{f['section']}|{f['label']}|{f['name'] or f['id']}|{f['kind']}"
+
+    def one(self, f: dict, F: dict, asks: list) -> None:
+        said = self.answered.get(facts.norm(f["label"]))
+        if said and not f["error"]:
+            if not f["value"]:
+                self.put(f, said, "you")
+            return
+        a = facts.answer(f, F, self.context())
+        if a is facts.SKIP:
+            if f["required"] and not f["value"]:
+                asks.append((f, "the form requires it"))
+            return
+        if isinstance(a, facts.Answer):
+            if f["error"] and f["value"] and a.key == "phone":    # same number, the way this site wants it written
+                d = re.sub(r"\D", "", str(a.value))[-10:]
+                ways = [d, f"({d[:3]}) {d[3:6]}-{d[6:]}", f"+1{d}", f"{d[:3]}-{d[3:6]}-{d[6:]}"]
+                way = next((w for w in ways if (f["label"], w) not in self.phone_ways and w != f["value"]), None)
+                if way:
+                    self.phone_ways.add((f["label"], way))
+                    self.put(f, way, a.why)
+                    return
+            if f["error"] and f["value"]:
+                asks.append((f, f"the site didn't accept '{f['value'][:40]}': {f['error']}"))
+                return
+            if f["kind"] == "file" and f["value"]:
+                return
+            bad = self.put(f, a.value, a.why)
+            if bad and f["required"]:
+                asks.append((f, bad))
+            elif bad:
+                self.left.append(facts.norm(f["label"])[:100])
+            return
+        if f["value"] and not f["error"]:                        # already filled by the site or an earlier try
+            self.filled.setdefault(f"{f['section']}|{f['label']}|", (facts.norm(f["label"])[:140], f["value"][:200], "already on the page"))
+            return
+        if a is None and f["kind"] in ("text", "textarea") and not f["required"] and not facts.norm(f["label"]):
+            return
+        asks.append((f, "only you can answer this" if a is facts.ASK else ""))
+
+    def add_blocks(self, F: dict) -> None:
+        """Workday-style "Work Experience [Add]": open a block for each job and degree."""
+        for word, items in (("experience|employment", F["history"]), ("education", F["education"])):
+            for _ in range(min(3, len(items))):
+                secs = {f["section"] for f in forms.read(self.page) if re.search(word, f["section"], re.I)}
+                b = next((b for b in forms.buttons(self.page) if b["does"] == "add" and re.search(word, b["section"] + b["text"], re.I)), None)
+                if not b or len(secs) >= len(items) or self.added.get(self.page.url + word, 0) >= len(items):
+                    break
+                self.added[self.page.url + word] = self.added.get(self.page.url + word, 0) + 1
+                forms.press(self.page, b)
+                self.page.wait_for_timeout(400)
+
+    def ask_owner(self, asks: list) -> None:
+        from . import library
+        cards, by_id = [], {}
+        for n, (f, why) in enumerate(asks):
+            opts, kind = f["options"] or forms.options_of(self.page, f), f["kind"]
+            k = facts.key_of(f)
+            q = {"id": f"q{n}", "label": facts.norm(f["label"])[:500] or f["placeholder"] or f["name"], "why": why, "required": f["required"], "options": opts[:400],
+                 "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts})}
+            if kind == "check":
+                q |= {"kind": "select", "options": ["Yes, tick it", "No, leave it empty"]}
+            elif kind == "file":
+                docs = [d["title"] for d in library.listing() if library.get(d["id"])]
+                want = {"transcript": "transcript", "lor": "recommendation", "degree_file": "degree certificate"}.get(k, "")
+                under = re.search(r"undergrad|bachelor", f["label"], re.I)
+                hit = [d for d in docs if want and want in d.lower() and (k != "transcript" or bool(under) == ("b.tech" in d.lower()))]
+                q |= {"kind": "select", "options": docs + ["Leave it empty"], "value": (next((d for d in hit if "latest" in d), hit[0]) if hit and k != "lor" else ""),
+                      "why": "attached to this application only if you pick it"}
+            elif not opts and (kind == "textarea" or q["kind"] == "text" and re.search(r"\?|\b(why|describe|tell us|explain)\b", f["label"], re.I)) and not why and not q["value"]:
+                q["value"] = draft_answer(q["label"], self.plan, self.posting, f["max"])
+                q["kind"], q["why"] = "long", "Lulu's draft: check it, edit it" if q["value"] else "your own words needed"
+            elif not why:
+                q["why"] = "not in your profile"
+            cards.append(q)
+            by_id[q["id"]] = (f, k)
+        got = ui.form(f"{self.plan.company}: {len(cards)} question{'s' if len(cards) != 1 else ''} for you", cards,
+                      detail="Lulu filled the rest of this page. She remembers these answers and offers them next time.")
+        if got is None:
+            raise Stop("some questions need your answers:" + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
+        blank = []
+        for c in cards:
+            f, k = by_id[c["id"]]
+            v = got.get(c["id"]) or ""
+            if f["kind"] == "check":
+                v = "yes" if v == "Yes, tick it" else ""
+            if f["kind"] == "file":
+                d = next((d for d in library.listing() if d["title"] == v), None)
+                v = [str(self.named_copy(d))] if d else ""
+            if not v:
+                if f["required"] and not f["value"]:
+                    blank.append(c["label"][:120])
+                continue
+            bad = self.put(f, v, "you")
+            if bad:
+                blank.append(f"{c['label'][:120]} ({bad})")
+                continue
+            if f["kind"] not in ("file",):
+                self.answered[facts.norm(f["label"])] = v
+                if isinstance(v, str):
+                    facts.remember(f, v)
+        self.left += blank
+
+    @staticmethod
+    def named_copy(d: dict) -> Path:
+        """Library files are stored under ids; sites should get a readable name."""
+        import shutil
+        from . import library
+        out = Path(tempfile.mkdtemp()) / d["name"]
+        shutil.copy2(library.get(d["id"])[1], out)
+        return out
+
+    # -- accounts
+    def login_page(self, fields: list[dict]) -> bool:
+        return any(f["kind"] == "password" for f in fields)
+
+    def account(self, fields: list[dict]) -> None:
+        url, h = self.page.url, accounts.host(self.page.url)
+        if (no := accounts.refuse(url)):
+            return self.person(f"this page needs you to sign in ({no})")
+        login = accounts.load()
+        if not login:
+            return self.person(f"{h} needs an account, and no job-site login is saved (Settings → Job-site login)")
+        if not accounts.allowed(url):
+            if not ui.confirm(f"Use your job-site login on {h}?", yes="Use it here", no="Don't",
+                              detail=f"{self.plan.company} takes applications on this site. Lulu will sign in there as {login['email']}, "
+                                     "or create an account with that email and your saved job-site password. She asks once per site."):
+                raise Stop(f"{h} needs an account and you chose not to use your login there")
+            accounts.allow(url)
+        pw, btns = [f for f in fields if f["kind"] == "password"], forms.buttons(self.page)
+        making = len(pw) > 1 or any(b["does"] == "create" and b["submit"] for b in btns) and not any(b["does"] == "sign_in" and b["submit"] for b in btns)
+        step = f"{h}:{'create' if making else 'sign in'}"
+        if not making and not accounts.has_account(url) and f"{h}:create" not in self.login_tried:
+            b = next((b for b in btns if b["does"] == "create"), None)
+            if b:
+                self.login_tried.add(f"{h}:create-link")
+                return self.go(b)
+        if step in self.login_tried:
+            return self.person(f"{h} didn't accept the login: " + ("; ".join(forms.problems(self.page))[:200] or "it asked for it again"))
+        self.login_tried.add(step)
+        F = facts.facts()
+        for f in fields:
+            if f["kind"] == "password":
+                bad = forms.fill(self.page, f, login["password"], facts.choose)
+            elif facts.key_of(f) == "email" or re.search(r"user ?name|user id", f["label"], re.I):
+                bad = forms.fill(self.page, f, login["email"], facts.choose)
+            elif making:
+                a = facts.answer(f, F, self.context())
+                bad = self.put(f, a.value, a.why) if isinstance(a, facts.Answer) else ""
+            else:
+                bad = ""
+            if bad and f["required"]:
+                return self.person(f"Lulu couldn't fill '{f['label'][:60]}' on the sign-in page")
+        want = ("create", "next", "submit") if making else ("sign_in", "next", "submit")
+        b = next((b for w in want for b in sorted(forms.buttons(self.page), key=lambda b: not b["submit"]) if b["does"] == w and not b["disabled"] and not b["link"]), None)
+        if not b:
+            return self.person(f"Lulu couldn't find the button to {'create the account' if making else 'sign in'}")
+        self.go(b)
+        errs = " ".join(forms.problems(self.page))
+        still = self.login_page(forms.read(self.page))
+        if making and EXISTS.search(errs):
+            accounts.created(url)
+            if (b := next((b for b in forms.buttons(self.page) if b["does"] == "sign_in"), None)):
+                self.go(b)
+        elif making and still and errs:
+            self.person(f"{h} didn't accept the new account: {errs[:200]}")
+        elif not still or making:
+            accounts.created(url)
+            self.logged_in.add(h)
+            if making:
+                ui.say(f"Created your account on {h}.")
+
+    # -- moving on
+    def go(self, b: dict) -> None:
+        was = self.mark()
+        forms.press(self.page, b)
+        self.settle(was)
+
+    def next_button(self, fields: list[dict]) -> dict | None:
+        bs = [b for b in forms.buttons(self.page) if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
+        real = [f for f in fields if f["kind"] != "search"]
+        for w in ("next", "submit"):
+            hit = [b for b in bs if b["does"] == w and (not b["link"] or not b["href"] or w == "next" and not real)]
+            if hit:
+                return hit[-1] if w == "submit" else hit[0]
+        hit = [b for b in bs if b["does"] == "apply"]
+        if hit and len(real) >= 3:                                # a form whose send button just says "Apply"
+            inside = [b for b in hit if b["submit"] and not b["link"]]
+            return {**inside[-1], "does": "submit"} if inside else None
+        if hit:
+            order = ("manual", "apply for", "apply now", "apply")
+            return sorted(hit, key=lambda b: next((i for i, w in enumerate(order) if w in b["text"].lower()), 9))[0]
+        return next((b for b in bs if b["does"] == "sign_in" and len(real) == 1), None)       # email first, password next
+
+    def report(self) -> str:
+        rows = [f"  {'✎' if why == 'you' else '✓'} {label}: {v[:300]}" for label, v, why in self.filled.values()]
+        consent = [label for label, _, why in self.filled.values() if why == "consent"]
+        return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n\n" + "\n".join(rows)
+                + ("\n\nYou agree to: " + "; ".join(consent) if consent else "")
+                + ("\n\nLeft empty: " + "; ".join(dict.fromkeys(self.left)) if self.left else ""))
+
+    def submit(self, b: dict) -> str | None:
+        """Ask, then press. Returns the outcome, or None if the page wants something fixed."""
+        p = self.plan
+        if self.captcha():
+            self.person("the form has a CAPTCHA, which only you can do")
+        if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit", image=_screenshot(self.page)):
+            track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
+            return f"Not submitted: {p.company} - {p.role} (you declined)."
+        forms.press(self.page, b)
+        for _ in range(60):                                       # up to 15 s for the site to answer
+            self.page.wait_for_timeout(250)
+            try:
+                if DONE.search(self.text()[:8000]) and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                    track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; cover letter {self.cover.name if self.cover else 'none'}")
+                    ui.say(f"✓ {p.company} confirmed your application.")
+                    return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
+                if self.captcha():
+                    self.person("the site asked for a CAPTCHA after Submit, which only you can do")
+                if forms.problems(self.page) or b["text"] in [x["text"] for x in forms.buttons(self.page)] and any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                    return None
+            except Stop:
+                raise
+            except Exception:                                     # mid-navigation
+                continue
+        raise Stop("Submit was pressed but the site didn't confirm it. Check your email or the site before trying again")
+
+    def run(self) -> str:
+        page = self.page
+        page.goto(self.url, wait_until="domcontentloaded", timeout=45000)
+        self.settle(seconds=6)
+        self.posting = self.text()[:15000]
+        if CLOSED.search(self.posting[:6000]) and not forms.read(page):
+            return f"That posting is closed: {self.url}"
+        ui.say("Reading the posting...")
+        self.plan = p = make_plan(self.posting, self.url)
+        concerns = "\n".join(f"- ⚠ {c}" for c in p.concerns)
+        ui.say(f"**{p.role} @ {p.company}** ({p.kind})\n\n{p.fit_summary}" + (f"\n\n{concerns}" if concerns else "")
+               + ("\n\n**Lulu recommends NOT applying** (see concerns)." if not p.should_apply else ""))
+        if not ui.confirm(f"Go ahead and prepare the application to {p.company}?", yes="Prepare it", no="Skip",
+                          detail="Lulu fills the form and uploads your resume and cover letter. Some sites save each page as a draft. Nothing is submitted until you approve the finished form."):
+            return f"Skipped {p.company} - {p.role} before filling anything."
         try:
-            if v.action == "fill":
-                loc.fill(v.value)
-            elif v.action == "select":
-                loc.select_option(label=v.value)
-            elif v.action == "check":
-                loc.check()
-            elif v.action == "uncheck":
-                loc.uncheck()
-            elif v.action == "upload_resume":
-                loc.set_input_files(str(resume_pdf))
-            elif v.action == "upload_cover_letter":
-                loc.set_input_files(str(cover_pdf))
-            done.append(f"  ✓ {v.label}: {v.value or v.action}")
+            self.cover = _cover_letter_pdf(p.cover_letter, p)
         except Exception as e:
-            done.append(f"  ✗ {v.label}: could not fill ({type(e).__name__}) - please do it")
-    return done
+            ui.say(f"(No cover letter file: {type(e).__name__})")
+        try:
+            return self.walk()
+        except Stop as e:
+            track(p, self.url, f"Not submitted {store.today()} (needs you: {str(e).splitlines()[0][:90]})")
+            return (f"Stopped before finishing: {e}\nYou can finish it at {self.page.url if self.page.url.startswith('http') else self.url}, "
+                    "or tell Lulu to apply again.")
+
+    def walk(self) -> str:
+        seen: dict[str, int] = {}
+        for n in range(MAX_PAGES):
+            if self.captcha() and not forms.read(self.page):
+                self.person("the site shows a CAPTCHA, which only you can do")
+            fields = forms.read(self.page)
+            if self.login_page(fields):
+                self.account(fields)
+                continue
+            if DONE.search(self.text()[:4000]) and not fields:
+                raise Stop("the site says an application was already received")
+            here = self.page.url + "|" + "|".join(sorted(self.name(f) for f in fields))
+            seen[here] = seen.get(here, 0) + 1
+            if seen[here] > 6 or seen[here] > 3 and not self.phone_ways:
+                self.person("this page keeps coming back: " + ("; ".join(forms.problems(self.page))[:300] or "Lulu can't get past it"))
+            b = self.next_button(fields)
+            if fields and (not b or b["does"] != "apply"):
+                ui.say(f"Filling page {len(seen)}" + (f" ({fields[0]['section']})" if fields[0]["section"] else "") + "...")
+                self.fill_page()
+                b = self.next_button(forms.read(self.page))
+            if not b:
+                self.person("Lulu couldn't find the application form or the button to go on")
+                continue
+            if b["does"] == "submit":
+                if (out := self.submit(b)):
+                    return out
+                continue                                         # the site pointed out problems: fix, ask again
+            self.go(b)
+        raise Stop("the form has more pages than Lulu expected")
 
 
-def _click_apply(page) -> bool:
-    for name in ("Apply for this job", "Apply now", "Apply Now", "Apply"):
-        btn = page.get_by_role("link", name=name).or_(page.get_by_role("button", name=name))
-        if btn.count():
-            btn.first.click()
-            page.wait_for_load_state("domcontentloaded")
-            return True
-    return False
-
-
-def _submit(page) -> bool:
-    for name in ("Submit application", "Submit Application", "Submit", "Send application"):
-        btn = page.get_by_role("button", name=name)
-        if btn.count():
-            btn.first.click()
-            page.wait_for_load_state("domcontentloaded")
-            return True
-    return False
-
-
-CAPTCHA = ("iframe[src*='recaptcha']", "iframe[src*='hcaptcha']", "iframe[src*='challenges.cloudflare']",
-           "[class*='g-recaptcha']", "[class*='h-captcha']", "[class*='cf-turnstile']")
-
-
-def _has_captcha(page) -> bool:
-    if any(page.locator(sel).count() for sel in CAPTCHA):
-        return True
-    return any(t in page.inner_text("body").lower()[:5000] for t in ("verify you are human", "i'm not a robot"))
+def track(p: Plan, url: str, status: str, notes: str = "") -> None:
+    store.tracker_add({"Type": p.kind, "Company": p.company, "Role": p.role, "Status": status, "Link": url, **({"Notes": notes} if notes else {})})
 
 
 def _screenshot(page) -> str:
@@ -253,112 +567,33 @@ def has_screen() -> bool:
 
 
 def run(url: str, answers: str = "") -> str:
-    """Returns a one-line outcome for the chat. answers: the owner's replies to questions an
-    earlier attempt couldn't answer."""
+    """Returns the outcome for the chat. answers: anything the owner already said about this form."""
+    if not re.match(r"https?://", url or ""):
+        return "Stopped: that isn't a web address."
+    if not _ONE.acquire(blocking=False):
+        return "Stopped: another chat is already filling an application. Finish or stop that one first, then ask again."
+    try:
+        return _run(url, answers)
+    finally:
+        _ONE.release()
+
+
+def _run(url: str, answers: str) -> str:
     from playwright.sync_api import sync_playwright
+    from . import resume
     headless = not has_screen()
-    resume_pdf = Path(store.profile()["documents"]["resume_pdf"]).expanduser()
-    if not resume_pdf.exists():
-        return f"Stopped: your resume PDF isn't at {resume_pdf} on this machine (profile: documents.resume_pdf)."
+    try:
+        pdf = resume.for_applications()
+    except Exception as e:
+        return f"Stopped: no resume to upload ({e})."
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             str(BROWSER_PROFILE), channel=None if headless else PLAYWRIGHT_CHANNEL, headless=headless,
             viewport={"width": 1280, "height": 900} if headless else None)
         try:
-            return _run(ctx, url, resume_pdf, headless, answers)
+            a = Application(ctx, url, headless, answers)
+            a.resume = pdf
+            return a.run()
         finally:
             ctx.close()
-
-
-def _needs_you(plan_or_none, url: str, why: str, questions: str = "") -> str:
-    if plan_or_none is not None:
-        store.tracker_add({"Type": plan_or_none.kind, "Company": plan_or_none.company, "Role": plan_or_none.role,
-                           "Status": f"Not submitted {store.today()} (needs you: {why})", "Link": url})
-    return (f"Stopped before submitting: {why}. Lulu runs this browser on the server, so it can't do "
-            f"that part. Open {url} and finish it yourself"
-            + (f", or reply with answers and ask Lulu to apply again:{questions}" if questions else ".")
-            + " Nothing was submitted.")
-
-
-def _run(ctx, url: str, resume_pdf: Path, headless: bool = False, answers: str = "") -> str:
-    page = ctx.pages[0] if ctx.pages else ctx.new_page()
-    page.goto(url, wait_until="domcontentloaded")
-    page.wait_for_timeout(2500)
-
-    ui.say("Reading the posting...")
-    plan = make_plan(_page_text(page), url)
-    concerns = "\n".join(f"- ⚠ {c}" for c in plan.concerns)
-    ui.say(f"**{plan.role} @ {plan.company}** ({plan.kind})\n\n{plan.fit_summary}"
-           + (f"\n\n{concerns}" if concerns else "")
-           + ("\n\n**Lulu recommends NOT applying** (see concerns)." if not plan.should_apply else ""))
-    if not ui.confirm(f"Go ahead and prepare the application to {plan.company}?",
-                      yes="Prepare it", no="Skip"):
-        return f"Skipped {plan.company} - {plan.role} before filling anything."
-
-    fields = page.evaluate(FIELDS_JS)
-    if len([f for f in fields if f["type"] != "search"]) < 3 and _click_apply(page):
-        page.wait_for_timeout(2500)
-        fields = page.evaluate(FIELDS_JS)
-
-    for _ in range(5):
-        fill = make_fill_plan(fields, plan, answers) if fields else None
-        if fill and fill.is_application_form:
-            break
-        if headless:
-            return _needs_you(plan, url, "the form needs a login, an account or a CAPTCHA first"
-                              if _has_captcha(page) or "password" in json.dumps(fields).lower()
-                              else "Lulu couldn't find the application form")
-        ui.wait_for_you("Lulu can't see the application form yet. It may need a login, an "
-                        "account, or an 'Apply' click: do that in the Edge window Lulu opened.",
-                        button="I've done it")
-        fields = page.evaluate(FIELDS_JS)
-    else:
-        return "Stopped: Lulu never found the application form."
-
-    cover_pdf = _cover_letter_pdf(plan.cover_letter, plan)
-    report = _fill(page, fill, resume_pdf, cover_pdf)
-    unanswered = "".join(f"\n  ? {q.label} ({q.why})" for q in fill.ask_user)
-    if headless and fill.ask_user:
-        return _needs_you(plan, url, "some questions need your answers", unanswered)
-    if headless and _has_captcha(page):
-        return _needs_you(plan, url, "the form has a CAPTCHA, which only you can do")
-    if fill.ask_user:
-        ui.wait_for_you("Lulu did NOT answer these. Please fill them in the Edge window:"
-                        + unanswered, button="Filled them")
-    summary = (f"Where: {plan.company} - {plan.role}\nURL: {page.url}\n"
-               f"Resume: {resume_pdf.name}\nCover letter: {cover_pdf.name}\n\n"
-               + "\n".join(report)
-               + ("\n\nThe screenshot shows the form as Lulu filled it." if headless else
-                  "\n\nAlso check the Edge window (CAPTCHA, extra pages, anything that looks off)."))
-    if not ui.confirm(f"Submit this application to {plan.company}?", detail=summary,
-                      yes="Submit application", no="Don't submit", image=_screenshot(page) if headless else ""):
-        store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
-                           "Status": f"Not submitted {store.today()} (declined in Lulu)",
-                           "Link": url})
-        if not headless:
-            ui.wait_for_you("Not submitted (logged in the tracker). The Edge window stays open "
-                            "until you're done with it.", button="Close the browser")
-        return f"Not submitted: {plan.company} - {plan.role} (you declined)."
-    if not _submit(page):
-        if headless:
-            return _needs_you(plan, url, "Lulu couldn't find the Submit button")
-        ui.wait_for_you("Lulu couldn't find the Submit button. Press it yourself in Edge.",
-                        button="I submitted it")
-    page.wait_for_timeout(3000)
-    if headless:
-        after = page.inner_text("body")[:3000].lower()
-        if page.evaluate(FIELDS_JS) and not any(w in after for w in ("thank", "received", "submitted", "success")):
-            ui.confirm("The page didn't confirm the application. Here's what it shows now.",
-                       detail=page.inner_text("body")[:1500], yes="OK", no="Close", image=_screenshot(page))
-            return _needs_you(plan, url, "the site didn't confirm it (maybe a missing field)")
-        store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
-                           "Status": f"Submitted {store.today()}", "Link": url,
-                           "Notes": f"Applied via Lulu; cover letter {cover_pdf.name}"})
-        return f"Submitted: {plan.company} - {plan.role}; the site confirmed it, logged in the tracker."
-    store.tracker_add({"Type": plan.kind, "Company": plan.company, "Role": plan.role,
-                       "Status": f"Submitted {store.today()}", "Link": url,
-                       "Notes": f"Applied via Lulu; cover letter {cover_pdf.name}"})
-    ui.wait_for_you("Submitted and logged in your tracker. Check Edge for the confirmation "
-                    "page.", button="Close the browser")
-    return f"Submitted: {plan.company} - {plan.role}; logged in the tracker."
 # Cups_Y1106

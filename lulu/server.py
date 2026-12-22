@@ -14,7 +14,6 @@ Start it from the Lulu icon, or:  python -m lulu.server
 from __future__ import annotations
 
 import hashlib
-import itertools
 import json
 import mimetypes
 import os
@@ -159,23 +158,20 @@ def device_ok(key: str) -> bool:
 
 
 # ---------------------------------------------------------------- conversation session
-class Session:
-    def __init__(self):
-        self.cond = threading.Condition()
-        self.events: list[dict] = []
-        self.busy = False
-        self.task: dict | None = None
+class Conversation:
+    """One chat and the task running in it. Several can run at the same time."""
+
+    def __init__(self, cond: threading.Condition, cid: str, events: list[dict], messages: list, created: float, on_done):
+        from .chat import Lulu
+        self.cond, self.on_done = cond, on_done
+        self.lulu = Lulu()
+        self.lulu.messages, self.lulu.chat_id = messages, cid
+        self.chat_id, self.created = cid, created
+        self.epoch = secrets.token_hex(4)       # windows notice another conversation by this
+        self.events = [{**e, "seq": i} for i, e in enumerate(events)]
+        self.busy, self.task = False, None
         self.pending: dict[str, dict] = {}
-        self.ids = itertools.count(1)
         self.stop = threading.Event()
-        self.new_conversation(save=False)
-        try:                                    # after a restart, carry on where the owner was
-            last = chats.latest()
-            if last:
-                self.open_conversation(last)
-        except Exception:
-            with LOG.open("a", encoding="utf-8") as f:
-                f.write(traceback.format_exc() + "\n")
 
     def save(self) -> None:
         """Write this conversation to data/chats/ (see lulu/chats.py). Never fails a turn."""
@@ -186,40 +182,6 @@ class Session:
         except Exception:
             with LOG.open("a", encoding="utf-8") as f:
                 f.write(traceback.format_exc() + "\n")
-
-    def _summarize_later(self, cid: str) -> None:
-        """The chat being left gets a short summary (context for later chats), in the background."""
-        def run():
-            try:
-                chats.summarize(cid)
-            except Exception:
-                with LOG.open("a", encoding="utf-8") as f:
-                    f.write(traceback.format_exc() + "\n")
-        threading.Thread(target=run, daemon=True, name="chat-summary").start()
-
-    def _reset(self, cid: str, events: list[dict], messages: list, created: float) -> None:
-        from .chat import Lulu
-        if getattr(self, "chat_id", None) and self.chat_id != cid and self.events:
-            self._summarize_later(self.chat_id)
-        self.lulu = Lulu()
-        self.lulu.messages = messages
-        self.lulu.chat_id = cid
-        self.chat_id, self.created = cid, created
-        with self.cond:
-            self.epoch = secrets.token_hex(4)   # windows notice a new conversation by this
-            self.events = [{**e, "seq": i} for i, e in enumerate(events)]
-            self.cond.notify_all()
-
-    def new_conversation(self, save: bool = True):
-        if save and hasattr(self, "chat_id"):
-            self.save()
-        self._reset(chats.new_id(), [], [], time.time())
-
-    def open_conversation(self, cid: str) -> None:
-        d = chats.load(cid)
-        if hasattr(self, "chat_id"):
-            self.save()
-        self._reset(d["id"], d["events"], d["messages"], d.get("created", time.time()))
 
     # bridge used by ui.py
     def emit(self, event: dict) -> None:
@@ -232,7 +194,7 @@ class Session:
     def ask(self, question: dict):
         if self.stop.is_set():
             return _declined(question.get("kind"))
-        qid = f"q{next(self.ids)}"
+        qid = f"q{secrets.token_hex(4)}"      # unique across chats and restarts
         slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind")}
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
@@ -291,6 +253,7 @@ class Session:
                 s.emit({"type": "tool_end", "id": tid, "ok": ok, "output": output})
             def stopped(self): return s.stop.is_set()
 
+        ui.use_here(self)
         try:
             attachments = []
             if files:
@@ -312,14 +275,102 @@ class Session:
             with self.cond:
                 self.busy = False
             self.emit({"type": "done"})
+            ui.use_here(None)
+            self.on_done(self)
 
-    def wait_events(self, since: int, timeout: float = 25.0) -> list[dict]:
+
+class Session:
+    """Every chat that is open or still working; `current` is the one on screen. Leaving a chat
+    doesn't stop its task: it finishes in the background and is saved as usual."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.running: dict[str, Conversation] = {}
+        self.current = self._make(chats.new_id(), [], [], time.time())
+        try:                                    # after a restart, carry on where the owner was
+            last = chats.latest()
+            if last:
+                self.open_conversation(last)
+        except Exception:
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(traceback.format_exc() + "\n")
+
+    def __getattr__(self, name):                # busy, events, answer... mean the chat on screen
+        if name in ("current", "cond", "running"):
+            raise AttributeError(name)
+        return getattr(self.current, name)
+
+    def _make(self, cid, events, messages, created) -> Conversation:
+        return Conversation(self.cond, cid, events, messages, created, self._finished)
+
+    def _finished(self, c: Conversation) -> None:
         with self.cond:
-            if since > len(self.events):        # conversation was reset under this window
-                return []
-            if len(self.events) == since:
-                self.cond.wait(timeout)
-            return self.events[since:]
+            if not c.busy:
+                self.running.pop(c.chat_id, None)
+        if c is not self.current:
+            self._summarize_later(c.chat_id)
+
+    def _show(self, c: Conversation) -> None:
+        old = self.current
+        with self.cond:
+            self.current = c
+            self.cond.notify_all()
+        if old is not c and old.events and not old.busy:
+            self._summarize_later(old.chat_id)
+
+    def _summarize_later(self, cid: str) -> None:
+        """The chat being left gets a short summary (context for later chats), in the background."""
+        def run():
+            try:
+                chats.summarize(cid)
+            except Exception:
+                with LOG.open("a", encoding="utf-8") as f:
+                    f.write(traceback.format_exc() + "\n")
+        threading.Thread(target=run, daemon=True, name="chat-summary").start()
+
+    def new_conversation(self, save: bool = True) -> None:
+        if save:
+            self.current.save()
+        self._show(self._make(chats.new_id(), [], [], time.time()))
+
+    def open_conversation(self, cid: str) -> None:
+        if cid == self.current.chat_id:
+            return
+        c = self.running.get(cid)
+        if not c:
+            d = chats.load(cid)
+            c = self._make(d["id"], d["events"], d["messages"], d.get("created", time.time()))
+        self.current.save()
+        self._show(c)
+
+    def start_turn(self, text: str, files: list[str] | None = None) -> bool:
+        c = self.current
+        with self.cond:
+            if c.busy:
+                return False
+            self.running[c.chat_id] = c
+        return c.start_turn(text, files)
+
+    def answer(self, qid: str, answer) -> bool:
+        return any(c.answer(qid, answer) for c in {id(c): c for c in [self.current, *self.running.values()]}.values() if qid in c.pending)
+
+    def working(self) -> dict:
+        """Chats with a task going, for the list: "working", or "waiting" for the owner's answer."""
+        with self.cond:
+            return {cid: "waiting" if c.pending else "working" for cid, c in self.running.items() if c.busy}
+
+    def poll(self, since: int, epoch: str = "", timeout: float = 25.0) -> tuple["Conversation", list[dict]]:
+        """New events of the chat on screen. A window still showing another chat (`epoch`) gets the
+        whole new one at once, never a wait: it would keep the old chat's busy state meanwhile."""
+        with self.cond:
+            c = self.current
+            if epoch and epoch != c.epoch:
+                return c, list(c.events)
+            if len(c.events) == since:
+                self.cond.wait_for(lambda: self.current is not c or len(c.events) != since, timeout)
+                if self.current is not c:
+                    return self.current, list(self.current.events)
+            return c, c.events[since:]
 
 
 def _declined(kind):
@@ -344,7 +395,8 @@ def status() -> dict:
 def state() -> dict:
     pending = [e for e in SESSION.events if e["type"] == "ask" and e["id"] in SESSION.pending]
     steps = [e for e in SESSION.events if e["type"] in ("tool_start", "tool_end")][-40:]
-    return {"busy": SESSION.busy, "task": SESSION.task, "pending": pending, "steps": steps,
+    # busy counts chats working in the background too: the auto-updater must not restart over them
+    return {"busy": SESSION.busy or bool(SESSION.working()), "task": SESSION.task, "pending": pending, "steps": steps,
             "presence": PRESENCE.state() if PRESENCE else {"state": "off"}}
 
 
@@ -476,19 +528,19 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         routes = {
             "/api/status": status, "/api/state": state, "/api/memory": memory,
-            "/api/digests": digests,
+            "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
             "/api/applications": lambda: {"rows": store.tracker_rows()},
-            "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id},
+            "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
         if url.path == "/api/events":
             since = int(q.get("since", ["0"])[0])
-            evs = SESSION.wait_events(since)
+            c, evs = SESSION.poll(since, q.get("epoch", [""])[0])          # one chat throughout, even if another comes on screen now
             try:
-                ctx = SESSION.lulu.context()
+                ctx = c.lulu.context()
             except Exception:
                 ctx = None
-            return self.send(200, {"events": evs, "busy": SESSION.busy, "epoch": SESSION.epoch,
-                                   "stopping": SESSION.busy and SESSION.stop.is_set(), "context": ctx})
+            return self.send(200, {"events": evs, "busy": c.busy, "epoch": c.epoch, "working": SESSION.working(),
+                                   "stopping": c.busy and c.stop.is_set(), "context": ctx})
         if url.path == "/api/devices" and self.is_local():
             return self.send(200, {"devices": [{k: v for k, v in d.items() if k != "hash"}
                                                for d in _devices()["devices"]],
@@ -558,26 +610,36 @@ class Handler(BaseHTTPRequestHandler):
             n = push.send("Notifications from Lulu are on.", title="Lulu")
             return self.send(200, {"sent": n})
         if path == "/api/chat":
-            text = str(b.get("text", "")).strip()
+            from . import accounts
+            text, hid = accounts.scrub(str(b.get("text", "")).strip())       # a password never enters chat history
             files = [str(f) for f in (b.get("files") or [])][:10]
             if not text and not files:
                 return self.send(400, {"error": "empty"})
             ok = SESSION.start_turn(text, files)
+            if ok and hid:
+                SESSION.emit({"type": "info", "text": "I hid the password you typed and didn't keep it. Save it in **Settings → Job-site login** instead."})
             return self.send(200 if ok else 409, {"ok": ok})
         if path == "/api/answer":
             return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})
+        if path == "/api/job-login":                    # write-only: the password never comes back out
+            from . import accounts
+            try:
+                accounts.forget() if b.get("forget") else accounts.save(str(b.get("email", "")), str(b.get("password", "")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            except Exception:
+                return self.send(500, {"error": "Couldn't lock the login: the vault passphrase isn't available on this machine."})
+            return self.send(200, accounts.status())
         if path == "/api/abort":
             SESSION.abort()
             return self.send(200, {"ok": True})
         if path == "/api/new":
-            if SESSION.busy:
-                return self.send(409, {"ok": False})
             SESSION.new_conversation()
             return self.send(200, {"ok": True})
         if path in ("/api/chats/open", "/api/chats/delete"):
-            if SESSION.busy:
-                return self.send(409, {"ok": False, "error": "Lulu is busy; stop the task first."})
             cid = str(b.get("id", ""))
+            if path.endswith("delete") and cid in SESSION.working():
+                return self.send(409, {"ok": False, "error": "Lulu is still working in that chat. Open it and stop the task first."})
             try:
                 if path.endswith("open"):
                     SESSION.open_conversation(cid)

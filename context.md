@@ -38,6 +38,41 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 `lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
+**Job applications (2026-12-22, the owner's main goal: `apply.py`, `forms.py`, `answers.py`, `accounts.py`)**
+- `forms.py` reads every field on a page (iframes, shadow DOM, custom dropdowns, uploads) and fills it, then
+  checks the value stuck. `answers.py` maps a question to a fact by rule, never by guess: what no rule knows is
+  drafted or asked in one card (`ui.form`), remembered in `data/memory/answers.json` and offered next time.
+  Declarations, signatures and codes are always asked. Add a rule there when a question is asked too often.
+- `apply.run` walks the pages, creates an account or signs in, uploads the documents asked for, and stops at the
+  review: **nothing is submitted before the owner approves** the screenshot and every answer. CAPTCHAs, email
+  codes and unknown dead ends are handed over, never bypassed. One application at a time (`apply._ONE`).
+- **Job-site login:** the owner saves it in Settings → Job-site login. Encrypted in `data/job_login.bin` on that
+  machine only (not in the vault, not on GitHub); used only on https job sites the owner said yes to, never on
+  Google/Microsoft/LinkedIn sign-ins. A password typed in chat is hidden and not kept.
+- **Resume:** applications upload `resume.for_applications()`, a copy without the protected entry. The resume
+  uploaded before this did contain it.
+- Practice ground: `tests/practice.py` has 7 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
+  DOM, CAPTCHA) and a fictional applicant. To teach her a new kind of form, add it there first.
+  Test: `python -m tests.test_apply`. No real application has been submitted yet: watch the first few.
+
+**Chat answers what was asked; several chats at once (2026-12-22)**
+- She recited the profile whatever was asked: the local model got the whole profile and every tool with each
+  message, plus summaries of older chats in each new one. Now `router.needs()` picks the tools and whether the
+  profile is needed; a general question gets neither (`chat._setup`, local model only; Claude still gets all).
+- She handed over a certificate nobody asked for: "I need help with a file" counted as asking. A file now needs
+  a request for it (`library.NOT_MINE`) that mostly matches its name (`router._names_it`).
+- **New chat works while a task runs.** `server.Conversation` is one chat with its own task, questions and stop;
+  `server.Session` holds the running ones and which is on screen. Leaving a chat doesn't stop it; the Recents list
+  shows "Working…" or "Needs you". `ui.use_here` sends a task's questions to its own chat. `/api/state` is busy
+  while any chat works, so the auto-updater waits. All local chats share one GPU, so replies may queue.
+- Tested on the laptop with `llama3.2` standing in, not the server's model.
+
+**Choosing a better local model (to do on the server)**
+- `python -m tests.model_exam <tag> <tag>` scores models on Lulu's own jobs: right answers, profile leaks,
+  needless tools, complete emails, speed. Candidate for 6 GB: `qwen3.5:4b` (3.3 GB) against the current
+  `qwen3:4b-instruct-2507-q4_K_M`. `qwen3.5:9b` (6.6 GB) doesn't fit the GPU and would spill to the CPU.
+  Switch (`llm.local.model` in `data/private.yaml`) only if it scores better. The server's RAM isn't recorded here.
+
 **Emails keep their purpose (2026-12-22, `lulu/purpose.py`)**
 - The owner asked for a mail "regarding the phd openings and mention my profile in brief" and got only a
   profile, addressed to a professor from an old email. Causes: the writer never saw the owner's facts or
@@ -167,10 +202,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   works on the local model (which can't web-search; with Claude it also searches the web).
   Senior roles are skipped; the model scores fit; code adds the flags it misses (PhD-only
   internships, citizenship/clearance, export control) and caps those scores.
-  `apply_to` now runs headless on the server: the owner sees a screenshot of the filled form
-  and every value, and approves before Lulu presses Submit. A login, CAPTCHA, or question it
-  can't answer from the profile stops it (logged "Not submitted (needs you)") with the link and
-  the questions; the owner answers in chat and Lulu retries with those answers.
+  `apply_to` runs headless on the server: see "Job applications" at the top.
 - Outlook calendar (issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
   warning), list, change and delete Outlook events; each change is shown for approval first.
   **Owner step, once:** register a free app at entra.microsoft.com (App registrations → New;
@@ -282,7 +314,8 @@ lulu/            Python agent + server
   private_docs.py   keeps identity, immigration, finance and medical papers out of the data
   academics.py   undergraduate/school grades, certificates, letters (academic_records tool)
   library.py     documents given on request (send_document tool), locked in vault/docs/
-  jobs.py research.py resume.py grades.py apply.py calendar_tool.py github_sync.py
+  apply.py forms.py answers.py accounts.py   job applications (pages, fields, answers, job-site login)
+  jobs.py research.py resume.py grades.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
   src/App.tsx    shell: Sidebar (desktop sidebar = phone drawer), phone top bar, panels
   src/Chat.tsx   chat stream, approvals, composer (attach, model picker, context bar)
@@ -293,7 +326,8 @@ ml/style/        style-model training on the server: prepare, train_sft, train_d
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
                  test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_summarize, test_outlook, test_jobs,
-                 test_vault, test_academics, test_library, test_mail_import, test_purpose
+                 test_vault, test_academics, test_library, test_mail_import, test_purpose, test_apply;
+                 practice.py (fake career sites), model_exam (compare local models)
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)
@@ -442,8 +476,8 @@ update timer and the restart permission.
 
 - **Server (always on):** chat, job radar, research digest, grades/resume suggestions,
   calendar links, phone access.
-- **Main laptop:** submitting applications (needs your browser logins and a screen). On the
-  server Lulu prepares the cover letter and answers, then tells you to submit from the laptop.
+- **Main laptop:** the same app; applications open in a visible browser there, so a CAPTCHA or an
+  email code can be done by hand. The server fills forms without a screen and hands those over.
 
 ## Troubleshooting
 

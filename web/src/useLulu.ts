@@ -24,6 +24,7 @@ export function useLulu(onUnpaired: () => void) {
   const [context, setContext] = useState<Context | null>(null)
   const [loaded, setLoaded] = useState(false)   // first batch of history is in
   const [stopping, setStopping] = useState(false)
+  const [working, setWorking] = useState<Record<string, 'working' | 'waiting'>>({})   // chats with a task going
   const seq = useRef(0)
   const epoch = useRef<string | null>(null)
 
@@ -33,13 +34,14 @@ export function useLulu(onUnpaired: () => void) {
     ;(async () => {
       while (alive) {
         try {
-          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; stopping: boolean; context?: Context | null }>(
-            `/api/events?since=${seq.current}`, undefined, ctrl.signal)
+          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; stopping: boolean; context?: Context | null; working?: Record<string, 'working' | 'waiting'> }>(
+            `/api/events?since=${seq.current}&epoch=${epoch.current ?? ''}`, undefined, ctrl.signal)
           if (!alive) break
-          if (epoch.current !== null && r.epoch !== epoch.current) {   // new conversation elsewhere
-            epoch.current = r.epoch; seq.current = 0; setEvents([]); setLoaded(false); continue
+          if (epoch.current !== null && r.epoch !== epoch.current) {   // another chat is on screen: r holds all of it
+            seq.current = 0; setEvents([])
           }
           epoch.current = r.epoch
+          setWorking(r.working ?? {})
           if (r.events.length) {
             seq.current = r.events[r.events.length - 1].seq + 1
             setEvents(prev => [...prev, ...r.events])
@@ -100,7 +102,7 @@ export function useLulu(onUnpaired: () => void) {
   const abort = useCallback(() => { setStopping(true); return api('/api/abort', {}) }, [])
   const newChat = useCallback(() => api('/api/new', {}), [])
 
-  return { ...derived, context, loaded, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
+  return { ...derived, working, context, loaded, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
 }
 
 export type Lulu = ReturnType<typeof useLulu>
