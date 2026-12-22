@@ -4,7 +4,7 @@ Read this first when setting Lulu up on a new machine (written for the always-on
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
 
-## Keeping another machine in step (updated 2026-12-21, 21:15)
+## Keeping another machine in step (updated 2026-12-22)
 
 There are two machines. The **server** (Ubuntu, ASUS Vivobook, RTX 4050, hostname
 `yami-Vivobook`, repo in `~/lulu`) runs Lulu all the time and does all the local-model and
@@ -38,6 +38,24 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- `067f4ae` App sidebar (desktop) works like a chat app: **New chat** on top, the views, then
+  **Recents**, the saved chats grouped by day (Today, Yesterday, …), newest first, the open one
+  highlighted, delete on hover. The phone has no sidebar, so it keeps **History** and **New** in the
+  chat header. A **context bar** next to the model picker shows how full the chat's context window
+  is (pink, yellow past 60%, red past 85%; hover or tap for "used/limit" tokens). The server sends it
+  with every `/api/events` reply (`Lulu.context()` in `chat.py`): the tokens the model last reported
+  (input + cached + output) plus ~4 characters a token for anything since; limit = `num_ctx` on the
+  local model (16k), 1M on Claude. Right after reopening a chat it is an estimate until the next reply.
+- `9d695f2`, `15d5639`, `0f9ee65` New look, chosen by the owner: a **deep violet nebula** background
+  (`#130b26`, not navy and not Claude-like charcoal) with a pure-CSS twinkling **star field** and faint
+  pink/teal glow (`web/src/index.css`, no WebGL), bright starlight text, pink only for actions. Font
+  **Atkinson Hyperlegible Next**; all text sizes raised (replies 17px). New replies are **typed out**
+  word by word (`web/src/Typewriter.tsx`; at most ~4 s, tap to finish; history and reopened chats show
+  at once). The service worker cache is `lulu-shell-v3`; a phone may need Lulu closed and reopened
+  once to pick up a new look.
+- `499d463` Chat: LaTeX (KaTeX; `$$…$$` in chat text, ordinary LaTeX inside ```latex blocks), copy
+  buttons on replies and code blocks, document/image upload (paperclip or drag-drop; `lulu/uploads.py`,
+  20 MB a file, PDF/Word/PowerPoint/text/images).
 - **New focus** (issues #3-#8): Lulu does four jobs: rewrite/draft in the owner's voice, Outlook
   calendar, document summaries, job search + applications; plus context across chats. Chat now
   offers only those tools (8, was 13) and a 168-word system prompt (was ~350); grades, resume,
@@ -89,8 +107,8 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   the new model keeps facts and sets `rewrite_pairs` in `retrain_state.json`.
 - Chat history (issue #2): every chat is saved to `data/chats/<id>.json` on the server
   (`lulu/chats.py`; server only, git-ignored, not in the vault). After a restart the last chat
-  reopens; the app's **History** button (chat header, desktop and phone) lists, reopens, continues
-  and deletes chats. Saved after each message and each turn; big attachments are kept as a note.
+  reopens; the app lists, reopens, continues and deletes chats (desktop: *Recents* in the sidebar;
+  phone: the **History** button in the chat header). Saved after each message and each turn; big attachments are kept as a note.
 - Desktop browser no longer drops to the iPhone pairing screen after a restart (issue #1): the
   desktop token is kept across restarts (`data/.runtime_token`), a stale page reloads itself once,
   and the pairing screen shows the "Add to Home Screen" steps only on iPhone/iPad.
@@ -169,6 +187,10 @@ lulu/            Python agent + server
   confidential.py   protected-work rules
   jobs.py research.py resume.py grades.py apply.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
+  src/App.tsx    shell: sidebar (New chat, views, Recents), phone header/tab bar, panels
+  src/Chat.tsx   chat stream, approvals, composer (attach, model picker, context bar)
+  src/History.tsx  saved chats: sidebar Recents + the phone History menu
+  src/Typewriter.tsx  types out new replies; src/index.css  palette, fonts, star field
   src/rb/        React Bits components (their own license)
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
