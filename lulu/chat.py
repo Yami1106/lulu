@@ -106,7 +106,7 @@ TOOL_LABELS = {
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
     "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
     "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
-    "rewrite_in_my_style": "Rewriting in your voice", "web_search": "Searching the web",
+    "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document", "web_search": "Searching the web",
 }
 
 
@@ -143,6 +143,9 @@ class Lulu:
                         "cache_control": {"type": "ephemeral"}}]
 
     def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
+        if attachments and llm.route_for("chat", {"messages": [{"role": "user", "content": attachments}]}).backend == "local":
+            from . import summarize                # long files: read in parts on the local model
+            attachments = summarize.condense(attachments, hooks)
         content = [*attachments, {"type": "text", "text": user}] if attachments else user
         self.messages.append({"role": "user", "content": content})
         while not hooks.stopped():
