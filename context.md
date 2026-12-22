@@ -1,6 +1,69 @@
 # Lulu: context and server setup
 
 Read this first when setting Lulu up on a new machine (written for the always-on Ubuntu laptop).
+On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
+step* right below: it says what changed, what syncs through git and what doesn't.
+
+## Keeping another machine in step (updated 2026-12-21, 21:15)
+
+There are two machines. The **server** (Ubuntu, ASUS Vivobook, RTX 4050, hostname
+`yami-Vivobook`, repo in `~/lulu`) runs Lulu all the time and does all the local-model and
+training work. The **main Windows laptop** (repo wherever it was cloned, `lulu.cmd`) is where
+applications get submitted (browser logins) and where the vault was created.
+
+**What syncs, and how**
+
+| What | How it moves | Notes |
+|---|---|---|
+| Code, docs (this file) | git, branch `main` on GitHub | The server pulls `origin/main` every 5 min and deploys by itself (*Auto-update*). On the laptop: `git pull` in the Lulu folder. |
+| Personal data (`data/`: profile, settings, memory, tracker, `private.yaml`) | the encrypted vault (`vault/`, in git) | `lulu vault push` locks this machine's copy, then commit + push `vault/`; `lulu vault restore --force --only <paths>` writes it on the other machine. Never by plain git. |
+| Writing-style corpus (`data/style/corpus.jsonl`) | its own vault, `vault/style.vault.json` | Same commands. |
+| Ollama models (`qwen3:4b-instruct-2507-q4_K_M`, `lulu-style`), style adapters (`data/style/models/`), the spelling cache | **server only**, never synced | Rebuilt on the server by itself. Don't copy them; the laptop doesn't need them. |
+| Claude Code chats (`~/.claude/projects`) | each machine has its own | The server's are imported for style training automatically every night. The laptop's: see below. |
+
+**Using Lulu from the laptop (or any computer) without installing it:** the server's app is
+online through Tailscale Funnel at `https://<server>.<tailnet>.ts.net` (the same address the phone
+uses). Open it in a browser, get a 6-digit code with `lulu pair` on the server (or Settings → iPhone →
+pairing code in the app on the server), and type it in. Same chat, same history, same model picker.
+On the server itself the app is `http://127.0.0.1:8765/` (no pairing needed there).
+**Running Lulu on the laptop itself** (old way, still works): `git pull`, `.\lulu.cmd` (chat in
+the terminal) or the desktop icon. It then uses Claude, because Ollama and the style model are on
+the server only (set `llm: {local: false}` in that machine's `data/private.yaml`, or install
+Ollama there with the same model). Two Lulu servers don't share chats; prefer the server's app.
+
+**Sending the laptop's Claude Code chats for style training:** on the laptop
+`.\lulu.cmd style import-claude-history` (adds them to `data/style/prompts.md`, filters as below),
+then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
+`lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
+its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
+
+**What changed on 2026-12-21** (newest first; `git log` has the details):
+- `b2c5243` Style training also takes the owner's Claude Code chats on the server, and spell-fixes
+  the **training copy** of every prompt (spelling only; the originals in `prompts.md` and
+  `lulu_prompts.jsonl` are never changed). Owner's rule.
+- `2c62d3c` Every style draft is spell-checked before it's returned (`lulu/spelling.py`; keeps
+  "i", "dont", lowercase, British spellings, names, technical terms).
+- `9f4aaca`, `69a70e1` `lulu-style` (Qwen3-4B + the owner's style adapter, Q8_0) is served by
+  Ollama and used for the `writing` task; it retrains itself at night (`lulu style retrain`).
+  Retrained with the chat-template fix at 18:45; drafts no longer start with empty `<think>` tags.
+- `04d9c8e`, `f02706b` Model picker in the chat box (local first, Claude Opus, *More models*);
+  local model is the default; `update.sh` builds the web app with nvm's Node 22.
+- `2e6d35b` Local models: backend layer (`llm.py`, `ollama.py`, `models.py`), privacy route
+  (protected work and the style corpus go only to the local model).
+- Earlier the same day: Tailscale Funnel phone access + server hardening, Lulu's own Web Push
+  notifications (ntfy dropped), crash alerts, document upload in chat, writing-style learning
+  (corpus, profile, drafting, training scripts), server auto-update, ESP32 presence-sensing spec.
+
+**Current settings on the server** (`data/settings.yaml`, not in git): every task on the local
+model, `writing` on `local:lulu-style`, the job radar (`jobs`) on the local model too, so it finds
+nothing new until `lulu model jobs opus` (local models can't search the web yet).
+
+**For an agent working on another machine:** make changes there, commit (with the
+`Co-Authored-By:` line and the `Cups_Y1106` footer in new files), push to `main`; the server
+deploys within 5 minutes and rolls back by itself if the checks fail. Don't edit `~/lulu` on the
+server without committing. Update this file's *Keeping another machine in step* section with
+anything the next machine must know. Never commit `data/`; protected keywords never go in code
+or docs.
 
 ## What Lulu is
 
@@ -36,6 +99,9 @@ lulu/            Python agent + server
   llm.py         every model call: backend interface, Anthropic + local, privacy route
   models.py      backend + model per task (settings.yaml, private.yaml `llm:`)
   ollama.py      local backend (Ollama native API, Claude-only content -> text)
+  style.py       writing style: corpus import, profile, drafting in the owner's voice, prompt log
+  spelling.py    spelling-only fixes for drafts and for the training copy of prompts
+  style_retrain.py  nightly check (01:00-05:00) that starts ml/style/retrain.py when due
   vault.py       encrypted vault, inbox, phone notifications (push.py)
   push.py        Lulu's own phone notifications (Web Push, encrypted per phone; keys in the vault)
   persona.py     reads data/private.yaml (owner details; nothing personal in code)
@@ -43,7 +109,11 @@ lulu/            Python agent + server
   jobs.py research.py resume.py grades.py apply.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
   src/rb/        React Bits components (their own license)
-server/          Ubuntu setup script + systemd units
+ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
+                 to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
+tests/           python -m tests.<name>: test_llm_backends, test_style, test_style_retrain,
+                 test_spelling, test_vault
+server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)
 ```
@@ -128,8 +198,11 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 - Web build needs TypeScript 7 typings: WebCrypto inputs must be `Uint8Array<ArrayBuffer>` (see `web/src/vault.ts`).
 - Web build needs Node 20+. The system Node is Ubuntu's 18; Node 22 comes from nvm
   (`~/.nvm/versions/node/`). `update.sh` switches to nvm's Node when the system one is too old.
-- Ollama (`ollama.service`, 127.0.0.1:11434) runs the local model `qwen3:4b-instruct-2507-q4_K_M`;
-  see *Local models*.
+- Ollama (`ollama.service`, 127.0.0.1:11434) runs the local model `qwen3:4b-instruct-2507-q4_K_M`
+  and the owner's style model `lulu-style`; see *Local models* and *Writing style*.
+- aspell with US and British dictionaries is installed (used by `lulu/spelling.py`).
+- The ML venv is `~/lulu/ml/.venv` (Unsloth, TRL, peft); the 16-bit base
+  `Qwen/Qwen3-4B-Instruct-2507` and Unsloth's 4-bit copy are in the Hugging Face cache.
 
 ## Everyday commands (on the server)
 
@@ -146,6 +219,9 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 | `lulu vault push` | Lock this machine's latest memory into the vault (then commit + push `vault/`) |
 | `lulu model jobs haiku` | Change which model a task uses (`local` = the Ollama model) |
 | `bash server/setup_ollama.sh` | Install/update Ollama and the local models |
+| `lulu style retrain` | Style-model status; `--now` retrains (~2 h), `--export-only` rebuilds `lulu-style` |
+| `lulu style draft "…"` | Write something in the owner's voice (spell-checked) |
+| `lulu chat` | Chat in the terminal (also logged for style training) |
 
 ## Auto-update (keeps the server in step with GitHub)
 
@@ -200,7 +276,9 @@ update timer and the restart permission.
 
 - Self-hosted search (SearXNG) for the local model
 - Search over your documents (synced with Syncthing, protected folders excluded)
-- Writing-style learning (style guide + retrieval first, then QLoRA fine-tuning with Unsloth)
+- Writing style: done (profile + retrieval + fine-tuned `lulu-style`, retrained nightly). Left:
+  the blind test `ml/style/compare.py` (needs the owner), and an automatic way to send the
+  laptop's Claude Code chats to the server (today: vault push/restore, see above).
 - ESP32 Wi-Fi presence sensing: full build spec below
 
 ## Local models (Ollama): moving off Claude
@@ -245,7 +323,8 @@ llm:
 | `qwen2.5vl:3b` / `gemma3:4b` | ~3.2 / 3.3 GB | vision: describes attached images as text |
 | `lulu-style` | ~4.3 GB (Q8_0) | Qwen3-4B + the owner's style adapter (below); built and retrained by Lulu |
 
-The GPU is shared: stop Ollama (`sudo systemctl stop ollama`) or wait for it to unload before training.
+The GPU is shared: the nightly retrain unloads Ollama's models first and Lulu's local chat runs
+on the CPU while it trains. For training by hand, stop Ollama or let it unload first.
 
 **Privacy route (enforced in `llm.py`):** while the local backend is on (the default), a request containing protected
 work (`confidential.is_confidential`, including attached PDFs and tool results) or the style
@@ -286,9 +365,9 @@ Ollama and the default model are present), `python -m tests.test_style_retrain` 
 `qwen3:4b-instruct-2507-q4_K_M`; live checks pass (tool call, `.tex` attachment, protected prompt
 kept local). The owner ran `lulu model all local`, so **every task is on the local model, the job
 radar included**; with no web search it finds nothing new. Put it back with `lulu model jobs opus`.
-`lulu-style` is built and `writing` uses it (16:46). The first adapters had the think-tag habit
-(see above); a retrain with the fixed template was started by hand on 2026-12-21 evening
-(`lulu style retrain` shows how it went). After that, retraining runs by itself at night.
+`lulu-style` is built and `writing` uses it. The first adapters had the think-tag habit (see
+above); the retrain with the fixed template finished at 18:45 (112 min) and drafts come out clean,
+in the owner's casual lowercase voice. From now on retraining runs by itself at night.
 Left:
 - Web search for local models (SearXNG), so the job radar can go local too.
 - A 4B model is weaker than Claude at long applications and form filling; move `apply` back to
