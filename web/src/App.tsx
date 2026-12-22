@@ -6,6 +6,7 @@ import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
 import { api, deviceKey, isDesktop, type Status } from './api'
 import { ChatStream, Composer, type ComposerHandle } from './Chat'
+import History from './History'
 import { ApplicationsView, DigestsView, MemoryView, PanelHeader, SettingsView, TasksPanel } from './Panels'
 import { CommandPalette, PhoneGate, type Command } from './Shell'
 import { Icon, Kbd, MOD } from './ui'
@@ -82,6 +83,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <PanelHeader title="Chat" right={<>
             {!lulu.online && <span className="text-warn text-[12px]">reconnecting…</span>}
             <PushButton />
+            <History busy={lulu.busy} />
             <button disabled={lulu.busy} onClick={() => lulu.newChat()}
               className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[12.5px] transition-colors duration-150">
               <Icon icon={PlusSignIcon} size={14} />New</button>

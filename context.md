@@ -18,7 +18,7 @@ applications get submitted (browser logins) and where the vault was created.
 | Code, docs (this file) | git, branch `main` on GitHub | The server pulls `origin/main` every 5 min and deploys by itself (*Auto-update*). On the laptop: `git pull` in the Lulu folder. |
 | Personal data (`data/`: profile, settings, memory, tracker, `private.yaml`) | the encrypted vault (`vault/`, in git) | `lulu vault push` locks this machine's copy, then commit + push `vault/`; `lulu vault restore --force --only <paths>` writes it on the other machine. Never by plain git. |
 | Writing-style corpus (`data/style/corpus.jsonl`) | its own vault, `vault/style.vault.json` | Same commands. |
-| Ollama models (`qwen3:4b-instruct-2507-q4_K_M`, `lulu-style`), style adapters (`data/style/models/`), the spelling cache | **server only**, never synced | Rebuilt on the server by itself. Don't copy them; the laptop doesn't need them. |
+| Ollama models (`qwen3:4b-instruct-2507-q4_K_M`, `lulu-style`), style adapters (`data/style/models/`), the spelling cache, saved chats (`data/chats/`) | **server only**, never synced | Rebuilt on the server by itself. Don't copy them; the laptop doesn't need them. |
 | Claude Code chats (`~/.claude/projects`) | each machine has its own | The server's are imported for style training automatically every night. The laptop's: see below. |
 
 **Using Lulu from the laptop (or any computer) without installing it:** the server's app is
@@ -29,7 +29,7 @@ On the server itself the app is `http://127.0.0.1:8765/` (no pairing needed ther
 **Running Lulu on the laptop itself** (old way, still works): `git pull`, `.\lulu.cmd` (chat in
 the terminal) or the desktop icon. It then uses Claude, because Ollama and the style model are on
 the server only (set `llm: {local: false}` in that machine's `data/private.yaml`, or install
-Ollama there with the same model). Two Lulu servers don't share chats; prefer the server's app.
+Ollama there with the same model). Two Lulu servers don't share chats (history is per server); prefer the server's app.
 
 **Sending the laptop's Claude Code chats for style training:** on the laptop
 `.\lulu.cmd style import-claude-history` (adds them to `data/style/prompts.md`, filters as below),
@@ -38,6 +38,13 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Chat history (issue #2): every chat is saved to `data/chats/<id>.json` on the server
+  (`lulu/chats.py`; server only, git-ignored, not in the vault). After a restart the last chat
+  reopens; the app's **History** button (chat header, desktop and phone) lists, reopens, continues
+  and deletes chats. Saved after each message and each turn; big attachments are kept as a note.
+- Desktop browser no longer drops to the iPhone pairing screen after a restart (issue #1): the
+  desktop token is kept across restarts (`data/.runtime_token`), a stale page reloads itself once,
+  and the pairing screen shows the "Add to Home Screen" steps only on iPhone/iPad.
 - `b2c5243` Style training also takes the owner's Claude Code chats on the server, and spell-fixes
   the **training copy** of every prompt (spelling only; the originals in `prompts.md` and
   `lulu_prompts.jsonl` are never changed). Owner's rule.
@@ -99,6 +106,7 @@ lulu/            Python agent + server
   llm.py         every model call: backend interface, Anthropic + local, privacy route
   models.py      backend + model per task (settings.yaml, private.yaml `llm:`)
   ollama.py      local backend (Ollama native API, Claude-only content -> text)
+  chats.py       saved conversations (data/chats/): list, open, continue, delete
   style.py       writing style: corpus import, profile, drafting in the owner's voice, prompt log
   spelling.py    spelling-only fixes for drafts and for the training copy of prompts
   style_retrain.py  nightly check (01:00-05:00) that starts ml/style/retrain.py when due
@@ -111,8 +119,8 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
   src/rb/        React Bits components (their own license)
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
-tests/           python -m tests.<name>: test_llm_backends, test_style, test_style_retrain,
-                 test_spelling, test_vault
+tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
+                 test_style_retrain, test_spelling, test_vault
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)

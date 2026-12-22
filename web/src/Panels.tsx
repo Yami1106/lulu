@@ -33,7 +33,7 @@ function Tabs<T extends string>({ value, options, onChange }: { value: T; option
 
 export function PanelHeader({ title, right, sub }: { title: string; right?: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 h-12 px-5 max-md:px-4 border-b border-line shrink-0">
+    <div className="relative flex items-center gap-3 h-12 px-5 max-md:px-4 border-b border-line shrink-0">
       <h1 className="text-[14px] max-md:text-[16px] font-semibold tracking-[-0.01em]">{title}</h1>
       {sub && <span className="text-faint text-[12px] font-mono num">{sub}</span>}
       <div className="ml-auto flex items-center gap-2">{right}</div>

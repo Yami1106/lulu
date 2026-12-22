@@ -8,6 +8,7 @@ const DEVICE_KEY = 'lulu.device'
 const token = (window.LULU_TOKEN && !window.LULU_TOKEN.startsWith('__')) ? window.LULU_TOKEN : ''
 
 export const isDesktop = !!token
+export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 export const isStandalone =
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as unknown as { standalone?: boolean }).standalone === true
@@ -16,6 +17,17 @@ export function deviceKey(): string { return localStorage.getItem(DEVICE_KEY) ??
 export function forgetDevice() { localStorage.removeItem(DEVICE_KEY) }
 
 export class NotPaired extends Error {}
+
+/** The desktop page's token went stale (an older server start): reload once to get the current
+ *  one, never fall back to the phone pairing screen. Retries quietly if a reload just happened. */
+function staleDesktop(): Error {
+  const last = Number(sessionStorage.getItem('lulu.reloaded') ?? 0)
+  if (Date.now() - last > 15000) {
+    sessionStorage.setItem('lulu.reloaded', String(Date.now()))
+    location.reload()
+  }
+  return new Error('Reconnecting to Lulu…')
+}
 
 export async function api<T = unknown>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -26,7 +38,7 @@ export async function api<T = unknown>(path: string, body?: unknown, signal?: Ab
     headers, signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (res.status === 401) throw new NotPaired()
+  if (res.status === 401) throw token ? staleDesktop() : new NotPaired()
   const data = await res.json().catch(() => ({}))
   if (!res.ok && res.status !== 409) throw new Error((data as { error?: string }).error ?? res.statusText)
   return data as T
@@ -41,7 +53,7 @@ export async function upload(file: File): Promise<Upload> {
   if (token) headers['X-Lulu-Token'] = token
   else headers['X-Lulu-Device'] = deviceKey()
   const res = await fetch('/api/upload', { method: 'POST', headers, body: file })
-  if (res.status === 401) throw new NotPaired()
+  if (res.status === 401) throw token ? staleDesktop() : new NotPaired()
   if (res.status === 413) throw new Error(`${file.name} is too big (20 MB max).`)
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error((data as { error?: string }).error ?? res.statusText)
@@ -51,7 +63,8 @@ export async function upload(file: File): Promise<Upload> {
 export async function pair(code: string): Promise<boolean> {
   const res = await fetch('/api/pair', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone' }),
+    body: JSON.stringify({ code, name: /iPhone/.test(navigator.userAgent) ? 'iPhone'
+                          : /Android|Mobile/.test(navigator.userAgent) ? 'Phone' : 'Computer' }),
   })
   if (!res.ok) return false
   const { key } = await res.json()

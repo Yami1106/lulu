@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Galaxy from './rb/Galaxy'
-import { pair, isStandalone } from './api'
+import { pair, isIOS, isStandalone } from './api'
 import { Button, Kbd } from './ui'
 
 export type Command = { id: string; label: string; group: string; hint?: string; run: () => void }
@@ -83,7 +83,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
       <div className="relative h-full flex flex-col justify-center px-6 safe-t safe-b max-w-[420px] mx-auto">
         <img src="/icon-192.png" alt="" className="size-14 rounded-[14px] mb-5" />
         <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Lulu</h1>
-        {!isStandalone && !skipInstall ? (
+        {isIOS && !isStandalone && !skipInstall ? (
           <>
             <p className="text-ink-2 text-[15px] leading-relaxed pt-2">Install Lulu on your Home Screen first:</p>
             <ol className="list-decimal pl-5 pt-3 space-y-2 text-[15px] text-ink-2">
@@ -105,7 +105,7 @@ export function PhoneGate({ onPaired }: { onPaired: () => void }) {
               className="mt-5 h-14 rounded-lg bg-surface border border-line-strong text-center font-mono num text-[26px] tracking-[0.25em] outline-none focus:border-accent transition-colors duration-150" />
             {err && <div className="text-bad text-[14px] pt-2">{err}</div>}
             <Button variant="primary" className="mt-4 h-11! text-[16px]!" disabled={busy || code.replace(/\D/g, '').length !== 6} onClick={submit}>
-              {busy ? 'Pairing…' : 'Pair this iPhone'}</Button>
+              {busy ? 'Pairing…' : isIOS ? 'Pair this iPhone' : 'Pair this device'}</Button>
             <p className="text-faint text-[13px] pt-4 leading-relaxed">
               Works while your laptop is on. Only your own Tailscale devices can reach Lulu.
             </p>

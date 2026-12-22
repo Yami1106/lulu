@@ -30,15 +30,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import confidential, models, store, ui, uploads
+from . import chats, confidential, models, store, ui, uploads
 from .config import DATA, DIGESTS, EDGE
 
 PORT = 8765
 WEB = Path(__file__).with_name("webdist")      # built React app (npm run build in /web)
 LOG = DATA / "lulu_window.log"
 DEVICES = DATA / "devices.json"
-TOKEN = secrets.token_urlsafe(24)
 TOKEN_FILE = DATA / ".runtime_token"   # lets `lulu pair` talk to this server; owner-only file
+
+
+def _desktop_token() -> str:
+    """The desktop page's token. Kept across restarts (auto-update restarts Lulu on every deploy),
+    so an open page keeps working; it's still only handed to direct requests from this machine."""
+    try:
+        t = TOKEN_FILE.read_text(encoding="utf-8").strip()
+        if len(t) >= 32:
+            return t
+    except OSError:
+        pass
+    return secrets.token_urlsafe(24)
+
+
+TOKEN = _desktop_token()
 LOCAL_HOSTS = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 TAILSCALE = Path(r"C:\Program Files\Tailscale\tailscale.exe")
 
@@ -153,15 +167,45 @@ class Session:
         self.pending: dict[str, dict] = {}
         self.ids = itertools.count(1)
         self.stop = threading.Event()
-        self.new_conversation()
+        self.new_conversation(save=False)
+        try:                                    # after a restart, carry on where the owner was
+            last = chats.latest()
+            if last:
+                self.open_conversation(last)
+        except Exception:
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(traceback.format_exc() + "\n")
 
-    def new_conversation(self):
+    def save(self) -> None:
+        """Write this conversation to data/chats/ (see lulu/chats.py). Never fails a turn."""
+        try:
+            with self.cond:
+                events = list(self.events)
+            chats.save(self.chat_id, events, list(self.lulu.messages), self.created)
+        except Exception:
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(traceback.format_exc() + "\n")
+
+    def _reset(self, cid: str, events: list[dict], messages: list, created: float) -> None:
         from .chat import Lulu
         self.lulu = Lulu()
+        self.lulu.messages = messages
+        self.chat_id, self.created = cid, created
         with self.cond:
             self.epoch = secrets.token_hex(4)   # windows notice a new conversation by this
-            self.events = []
+            self.events = [{**e, "seq": i} for i, e in enumerate(events)]
             self.cond.notify_all()
+
+    def new_conversation(self, save: bool = True):
+        if save and hasattr(self, "chat_id"):
+            self.save()
+        self._reset(chats.new_id(), [], [], time.time())
+
+    def open_conversation(self, cid: str) -> None:
+        d = chats.load(cid)
+        if hasattr(self, "chat_id"):
+            self.save()
+        self._reset(d["id"], d["events"], d["messages"], d.get("created", time.time()))
 
     # bridge used by ui.py
     def emit(self, event: dict) -> None:
@@ -218,6 +262,7 @@ class Session:
             except uploads.UploadError:
                 pass
         self.emit({"type": "user", "text": text, **({"files": names} if names else {})})
+        self.save()
         threading.Thread(target=self._turn, args=(text, files or []), daemon=True).start()
         return True
 
@@ -248,9 +293,10 @@ class Session:
                 f.write(traceback.format_exc() + "\n")
             self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
+            self.task = None
+            self.save()                          # saved before anyone sees Lulu as idle
             with self.cond:
                 self.busy = False
-            self.task = None
             self.emit({"type": "done"})
 
     def wait_events(self, since: int, timeout: float = 25.0) -> list[dict]:
@@ -403,6 +449,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests,
             "/api/applications": lambda: {"rows": store.tracker_rows()},
+            "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id},
         }
         if url.path == "/api/events":
             since = int(q.get("since", ["0"])[0])
@@ -488,6 +535,21 @@ class Handler(BaseHTTPRequestHandler):
             if SESSION.busy:
                 return self.send(409, {"ok": False})
             SESSION.new_conversation()
+            return self.send(200, {"ok": True})
+        if path in ("/api/chats/open", "/api/chats/delete"):
+            if SESSION.busy:
+                return self.send(409, {"ok": False, "error": "Lulu is busy; stop the task first."})
+            cid = str(b.get("id", ""))
+            try:
+                if path.endswith("open"):
+                    SESSION.open_conversation(cid)
+                elif cid == SESSION.chat_id:
+                    chats.delete(cid)
+                    SESSION.new_conversation(save=False)
+                else:
+                    chats.delete(cid)
+            except (ValueError, OSError):
+                return self.send(404, {"ok": False, "error": "No such chat."})
             return self.send(200, {"ok": True})
         if path == "/api/models":
             try:
