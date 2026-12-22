@@ -4,6 +4,31 @@ Read this first when setting Lulu up on a new machine (written for the always-on
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
 
+## PENDING on the server: restore the new style data (added 2026-12-21, from the laptop)
+
+The laptop imported the owner's university mail (Outlook .pst export, sent + inbox) into the
+style corpus: protected work removed (keyword, people/organisation and conversation layers),
+addresses and phone numbers redacted, every mail item `local_only` (source `mail-pst`; sent =
+`mine`, inbox = `reference`). It also added an owner alias to `style.my_addresses` and
+`style.common_domains` in `data/private.yaml`. Both are in the vault (`vault/style.vault.json`,
+`vault/lulu.vault.json`), not yet in the server's `data/`. Do this once, in `~/lulu` on the server:
+
+```bash
+cd ~/lulu
+git pull                                   # usually already done by auto-update
+cp data/style/corpus.jsonl data/style/corpus.before-restore.jsonl 2>/dev/null   # backup
+lulu vault restore --force --only data/style/corpus.jsonl data/private.yaml  # asks for the vault passphrase
+lulu style import-claude-history           # re-adds the server's own Claude Code prompts
+```
+
+- `--force` replaces the server's corpus with the laptop's. If the server had imported anything the
+  laptop doesn't have (e.g. Outlook sent mail via Graph, source `uni`), merge those items back from
+  `corpus.before-restore.jsonl` (append lines whose `id` isn't already present), then delete the backup.
+- Check afterwards: `lulu style stats` should show `mail-pst/mine` and `mail-pst/reference`, and
+  `local_only` should be at least their sum. Nothing from `mail-pst` may ever go to Claude: drafting
+  already uses local-only examples only on the local model, and private requests never fall back.
+- The nightly retrain picks it up by itself. When this is done, delete this section, commit and push.
+
 ## Keeping another machine in step (updated 2026-12-21, 21:15)
 
 There are two machines. The **server** (Ubuntu, ASUS Vivobook, RTX 4050, hostname
