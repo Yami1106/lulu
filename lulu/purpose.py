@@ -36,6 +36,10 @@ _GREET = re.compile(r"^\s*(dear|hi|hello|hey|respected)\b([^\n,:]{0,60})[,:]?\s*
 _TITLES = {"professor", "prof", "dr", "sir", "madam", "maam", "ma'am", "mr", "ms", "mrs", "team", "all", "everyone", "there",
            "admissions", "admission", "committee", "graduate", "hiring", "manager", "recruiter", "recruiting", "faculty",
            "the", "and", "or", "of", "department", "office", "members", "coordinator", "program", "programme", "director"}
+# Claiming a master's that isn't finished: "recent graduate", "have earned an M.S.", "hold a master's"
+_MS = r"(?:an? |my |the )?(?:m\.?\s?s\b\.?|master)"
+_GRADUATED = re.compile(rf"\brecent(?:ly)? graduated?\b|\b(?:earned|received|completed|obtained|hold|holding|finished) {_MS}|"
+                        rf"\bgraduated? (?:from|with) {_MS}", re.I)
 _STOP = {"the", "a", "an", "any", "my", "your", "their", "his", "her", "our", "for", "and", "with", "about", "that", "this",
          "from", "there", "are", "was", "were", "have", "has", "his", "him", "them", "you", "next", "some", "will", "can"}
 
@@ -166,8 +170,7 @@ def missing(text: str, b: Brief, name: str = "") -> dict[str, str]:
     nums = sorted({n for n in re.findall(r"\d+(?:\.\d+)?", body) if n not in known})
     if nums:
         out["numbers"] = f"These numbers or dates were made up, take them out: {', '.join(nums[:5])}."
-    if "NOT graduated yet" in b.facts and re.search(r"\b(recent(ly)?|have|having|i) (graduated?|completed my (m\.?s|master))", body, re.I) \
-            and not re.search(r"\bto (graduate|complete)", body, re.I):
+    if "NOT graduated yet" in b.facts and _GRADUATED.search(body):
         out["student"] = "You have not graduated from your master's yet: say you are a current student."
     return out
 

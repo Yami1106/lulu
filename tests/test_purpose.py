@@ -30,6 +30,9 @@ def main():
     assert set(purpose.missing(PROFILE_ONLY, b, "Alex Chen")) == {"ask", "signoff", "name"}
     assert "numbers" in purpose.missing(GOOD.replace("3.9", "3.2"), b, "Alex Chen")
     assert "student" in purpose.missing(GOOD.replace("a current master's student", "a recent graduate"), b, "Alex Chen")
+    for claim, bad in [("I have earned an M.S. degree in Robotics", 1), ("I hold a master's in Robotics", 1), ("I am a recent graduate", 1),
+                       ("I am completing my M.S. in May 2027", 0), ("I completed my B.Tech and am pursuing an MS", 0)]:
+        assert bool(purpose._GRADUATED.search(claim)) == bool(bad), claim
     assert "leak" in purpose.missing(GOOD.replace("in robotics", "near Kestrel Hall"), b, "Alex Chen")
     fixed = purpose.patch(PROFILE_ONLY, b, "Alex Chen")
     assert not purpose.missing(fixed, b, "Alex Chen"), fixed
