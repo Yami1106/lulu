@@ -468,8 +468,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/events":
             since = int(q.get("since", ["0"])[0])
             evs = SESSION.wait_events(since)
+            try:
+                ctx = SESSION.lulu.context()
+            except Exception:
+                ctx = None
             return self.send(200, {"events": evs, "busy": SESSION.busy, "epoch": SESSION.epoch,
-                                   "stopping": SESSION.busy and SESSION.stop.is_set()})
+                                   "stopping": SESSION.busy and SESSION.stop.is_set(), "context": ctx})
         if url.path == "/api/devices" and self.is_local():
             return self.send(200, {"devices": [{k: v for k, v in d.items() if k != "hash"}
                                                for d in _devices()["devices"]],

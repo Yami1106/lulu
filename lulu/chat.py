@@ -185,6 +185,7 @@ class Lulu:
     def __init__(self):
         self.messages: list = []
         self.chat_id = ""
+        self._usage: tuple[int, int] | None = None   # (tokens the model last reported, len(messages) then)
         self.system = [{"type": "text",
                         "text": SYSTEM.format(profile=store.profile_text(), owner=persona.owner()['name'],
                                               first=persona.name(), summary=persona.owner()['summary'],
@@ -210,6 +211,7 @@ class Lulu:
                             messages=self.messages, output_config={"effort": "medium"},
                             cache_control={"type": "ephemeral"})
             self.messages.append({"role": "assistant", "content": r.content})
+            self._usage = (_tokens(r), len(self.messages))
             for b in r.content:   # server-side web searches already ran; report them
                 if b.type == "server_tool_use":
                     hooks.tool_start(b.id, b.name, TOOL_LABELS.get(b.name, b.name),
@@ -280,9 +282,34 @@ class Lulu:
                           "dates, numbers, file names), open items. Short bullets.\n\n"
                           + chats.transcript(old, 24_000), effort="low", max_tokens=600,
                           private=True, temperature=0)
+        self._usage = None
         self.messages = [{"role": "user", "content": f"[Summary of the earlier part of this chat:\n{summary}]"},
                          {"role": "assistant", "content": "Got it, I have the earlier context."},
                          *self.messages[cut:]]
+
+
+    def context(self) -> dict:
+        """How full this chat's context window is, for the bar in the chat box: the token count the
+        model last reported, plus an estimate (~4 characters a token) for anything added since."""
+        if self._usage and self._usage[1] <= len(self.messages):
+            used = self._usage[0] + _size(self.messages[self._usage[1]:]) // 4
+        else:
+            used = (_size(self.system) + _size(self.messages)) // 4 if self.messages else 0
+        r = llm.route_for("chat", {"messages": self.messages})
+        if r.backend == "local":
+            from . import models
+            limit = int((models.local_settings() or {}).get("num_ctx", 16384))
+        else:
+            limit = 1_000_000                  # every current Claude model has a 1M-token window
+        return {"used": used, "limit": limit, "model": r.model, "local": r.backend == "local"}
+
+
+def _tokens(r) -> int:
+    """Tokens a reply's request filled: prompt (cached or not) plus the reply itself."""
+    u = getattr(r, "usage", None) or {}
+    get = (lambda k: u.get(k) or 0) if isinstance(u, dict) else (lambda k: getattr(u, k, 0) or 0)
+    return sum(get(k) for k in ("input_tokens", "cache_read_input_tokens",
+                                "cache_creation_input_tokens", "output_tokens"))
 
 
 class _TerminalHooks(Hooks):

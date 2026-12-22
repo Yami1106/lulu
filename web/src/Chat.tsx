@@ -205,6 +205,29 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
   )
 }
 
+const fmtTok = (n: number) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n)
+
+/** How full this chat's context window is. Fills up as the chat grows; tap or hover for the numbers.
+ *  On the local model Lulu folds old turns into a summary before it fills, so it rarely reaches the end. */
+function ContextBar({ lulu }: { lulu: Lulu }) {
+  const [open, setOpen] = useState(false)
+  const c = lulu.context
+  if (!c || !c.limit) return null
+  const pct = Math.min(100, (c.used / c.limit) * 100)
+  const color = pct >= 85 ? 'bg-bad' : pct >= 60 ? 'bg-warn' : 'bg-accent'
+  const label = `Context: ${fmtTok(c.used)} of ${fmtTok(c.limit)} tokens (${pct < 1 && c.used ? '<1' : Math.round(pct)}%)`
+  return (
+    <button type="button" onClick={() => setOpen(o => !o)} title={label} aria-label={label}
+      className="shrink-0 h-8 px-1.5 flex items-center gap-1.5 rounded-md hover:bg-raised transition-colors duration-150">
+      <span className="w-9 h-[5px] rounded-full bg-line overflow-hidden">
+        <span className={`block h-full rounded-full ${color} transition-[width] duration-500 ease-out`}
+          style={{ width: `${c.used ? Math.max(pct, 3) : 0}%` }} /></span>
+      {open && <span className="font-mono num text-[12.5px] text-mute whitespace-nowrap">
+        {fmtTok(c.used)}/{fmtTok(c.limit)}</span>}
+    </button>
+  )
+}
+
 export type ComposerHandle = { fill: (text: string) => void; focus: () => void }
 
 export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boolean }>(function Composer({ lulu, compact }, ref) {
@@ -274,6 +297,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
               else if (e.key === 'Escape' && lulu.busy) { e.preventDefault(); lulu.abort() }
             }} />
           <ModelPicker disabled={lulu.busy} />
+          <ContextBar lulu={lulu} />
           {lulu.busy
             ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
                 className="size-8 max-md:size-9 grid place-items-center rounded-md bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">

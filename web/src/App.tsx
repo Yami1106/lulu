@@ -6,7 +6,7 @@ import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
 import { api, deviceKey, isDesktop, type Status } from './api'
 import { ChatStream, Composer, type ComposerHandle } from './Chat'
-import History from './History'
+import History, { RecentChats } from './History'
 import { ApplicationsView, DigestsView, MemoryView, PanelHeader, SettingsView, TasksPanel } from './Panels'
 import { CommandPalette, PhoneGate, type Command } from './Shell'
 import { Icon, Kbd, MOD } from './ui'
@@ -81,9 +81,9 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <PanelHeader title="Chat" right={<>
             {!lulu.online && <span className="text-warn text-[13.5px]">reconnecting…</span>}
             <PushButton />
-            <History busy={lulu.busy} />
+            <div className="md:hidden"><History busy={lulu.busy} /></div>
             <button disabled={lulu.busy} onClick={() => lulu.newChat()}
-              className="h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[14px] transition-colors duration-150">
+              className="md:hidden h-7 px-2 rounded-md text-mute hover:text-ink hover:bg-raised disabled:opacity-40 flex items-center gap-1.5 text-[14px] transition-colors duration-150">
               <Icon icon={PlusSignIcon} size={14} />New</button>
           </>} />
           {!lulu.online && <OfflineBanner />}
@@ -115,7 +115,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   return (
     <div className="h-full flex max-md:flex-col">
       {/* Desktop sidebar */}
-      <nav className="w-[216px] shrink-0 bg-surface/80 backdrop-blur-md border-r border-line flex flex-col max-md:hidden">
+      <nav className="w-[260px] shrink-0 bg-surface/80 backdrop-blur-md border-r border-line flex flex-col max-md:hidden">
         <div className="h-12 flex items-center gap-2.5 px-3.5 border-b border-line">
           <img src="/icon-192.png" alt="" className="size-[22px] rounded-[6px]" />
           <span className="font-semibold tracking-[-0.01em]">Lulu</span>
@@ -127,6 +127,10 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <Icon icon={Search01Icon} size={14} /><span className="flex-1 text-left">Search or run…</span><Kbd>{MOD} K</Kbd>
         </button>
         <div className="flex flex-col gap-px p-2.5">
+          <button disabled={lulu.busy} onClick={() => { lulu.newChat(); setView('chat') }}
+            className="h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[15px] text-ink hover:bg-raised/60 disabled:opacity-40 transition-colors duration-150">
+            <span className="size-[18px] -ml-[1px] grid place-items-center rounded-full bg-accent text-accent-ink"><Icon icon={PlusSignIcon} size={12} /></span>
+            <span className="flex-1 text-left">New chat</span></button>
           {NAV.map(n => (
             <button key={n.id} onClick={() => setView(n.id)}
               className={`relative h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[15px] transition-colors duration-150 ${
@@ -139,7 +143,9 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
             </button>
           ))}
         </div>
-        <div className="mt-auto p-2.5 flex flex-col gap-px border-t border-line">
+        <div className="px-5 pt-1 text-[12.5px] font-semibold tracking-wide uppercase text-faint">Recents</div>
+        <RecentChats tick={`${lulu.items.length}|${lulu.busy}|${lulu.loaded}`} busy={lulu.busy} onOpen={() => setView('chat')} />
+        <div className="p-2.5 flex flex-col gap-px border-t border-line">
           <div className="h-8 flex items-center gap-2 px-2.5 text-[13.5px]">
             {lulu.busy
               ? <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono" />

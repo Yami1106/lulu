@@ -11,6 +11,8 @@ export type ChatItem =
   | { kind: 'ask'; key: string; ask: AskEvent; answer?: unknown }
   | { kind: 'aborted'; key: string }
 
+export type Context = { used: number; limit: number; model: string; local: boolean }
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Live connection to Lulu: long-polls the event stream and derives chat, tasks and approvals. */
@@ -18,6 +20,7 @@ export function useLulu(onUnpaired: () => void) {
   const [events, setEvents] = useState<LuluEvent[]>([])
   const [busy, setBusy] = useState(false)
   const [online, setOnline] = useState(true)
+  const [context, setContext] = useState<Context | null>(null)
   const [loaded, setLoaded] = useState(false)   // first batch of history is in
   const [stopping, setStopping] = useState(false)
   const seq = useRef(0)
@@ -29,7 +32,7 @@ export function useLulu(onUnpaired: () => void) {
     ;(async () => {
       while (alive) {
         try {
-          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; stopping: boolean }>(
+          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; stopping: boolean; context?: Context | null }>(
             `/api/events?since=${seq.current}`, undefined, ctrl.signal)
           if (!alive) break
           if (epoch.current !== null && r.epoch !== epoch.current) {   // new conversation elsewhere
@@ -40,7 +43,7 @@ export function useLulu(onUnpaired: () => void) {
             seq.current = r.events[r.events.length - 1].seq + 1
             setEvents(prev => [...prev, ...r.events])
           }
-          setBusy(r.busy); setStopping(r.stopping); setOnline(true); setLoaded(true)
+          setBusy(r.busy); setStopping(r.stopping); setOnline(true); setLoaded(true); setContext(r.context ?? null)
         } catch (e) {
           if (!alive) break
           if (e instanceof NotPaired) { onUnpaired(); return }
@@ -95,7 +98,7 @@ export function useLulu(onUnpaired: () => void) {
   const abort = useCallback(() => { setStopping(true); return api('/api/abort', {}) }, [])
   const newChat = useCallback(() => api('/api/new', {}), [])
 
-  return { ...derived, loaded, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
+  return { ...derived, context, loaded, busy, online, stopping: busy && stopping, send, answer, abort, newChat }
 }
 
 export type Lulu = ReturnType<typeof useLulu>
