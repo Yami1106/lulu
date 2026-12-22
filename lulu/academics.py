@@ -14,6 +14,9 @@ from . import confidential, store
 SECTIONS = ["summary", "undergraduate", "masters", "school", "certificates", "letters"]
 STOP = {"the", "my", "in", "of", "and", "for", "what", "grade", "grades", "did", "get", "from", "all", "dr", "prof",
         "letter", "letters", "subject", "subjects", "course", "courses", "marks", "sem", "semester", "how", "was", "is"}
+# Small models often pick the wrong section; a query that plainly names one wins.
+SCHOOL = re.compile(r"\b(?:1[02]th|10|12|tenth|twelfth|class\s*1[02]|school|intermediate|secondary|ssc|hsc|board)\b", re.I)
+MASTERS = re.compile(r"\bmaster'?s?\b|\bgrad(?:uate)?\s+(?:gpa|grades?)\b", re.I)
 MISSING = "No academic records on this machine yet (data/memory/academics.json is missing; restore it from the vault)."
 
 
@@ -105,11 +108,15 @@ def _summary(d: dict) -> str:
 
 def lookup(section: str = "summary", query: str = "") -> str:
     d = store.load("academics")
+    query = query or ""
+    if section != "school" and SCHOOL.search(query):
+        section = "school"
+    elif section != "masters" and MASTERS.search(query):
+        section = "masters"
     if section == "masters":
         return _masters()
     if not d:
         return MISSING
-    query = query or ""
     return {"undergraduate": lambda: _undergraduate(d, query), "school": lambda: _school(d),
             "certificates": lambda: _certificates(d, query), "letters": lambda: _letters(d, query)
             }.get(section, lambda: _summary(d))()

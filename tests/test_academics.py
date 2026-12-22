@@ -36,6 +36,10 @@ def test_lookup():
             two = academics.lookup("undergraduate", q)
             assert "Compiler Design" in two and "Linear Algebra" not in two, (q, two)
         assert "no semester 9" in academics.lookup("undergraduate", "semester 9")
+        school = academics.lookup("school")
+        for q in ["12th grade", "class 10 marks", "my school percentage"]:   # wrong section picked
+            assert academics.lookup("undergraduate", q) == school, q
+        assert academics.lookup("undergraduate", "semester 2") != school
         none = academics.lookup("undergraduate", "pottery")
         assert "No undergraduate subject matches" in none and "Compiler Design" in none
         assert "without reservation" not in academics.lookup("letters")
