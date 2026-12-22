@@ -498,10 +498,10 @@ def _fit_length(text: str, instruction: str, redo, source: str = "") -> tuple[st
 
 
 def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str = "writing",
-                 instruction: str = "") -> dict:
+                 instruction: str = "", request: str = "") -> dict:
     """Shared by draft() and rewrite(): examples of the owner's writing + their measured style go
     to the writing model (lulu-style, local only), then the AI-tells check and the spelling fix."""
-    from . import grammar, llm
+    from . import grammar, llm, purpose
     prof = profile()
     # Corpus examples go only to a local model once one is configured (llm.py privacy route);
     # then local-only sources (university mail) can be used as examples too.
@@ -512,6 +512,16 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
         # No emails imported yet: the owner's own documents still show their vocabulary and register.
         # Never their chat prompts (typed to an assistant: far more casual than anything they send).
         examples, from_docs = similar(match_on, k=4, allow_local_only=local, kind="document"), True
+    me = persona.owner()["name"]
+    b = purpose.brief(request, examples) if request and kind == "email" else None
+    if b:                                      # what the email is for, in what order, with real facts
+        task = f"{task}\n\n{purpose.plan(b, me)}"
+        keep += "\n" + b.facts
+        examples = [{**e, "text": re.sub(r"^\s*(dear|hi|hello|hey)\b[^\n]{0,60}$", r"\1 [name],", e["text"], count=1, flags=re.I | re.M)}
+                    for e in examples]
+        note_voice = "\n(For their voice only: never reuse the people, topics or facts in these.)"
+    else:
+        note_voice = ""
     shots = "\n\n".join(f"<example subject=\"{e['subject']}\" audience=\"{e['audience']}\">\n{e['text'][:1500]}\n</example>"
                         for e in examples)
     avoid = ", ".join(prof.get("ai_markers_from_your_ai_docs", [])[:20])
@@ -525,7 +535,7 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
     note = ("\n(These are from their documents, not emails: take their word choice and sentence style, "
             f"but write a normal {kind} with a greeting and sign-off.)" if from_docs and examples else "")
     prompt = (f"Their measured style: {_style_brief(prof)}\nWords to avoid (their AI-written docs overuse "
-              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:{note}\n{shots or '(none matched)'}\n\n{task}")
+              f"them): {avoid or 'n/a'}\n\nThings they actually wrote:{note}{note_voice}\n{shots or '(none matched)'}\n\n{task}")
     text = llm.ask(model_task, prompt, system=system, effort="medium", private=True)
     issues = lint(text, allow=keep)
     if issues:
@@ -544,6 +554,19 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
         if any("em dash" in i for i in issues):
             text = re.sub(r"\s*—\s*", ", ", text)
             issues = lint(text, allow=keep)
+    if b:                                      # last: every step above can drop the point of the email
+        for _ in range(2):
+            gaps = purpose.missing(text, b, me)
+            if not gaps:
+                break
+            new = llm.ask(model_task, f"This email was requested: {request}\n\nThe draft below has these problems:\n- "
+                          + "\n- ".join(gaps.values()) + "\nWrite the whole email again with them fixed, keeping what is "
+                          f"already good. Return only the email.\n\n{purpose.plan(b, me)}\n\n<draft>\n{text}\n</draft>",
+                          system=system, effort="low", private=True)
+            if len(purpose.missing(new, b, me)) < len(gaps):
+                text = re.sub(r"\s*—\s*", ", ", new)
+        text = purpose.patch(text, b, me)
+        issues = lint(text, allow=keep) + [v for k, v in purpose.missing(text, b, me).items() if k in ("leak", "numbers", "student")]
     if length_note:
         issues.append(length_note)
     if kind == "email" and not prof["samples"]["emails"]:
@@ -559,10 +582,23 @@ def _in_my_voice(task: str, match_on: str, kind: str, keep: str, model_task: str
 def draft(request: str, kind: str = "email") -> dict:
     """Write something the way the owner would. Never sends anything."""
     return _in_my_voice(f"Write this {kind}: {request}\nReturn only the {kind} text.", request, kind, request,
-                        instruction=request)
+                        instruction=request, request=request)
 
 
 def rewrite(text: str, how: str = "", kind: str = "email") -> dict:
+    """_rewrite, checked: an email that asked for something must still ask for it afterwards."""
+    from . import purpose
+    d = _rewrite(text, how, kind)
+    if kind == "email" and (gone := purpose.lost(d["text"], text)):
+        again = _rewrite(text, (how.strip() + ". " if how.strip() else "") + f"Keep {' and '.join(gone)}", kind)
+        if len(purpose.lost(again["text"], text)) < len(gone):
+            d = again
+        if (gone := purpose.lost(d["text"], text)):
+            d["issues_left"] = [*d["issues_left"], f"This version dropped {' and '.join(gone)}: add it back before sending."]
+    return d
+
+
+def _rewrite(text: str, how: str = "", kind: str = "email") -> dict:
     """Rewrite the owner's (or anyone's) text the way the owner writes: same meaning, names, numbers
     and facts; only the voice changes. `how`: optional extra instruction ("shorter", "more formal")."""
     task = (f"Rewrite the text below the way they would write it. Keep its meaning, every fact, name, "

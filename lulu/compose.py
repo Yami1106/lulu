@@ -80,12 +80,29 @@ def _how(instruction: str) -> str:
     return h
 
 
+_TYPOS = re.compile(r"\b(?:(w(?:i|ri|r|rti|irt)te|wrie|rite|wriet)|(darft|drfat|dratf)|(emial|e-?mial|mial|eamil|maill?))\b", re.I)
+
+
+def _untypo(s: str) -> str:
+    """"wite a mial" is still a request to write an email."""
+    return _TYPOS.sub(lambda m: "write" if m.group(1) else "draft" if m.group(2) else "mail", s)
+
+
+def with_own_words(args: dict, typed: str) -> dict:
+    """The chat model rephrases what it passes to the writer and can lose the point: put the owner's
+    own message first."""
+    req = str(args.get("request", ""))
+    if not typed or typed.strip().lower() in req.lower():
+        return args
+    return {**args, "request": f"{typed.strip()}\n(Details from the chat: {req})" if req else typed.strip()}
+
+
 def detect(user: str, last_draft: str | None, has_attachments: bool = False) -> tuple[str, dict] | None:
     """Which writer to run for this message, or None to let the chat model decide."""
     if has_attachments or not user.strip():
         return None
     instruction, pasted = _split(user)
-    low = instruction.lower()
+    low = _untypo(instruction.lower())
     if _NOT_WRITING.search(low):
         return None
     if pasted:

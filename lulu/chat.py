@@ -273,7 +273,10 @@ class Lulu:
                         out, err = ("Not sent: the owner didn't ask for the document itself. Answer from "
                                     "academic_records instead."), True
                     else:
-                        out, err = str(_run_tool(c.name, c.input or {})), False
+                        args = c.input or {}
+                        if c.name == "draft_in_my_style":      # in the owner's words, not only the model's
+                            args = compose.with_own_words(args, self.typed[-1] if self.typed else "")
+                        out, err = str(_run_tool(c.name, args)), False
                 except Exception as e:
                     out, err = f"{type(e).__name__}: {e}", True
                 hooks.tool_end(c.id, not err, out[:4000])

@@ -38,6 +38,19 @@ then `.\lulu.cmd vault push`, commit and push `vault/`. On the server:
 `lulu vault restore --force --only data/style/prompts.md`. The server's nightly import then merges
 its own chats back in (it rescans `~/.claude/projects` each time), so nothing is lost.
 
+**Emails keep their purpose (2026-12-22, `lulu/purpose.py`)**
+- The owner asked for a mail "regarding the phd openings and mention my profile in brief" and got only a
+  profile, addressed to a professor from an old email. Causes: the writer never saw the owner's facts or
+  a purpose, copied an example's *content*, and nothing checked the result; "wite" also slipped past
+  `compose.detect`, so the chat model rephrased the request first.
+- Now, all in code: `purpose.brief()` finds the topic and whether an answer is wanted; `plan()` gives the
+  writer the order (greeting, why, brief facts, the request, sign-off) and true facts from the profile,
+  grades and redacted resume; `missing()` checks the finished draft last (the style clean-up can delete the
+  request), with up to two retries; `patch()` adds a still-missing sentence itself. Old emails are shown
+  with names masked. Follow-up rewrites may not drop the question. Made-up numbers and names are flagged.
+- Tested on the laptop with `llama3.2` standing in, not with `lulu-style`: after deploying, try the
+  request above once on the server. Test: `python -m tests.test_purpose`.
+
 **Writing data from the laptop: mail and documents (2026-12-22, answers the server's request)**
 - **Nothing to run on the server.** At start, `vault.catch_up()` takes the laptop's mail and documents out
   of the corpus in the vault (`style.merge_from_laptop`): they replace the server's copies of the same two
@@ -256,6 +269,7 @@ lulu/            Python agent + server
   ollama.py      local backend (Ollama native API, Claude-only content -> text)
   chats.py       saved conversations (data/chats/): list, open, continue, delete
   style.py       writing style: corpus import, profile, drafting in the owner's voice, prompt log
+  purpose.py     what an email is for: plan, check and repair of drafts
   spelling.py    spelling-only fixes for drafts and for the training copy of prompts
   summarize.py   long attachments on the local model: read in parts, answer from notes
   outlook.py     Outlook calendar via Microsoft Graph (device-code sign-in, tokens on the server)
@@ -279,7 +293,7 @@ ml/style/        style-model training on the server: prepare, train_sft, train_d
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
                  test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_summarize, test_outlook, test_jobs,
-                 test_vault, test_academics, test_library, test_mail_import
+                 test_vault, test_academics, test_library, test_mail_import, test_purpose
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)
 vault/           encrypted vault (appears after `lulu vault init` on the main laptop)
