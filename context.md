@@ -68,7 +68,8 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   (`/api/browser`, frames from `/api/preview/<id>?live=`); what is typed is never stored or logged. Lulu never solves,
   disguises or dodges these herself (`GUARD`, `PEOPLE_ONLY` in `apply.py`). A CAPTCHA is asked for after the yes to submit.
 - **Live view speed** (2026-12-23): `Takeover._cast` streams the page with Chromium's screencast (a frame only when the
-  page changes, ~30/s, a few KB each) while someone watches, screenshots only as a fallback; the app fetches frames as
+  page changes, ~30/s, a few KB each) while someone watches, then one full-resolution screenshot once the page holds
+  still (the stream is CSS-pixel size), screenshots only as a fallback; the app fetches frames as
   plain JPEG (`?live=n&raw=1`, facts in X-Frame/X-Focus/X-Url/X-Hands headers, `liveFrame` in `web/src/api.ts`) and
   sends one scroll per animation frame. App speed: `Markdown` is memoized, no backdrop blur, the star field is still
   (an endless twinkle behind blurred panels repainted the window every frame), and `.msg` uses `content-visibility`.

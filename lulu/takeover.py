@@ -56,6 +56,7 @@ class Takeover:
         self.hands = False                                # the owner's clicks and keys count only on their turn;
                                                           # otherwise the view is look-only (scroll, Show on page)
         self.cast, self.cast_page, self.cast_ok = None, None, True   # Chromium's own frame stream (see _cast)
+        self.cast_at, self.sharp, self.base, self.held, self.quiet = 0.0, True, b"", None, 0.0   # sharp when still
         self.focus_at = 0.0
 
     def __enter__(self):
@@ -109,6 +110,14 @@ class Takeover:
         watched = self.hands or time.time() - self.seen < 15
         try:
             if watched and self.cast_ok and self._cast(page):     # frames arrive by themselves, ~30 a second
+                now = time.time()
+                if self.held is not None and now >= self.quiet:  # a change that came while the sharp picture was taken
+                    d, self.held = self.held, None
+                    self._streamed(d)
+                if not self.sharp and now - self.cast_at > 0.4:   # still for a moment: one full-resolution picture
+                    pic = page.screenshot(type="jpeg", quality=85, scale="device", timeout=4000)
+                    self.sharp, self.quiet = True, time.time() + 0.25
+                    self._put(pic, self.focus)
                 if did or time.time() - self.focus_at > 0.4:
                     self.focus_at, self.url = time.time(), page.url
                     focus = page.evaluate(_FOCUS)
@@ -131,6 +140,14 @@ class Takeover:
             self.frame, self.focus, self.n = pic, focus, self.n + 1
             self.cond.notify_all()
 
+    def _streamed(self, d: bytes) -> None:
+        """A frame from the stream: shown at once while the page moves (the stream is CSS-pixel size,
+        so a sharp device-scale picture replaces it once the page holds still)."""
+        if self.sharp and d == self.base:
+            return
+        self.cast_at, self.sharp, self.base = time.time(), False, d
+        self._put(d, self.focus)
+
     def _cast(self, page) -> bool:
         """Stream the page the way DevTools does: Chromium sends a new frame only when the page
         changes, a few KB each, instead of a full screenshot twice a second. Started while someone
@@ -145,7 +162,11 @@ class Takeover:
                     cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
                 except Exception:
                     pass
-                self._put(base64.b64decode(e["data"]), self.focus)
+                d = base64.b64decode(e["data"])
+                if time.time() < self.quiet:                     # stirred up by the sharp picture itself
+                    self.held = d
+                else:
+                    self._streamed(d)
             cdp.on("Page.screencastFrame", frame)
             w, h, dpr = page.evaluate("[innerWidth, innerHeight, devicePixelRatio]")
             cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 75, "maxWidth": int(w * dpr), "maxHeight": int(h * dpr)})
@@ -163,6 +184,7 @@ class Takeover:
             except Exception:
                 pass
         self.cast, self.cast_page = None, None
+        self.sharp, self.base, self.held = True, b"", None
 
     @staticmethod
     def play(page, a: dict) -> None:
