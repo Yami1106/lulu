@@ -155,7 +155,8 @@ SCAN_JS = r"""
       push([el], 'select', label, { options: [...el.options].filter(o => o.value !== '' && !/^(select|choose|please select|--)/i.test(clean(o.text))).map(o => clean(o.text)).filter(Boolean).slice(0, 400),
         value: el.selectedIndex >= 0 && el.value !== '' && !/^(select|choose|please select|--)/i.test(clean(el.options[el.selectedIndex].text)) ? clean(el.options[el.selectedIndex].text) : '' }); continue;
     }
-    const isCombo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || el.getAttribute('aria-autocomplete') === 'list' || !!el.list;
+    const isCombo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || el.getAttribute('aria-autocomplete') === 'list' || !!el.list
+      || el.getAttribute('data-uxi-widget-type') === 'selectinput';     // Workday's "Search" pick lists (Field of Study, School)
     if (isCombo) {
       const shell = el.closest('[class*=control]') || el.parentElement;
       const wd = el.closest('[data-automation-id*=multiSelect],[data-uxi-widget-type=multiselect],[data-automation-id=formField]');
@@ -357,7 +358,9 @@ def _options_open(page, f: dict) -> list[tuple[str, object]]:
     for sel in filter(None, [f'[id="{c}"] [role=option]' if (c := ctl.get_attribute("aria-controls") or ctl.get_attribute("aria-owns")) else "",
                              "[role=option]", "[role=listbox] li", ".pac-item"]):
         loc = fr.locator(sel)
-        seen = loc.evaluate_all("els => els.map((e, i) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' ? [i, e.innerText] : null).filter(Boolean)")
+        seen = loc.evaluate_all("els => els.map((e, i) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'"
+                                " && !e.closest('[data-automation-id=selectedItemList],[data-automation-id=selectedItem]')"   # chosen chips, not a list
+                                " ? [i, e.innerText] : null).filter(Boolean)")
         texts = [(" ".join((t or "").split()), loc.nth(i)) for i, t in seen]        # a page can hold other lists, hidden
         texts = [(t, l) for t, l in texts if t and not re.match(r"(no (results|options|matches)|loading)", t, re.I)]
         if texts:
@@ -365,10 +368,12 @@ def _options_open(page, f: dict) -> list[tuple[str, object]]:
     return []
 
 
-def _wait_options(page, f: dict, seconds: float) -> list[tuple[str, object]]:
+def _wait_options(page, f: dict, seconds: float, unlike: list[str] | None = None) -> list[tuple[str, object]]:
+    """The open list's options; with `unlike`, only once the list has changed from that (search results
+    replacing the full A-Z list a click opened)."""
     end = time.time() + seconds
     while time.time() < end:
-        if (o := _options_open(page, f)):
+        if (o := _options_open(page, f)) and (not unlike or [t for t, _ in o] != unlike):
             return o
         page.wait_for_timeout(120)
     return []
@@ -441,7 +446,8 @@ def fill(page, f: dict, value, choose) -> str:
                 loc.fill("", timeout=2000)
                 loc.press_sequentially(text, delay=15)
                 got = loc.evaluate("e => e.value ?? e.innerText")
-                if _bare(got) != _bare(text) and not (kind == "tel" and _bare(got)[-10:] == _bare(text)[-10:]):
+                same_number = got.strip().isdigit() and text.strip().isdigit() and int(got) == int(text)   # Month 06 shown as 6
+                if _bare(got) != _bare(text) and not same_number and not (kind == "tel" and _bare(got)[-10:] == _bare(text)[-10:]):
                     return f"the page kept '{got[:40]}'"
         loc.blur()
         return ""
@@ -455,15 +461,23 @@ def _bare(s: str) -> str:
 
 def _fill_combo(page, f: dict, val: str, choose) -> str:
     loc = _loc(page, f)
+    stale = [t for t, _ in _options_open(page, f)]          # another field's list left open: not this one's
     loc.click(timeout=4000)
-    opts = _wait_options(page, f, 1.0)
+    opts = _wait_options(page, f, 1.0, unlike=stale or None)
     i = choose(val, [t for t, _ in opts]) if opts else None
     if i is None and f.get("typing"):                       # search as you type: full, then shorter
-        for q in dict.fromkeys([val, val.split(",")[0], val.split(" (")[0].split()[0] if val.split() else val]):
+        for q in dict.fromkeys([val, val.replace("&", "and"), val.split(",")[0], val.split(" (")[0].split()[0] if val.split() else val]):
             loc.fill("", timeout=2000)
+            before = [t for t, _ in opts]                       # the list that was open before typing
             loc.press_sequentially(q, delay=20)
             page.wait_for_timeout(250)
-            opts = _wait_options(page, f, 2.0)
+            opts = _wait_options(page, f, 1.2, unlike=before)
+            if not opts:                                        # Workday searches when Enter is pressed
+                loc.press("Enter")
+                opts = _wait_options(page, f, 5.0, unlike=before)
+                now = next((x for x in read(page) if x["id"] == f["id"]), None) if not opts else None
+                if now and now["value"] and choose(val, [now["value"]]) is not None:
+                    return ""                                   # one result: Workday chose it on Enter
             i = choose(val, [t for t, _ in opts]) if opts else None
             if i is None and opts and len(opts) == 1 and _bare(q) in _bare(opts[0][0]):
                 i = 0
@@ -479,6 +493,11 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
     text, target = opts[i]
     target.click(timeout=4000)
     page.wait_for_timeout(120)
+    if f.get("typing"):                                      # Workday's pick-several lists stay open after a pick
+        try:
+            loc.press("Escape", timeout=1500)
+        except Exception:
+            pass
     now = next((x for x in read(page) if x["id"] == f["id"]), None)
     return "" if not now or now["value"] and _bare(now["value"])[:12] in _bare(text) or _bare(text)[:12] in _bare((now or {}).get("value", "")) \
         else f"the list closed without choosing '{text}'"

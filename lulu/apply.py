@@ -222,6 +222,8 @@ class Application:
                 now = self.mark()
             except Exception:
                 now = None
+            if now is not None and self.loading():               # a spinner: the next page isn't drawn yet
+                now = None
             still = still + 1 if now is not None and now == last else 0
             if still >= 2 and now != was:
                 return
@@ -231,6 +233,13 @@ class Application:
             if self.watching():                                   # the next page arriving, live
                 self.watch()
             self.page.wait_for_timeout(160)
+
+    def loading(self) -> bool:
+        try:
+            return bool(self.page.evaluate("""() => [...document.querySelectorAll('[data-automation-id*=loadingSpinner],[data-automation-id*=Spinner],[role=progressbar],[aria-busy=true]')]
+              .some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')"""))
+        except Exception:
+            return False
 
     def mark(self) -> str:
         text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 4000) : ''")
@@ -727,8 +736,8 @@ class Application:
                 self.show(f"Filling page {len(seen)}…", page=fields[0]["section"] or "")
                 self.fill_page()
                 b = self.next_button(forms.read(self.page))
-            if not b and self.page.url not in waited:            # still drawing? give it time once
-                waited.add(self.page.url)
+            if not b and here not in waited:                     # still drawing? give it time once per page
+                waited.add(here)                                 # (Workday keeps one address for every page)
                 self.arrive(12)
                 continue
             if not b:

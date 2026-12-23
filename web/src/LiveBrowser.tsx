@@ -150,8 +150,10 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
       {where === 'pane' && <div role="separator" aria-orientation="vertical" aria-label="Resize the browser (drag, or use the arrow keys)" tabIndex={0}
         title="Drag to resize · double-click to reset" onPointerDown={resize} onKeyDown={nudge}
         onDoubleClick={() => { localStorage.removeItem(PANE_KEY); setPaneW(PANE) }}
-        className={`absolute -left-1.5 top-0 bottom-0 w-3 z-10 cursor-col-resize group focus:outline-none`}>
+        className={`absolute -left-2 top-0 bottom-0 w-4 z-10 cursor-col-resize group focus:outline-none`}>
         <div className={`mx-auto h-full w-[3px] transition-colors ${dragging ? 'bg-accent' : 'bg-transparent group-hover:bg-accent/60 group-focus:bg-accent/60'}`} />
+        {/* a grip you can see, like the desktop app's: drag it to make the browser wider or narrower */}
+        <div className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-14 w-2 rounded-full border border-line-strong ${dragging ? 'bg-accent' : 'bg-raised group-hover:bg-accent/70'}`} />
       </div>}
       {dragging && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       {chrome}

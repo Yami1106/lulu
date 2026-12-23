@@ -79,6 +79,11 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   browser profile keeps them signed in afterwards. Never fill around that box.
 - **Workday pick lists** say what's chosen only to screen readers ("1 item selected, United States of America (+1)"):
   `forms.picked` reads that as the value. With a country-code box on the page the phone goes in as 10 digits.
+- **Workday My Experience** (checked on NVIDIA's real page, 2026-12-23): "Search" boxes (`data-uxi-widget-type=selectinput`:
+  Field of Study) are combos: type, Enter, wait for the results to replace the A-Z list (`unlike=`), and with one
+  result Workday picks it on Enter. Chosen chips (`selectedItemList`) carry role=option and are never read as a list.
+  Month 06 shown as "6" is the same number; "&" matches "and". Workday keeps one address for every page, so the
+  "still drawing" wait is per page (url + fields) and `settle` waits out spinners.
 - **The server's browser** runs as an ordinary window on a virtual screen (`lulu/display.py`, needs `Xvfb`, which
   `playwright install --with-deps chromium` in `setup_ubuntu.sh` installs; check with `which Xvfb`, else
   `sudo apt install xvfb`). Without it the browser is hidden, as before, and the live view still works.

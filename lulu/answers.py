@@ -503,7 +503,8 @@ _SAME = [("united states", "united states of america", "usa", "us", "u.s.", "uni
 
 
 def _n(s: str) -> str:
-    return re.sub(r"[^a-z0-9+ ]", "", re.sub(r"[-/–—]", " ", str(s).lower().replace("’", "'"))).strip()
+    s = re.sub(r"[^a-z0-9+ ]", "", re.sub(r"[-/–—]", " ", str(s).lower().replace("’", "'").replace("&", " and ")))
+    return " ".join(s.split())                              # "Science & Engineering" = "Science and Engineering"
 
 
 def _tok(s: str) -> set[str]:
