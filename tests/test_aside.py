@@ -150,6 +150,7 @@ def test_workday_bits():
     assert put == ["5085550100"], put
     assert answers.choose("Computer Science & Engineering", ["Computer Engineering", "Computer Science", "Computer Science and Engineering"]) == 2
     assert answers.choose("Bachelor's", ["BTECH", "Masters", "Bachelors"]) == 2
+    assert forms.does("Continue Application") == "apply" and forms.does("Continue") == "next" and forms.does("Save and Continue") == "next"
     print("workday ok: a chosen pick-list item counts as filled; no second +1 beside a country-code box; & reads as 'and'")
 
 

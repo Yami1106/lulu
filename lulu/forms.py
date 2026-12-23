@@ -198,6 +198,7 @@ DOES = [   # first match wins
     ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b"),
     ("create", r"^(create|register|sign ?up)\b.*|\bcreate (an |your )?account\b|^join\b"),
     ("sign_in", r"^(sign|log) ?in\b"),
+    ("apply", r"^(continue|resume|finish) (my |your |the )?(job )?application$"),   # Workday's draft: "Continue Application"
     ("next", r"^(next|continue|proceed|save (and|&) (continue|next)|save & continue|review( (my |your )?application)?|go to next.*|start( (my |your )?application)?|begin|confirm and continue|verify( (code|email))?)\b"),
     ("add", r"^(\+ ?)?add( another| new)?\b"),
     ("apply", r"^(apply|i'm interested|start applying|quick apply|easy apply)\b|^apply (now|manually|for|here|online|to)\b|^use my last application$"),
