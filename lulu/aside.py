@@ -1,0 +1,65 @@
+"""Messages the owner sends while Lulu is busy with a task (an application, a long search).
+
+The task keeps going; the message isn't refused any more:
+  - a question about what Lulu is waiting on ("what is she asking with Month and Year?") is
+    answered here, from the questions on screen and their context, by the local model with no
+    tools (it can't touch the task or the page);
+  - a job-site email and password are saved for job sites (lulu/accounts.py, encrypted) and the
+    password never reaches the chat, its history or a model;
+  - anything else waits and runs as the next message once the task is done.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from . import accounts, llm
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def login_in(text: str) -> tuple[str, str] | None:
+    """An email and a password given together ("email x@y.com password Abc12345!")."""
+    m = _EMAIL.search(text)
+    if not m:
+        return None
+    for pm in accounts._IN_CHAT.finditer(text):
+        w = pm.group(2).rstrip(".,!?")
+        if w != m.group(0) and (re.search(r"[\d\W_]", w) or re.search(r"(is|:|=)\s*[\"'`]?$", pm.group(1), re.I)):
+            return m.group(0), w
+    return None
+
+
+def open_questions(events: list[dict]) -> list[dict]:
+    """Questions Lulu is waiting on in this chat (ask events with no answer yet)."""
+    answered = {e.get("id") for e in events if e.get("type") == "answered"}
+    return [e for e in events if e.get("type") == "ask" and e.get("id") not in answered]
+
+
+def _brief(ask: dict) -> str:
+    if ask.get("kind") == "form":
+        rows = []
+        for f in ask.get("fields") or []:
+            opts = f.get("options") or []
+            rows.append({"question": f.get("label"), "where on the page": f.get("context") or "",
+                         "note": f.get("why") or "", "suggested": f.get("value") or "",
+                         "choices": opts[:12] + (["…"] if len(opts) > 12 else [])})
+        return f"{ask.get('question')}\n{json.dumps(rows, ensure_ascii=False, indent=1)}"
+    return f"{ask.get('question')} {ask.get('detail') or ''}".strip()
+
+
+def reply(text: str, task: str, asks: list[dict], profile: str = "") -> str:
+    """Answer a question asked while a task runs, about what's on screen. No tools: talk only."""
+    shown = "\n\n".join(_brief(a) for a in asks[-2:]) or "(nothing: she is working, not waiting on you)"
+    system = ("You are Lulu, the owner's assistant. You are in the middle of a task and the owner has asked "
+              "you something about it. Explain plainly and briefly what each question on screen is asking, "
+              "using 'where on the page' (the section, the job or school in that block, start or end date) "
+              "and the site's note. If their profile below answers it, say what you would put. You can't "
+              "fill or change anything from here: tell them to type or pick the answer in the question card "
+              "and press its button. Never invent facts about them.")
+    prompt = (f"Task: {task or 'a task'}\n\nWhat you are waiting on:\n{shown}\n\n"
+              + (f"Their profile:\n{profile[:4000]}\n\n" if profile else "")
+              + f"The owner asks: {text}")
+    return llm.ask("chat", prompt, system=system, effort="low", max_tokens=700, private=True)
+
+# Cups_Y1106

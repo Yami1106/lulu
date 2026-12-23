@@ -405,14 +405,33 @@ class Application:
                 forms.press(self.page, b)
                 self.page.wait_for_timeout(400)
 
+    def where(self, f: dict, page: list[dict]) -> str:
+        """Where a question sits, so "Month" reads as "Work Experience 1 (Robotics Intern, Kodacy) · start
+        date": the section, the job or school filled in that block, which end of a date range, the
+        site's own help text."""
+        sec = (f.get("section") or "").strip()
+        same = [g for g in page if g.get("section") == sec and g["id"] != f["id"] and g.get("value")
+                and re.search(r"title|position|role|company|employer|school|university|institution|degree", g["label"], re.I)]
+        what = ", ".join(dict.fromkeys(str(g["value"])[:60] for g in same[:2]))
+        bits = [f"{sec} ({what})" if sec and what else sec or what,
+                {"start": "start date", "end": "end date"}.get(f.get("range") or "", ""),
+                (f.get("help") or "").strip()[:200]]
+        out = " · ".join(b for b in bits if b and b.lower() != facts.norm(f["label"]).lower())
+        return out[:300]
+
     def ask_owner(self, asks: list) -> None:
         from . import library
         cards, by_id = [], {}
+        try:
+            page = forms.read(self.page)
+        except Exception:
+            page = []
         for n, (f, why) in enumerate(asks):
             opts, kind = f["options"] or forms.options_of(self.page, f), f["kind"]
             k = facts.key_of(f)
             q = {"id": f"q{n}", "label": facts.norm(f["label"])[:500] or f["placeholder"] or f["name"], "why": why, "required": f["required"], "options": opts[:400],
-                 "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts})}
+                 "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts}),
+                 "context": self.where(f, page)}
             if kind == "check":
                 q |= {"kind": "select", "options": ["Yes, tick it", "No, leave it empty"]}
             elif kind == "file":
@@ -431,7 +450,8 @@ class Application:
             by_id[q["id"]] = (f, k)
         self.show(f"Waiting for your answer{'s' if len(cards) > 1 else ''}")
         got = ui.form(f"{self.plan.company}: {len(cards)} question{'s' if len(cards) != 1 else ''} for you", cards,
-                      detail="Lulu filled the rest of this page. She remembers these answers and offers them next time.")
+                      detail="Lulu filled the rest of this page. She remembers these answers and offers them next time. "
+                             "Not sure what one means? Ask her in the chat.")
         if got is None:
             raise Stop("some questions need your answers:" + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
         blank = []

@@ -161,6 +161,22 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Applications, from the owner's NVIDIA try (2026-12-22):
+  - **Browser like the desktop app** (`web/src/LiveBrowser.tsx`): on a wide screen Lulu's browser docks on
+    the right with back/forward/reload and an address bar (padlock, host, path; `takeover.py` now sends
+    `url`), and the chat makes room (`html.browser-docked` in `index.css`); on a phone it opens full screen.
+    "In chat" / "Beside chat" switch it; a small card in the chat says where it is.
+  - **Messages while she works** (`lulu/aside.py`, `Conversation.side` in `server.py`): the message box no
+    longer locks. A question while she waits on question cards is answered from those cards (local model,
+    no tools); anything else is queued and runs when the task ends. Asides join the history afterwards.
+  - **Clearer questions**: each card shows where it sits (`Applier.where`): section, the job/school in that
+    block, start or end date, the site's help text. Bare Month/Year boxes now know if they're the start or
+    end (`range` in `forms.read`: Workday `formField-startDate/endDate`, a From/To label, or order in the
+    block), so work-experience dates come from the resume instead of being asked.
+  - **Login in the chat**: an email and password in one message are saved as the job-site login
+    (`accounts.save`, encrypted); the password is still blanked before the chat, its history or a model
+    sees it. Answers typed in the cards were already remembered (`answers.remember`).
+  Test: `tests.test_aside`.
 - Old chats after an update (2026-12-22): each saved chat records the code version (`chats.version()`,
   the git commit). Reopened under a newer version, Lulu's next message in it starts with `UPDATED_NOTE`
   (`lulu/chat.py`), once: she was updated, use her tools now, don't copy her earlier replies there (the
@@ -357,7 +373,7 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_summarize, test_outlook, test_jobs,
+                 test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_aside, test_summarize, test_outlook, test_jobs,
                  test_vault, test_academics, test_library, test_mail_import, test_purpose, test_apply;
                  practice.py (fake career sites), model_exam (compare local models)
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)

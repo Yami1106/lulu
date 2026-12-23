@@ -189,6 +189,8 @@ class Conversation:
         self.busy, self.task = False, None
         self.pending: dict[str, dict] = {}
         self.stop = threading.Event()
+        self.queued: list[str] = []             # messages sent while busy, run when the task ends
+        self.asides: list[dict] = []            # questions answered meanwhile, added to the history after
 
     def save(self) -> None:
         """Write this conversation to data/chats/ (see lulu/chats.py). Never fails a turn."""
@@ -248,7 +250,7 @@ class Conversation:
         for qid, slot in list(self.pending.items()):   # a stop counts as "no" to every open question
             self.answer(qid, _declined(slot["kind"]))
 
-    def start_turn(self, text: str, files: list[str] | None = None) -> bool:
+    def start_turn(self, text: str, files: list[str] | None = None, quiet: bool = False) -> bool:
         with self.cond:
             if self.busy:
                 return False
@@ -266,10 +268,33 @@ class Conversation:
                 names.append(uploads.get(uid)[0]["name"])
             except uploads.UploadError:
                 pass
-        self.emit({"type": "user", "text": text, **({"files": names} if names else {})})
+        if not quiet:                          # a queued message is already on screen
+            self.emit({"type": "user", "text": text, **({"files": names} if names else {})})
         self.save()
         threading.Thread(target=self._turn, args=(text, files or []), daemon=True).start()
         return True
+
+    def side(self, text: str) -> None:
+        """A message while a task runs (lulu/aside.py): answered now if it's about what Lulu is
+        waiting on, otherwise queued for when she's done. The task is never interrupted."""
+        from . import aside
+        self.emit({"type": "user", "text": text, "aside": True})
+        self.save()
+        asks = aside.open_questions(self.events)
+        if not asks:
+            self.queued.append(text)
+            self.emit({"type": "info", "text": "I'll get to this as soon as I finish what I'm doing."})
+            return
+
+        def answer():
+            try:
+                out = aside.reply(text, (self.task or {}).get("title", ""), asks, store.profile_text())
+            except Exception as e:
+                out = f"I couldn't answer that just now ({type(e).__name__}). The question card is still waiting for you."
+            self.emit({"type": "assistant", "text": out, "aside": True})
+            self.asides.append({"q": text, "a": out})
+            self.save()
+        threading.Thread(target=answer, daemon=True).start()
 
     def _turn(self, text: str, files: list[str] | None = None):
         s = self
@@ -300,6 +325,10 @@ class Conversation:
             self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
             self.task = None
+            for a in self.asides:                # what was asked meanwhile joins the history now
+                self.lulu.messages += [{"role": "user", "content": f"(Asked while you were working) {a['q']}"},
+                                       {"role": "assistant", "content": a["a"]}]
+            self.asides = []
             self.save()                          # saved before anyone sees Lulu as idle
             with self.cond:
                 self.busy = False
@@ -336,6 +365,12 @@ class Session:
         with self.cond:
             if not c.busy:
                 self.running.pop(c.chat_id, None)
+            nxt = c.queued.pop(0) if c.queued and not c.busy and not c.stop.is_set() else None
+            if nxt:
+                self.running[c.chat_id] = c
+        if nxt:                                  # a message sent while she was busy
+            c.start_turn(nxt, quiet=True)
+            return
         if c is not self.current:
             self._summarize_later(c.chat_id)
 
@@ -588,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
                     pic, n, focus = t.wait_frame(int(q["live"][0]))
                 except ValueError:
                     return self.send(400, {"error": "bad frame"})
-                return self.send(200, {"n": n, "focus": focus, "image": base64.b64encode(pic).decode()})
+                return self.send(200, {"n": n, "focus": focus, "url": getattr(t, "url", ""), "image": base64.b64encode(pic).decode()})
             if "live" in q:
                 return self.send(409, {"error": "closed"})
             pic = PREVIEWS.get(pid)
@@ -658,9 +693,23 @@ class Handler(BaseHTTPRequestHandler):
             files = [str(f) for f in (b.get("files") or [])][:10]
             if not text and not files:
                 return self.send(400, {"error": "empty"})
-            ok = SESSION.start_turn(text, files)
-            if ok and hid:
-                SESSION.emit({"type": "info", "text": "I hid the password you typed and didn't keep it. Save it in **Settings → Job-site login** instead."})
+            from . import aside
+            login = aside.login_in(str(b.get("text", "")))
+            saved = ""
+            if login:                                   # email + password together: the job-site login
+                try:
+                    accounts.save(*login)
+                    saved = (f"Saved your job-site login ({login[0][:2]}…@{login[0].split('@')[-1]}), encrypted. "
+                             "The password is hidden here and was never kept in the chat. I'll use it on job sites you allow.")
+                except ValueError as e:
+                    saved = f"I didn't save that login: {e}"
+            if SESSION.busy and not files:              # she's working: answer or queue it, never refuse
+                SESSION.side(text)
+                ok = True
+            else:
+                ok = SESSION.start_turn(text, files)
+            if ok and (saved or hid):
+                SESSION.emit({"type": "info", "text": saved or "I hid the password you typed and didn't keep it. Save it in **Settings → Job-site login** instead."})
             return self.send(200 if ok else 409, {"ok": ok})
         if path == "/api/answer":
             return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})

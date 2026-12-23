@@ -33,7 +33,7 @@ def clean(acts) -> list[dict]:
                 out.append({"t": t, "text": a["text"][:2000]})
             elif t == "key" and a.get("key") in KEYS:
                 out.append({"t": t, "key": a["key"]})
-            elif t in ("reload", "back"):
+            elif t in ("reload", "back", "forward"):
                 out.append({"t": t})
         except (KeyError, TypeError, ValueError):
             continue
@@ -46,6 +46,7 @@ class Takeover:
         self.todo: queue.Queue = queue.Queue(maxsize=2000)
         self.cond = threading.Condition()
         self.frame, self.n, self.focus, self.shot_at = b"", 0, "", 0.0
+        self.url = ""                                     # shown in the app's address bar
 
     def __enter__(self):
         OPEN[self.pid] = self
@@ -84,6 +85,7 @@ class Takeover:
         try:
             if did or time.time() - self.shot_at > 0.5:
                 pic, focus = page.screenshot(type="jpeg", quality=60, scale="css", timeout=4000), page.evaluate(_FOCUS)
+                self.url = page.url
                 self.shot_at = time.time()
                 with self.cond:
                     if pic != self.frame or focus != self.focus:
@@ -115,6 +117,8 @@ class Takeover:
             page.reload(wait_until="commit", timeout=20000)
         elif t == "back":
             page.go_back(wait_until="commit", timeout=20000)
+        elif t == "forward":
+            page.go_forward(wait_until="commit", timeout=20000)
 
 
 # Cups_Y1106

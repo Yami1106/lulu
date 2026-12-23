@@ -108,3 +108,6 @@
 .prose-lulu blockquote { border-left: 2px solid var(--color-line-strong); padding-left: 0.8em; color: var(--color-ink-2); }
 .prose-lulu hr { border-color: var(--color-line); }
 /* Cups_Y1106 */
+
+/* Lulu's browser docked on the right (LiveBrowser.tsx): the app makes room for it, like the desktop app's browser pane */
+html.browser-docked #root { padding-right: var(--browser-pane); transition: padding-right 150ms ease; }

@@ -91,7 +91,7 @@ export async function pair(code: string): Promise<boolean> {
 }
 
 // ---- types shared by the panels
-export type FormField = { id: string; label: string; why?: string; required?: boolean; kind: 'text' | 'long' | 'select' | 'multi'; options: string[]; value: string }
+export type FormField = { id: string; label: string; why?: string; context?: string; required?: boolean; kind: 'text' | 'long' | 'select' | 'multi'; options: string[]; value: string }
 export type PreviewRow = { key: string; label: string; value: string; why: string; file?: boolean }
 export type PreviewInfo = { id: string; status: string; page: string; company: string; role: string; url: string; state: 'sent' | 'stopped'; shot: number }
 export type LuluEvent =

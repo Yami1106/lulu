@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from './api'
 import { Button } from './ui'
 
 type Act = { t: string; x?: number; y?: number; dy?: number; text?: string; key?: string }
-type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string }
+type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string }
 const KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
 const touch = () => matchMedia('(pointer: coarse)').matches
+const wide = () => matchMedia('(min-width: 1024px)').matches
+type Where = 'chat' | 'pane' | 'full'
+const PANE = 'min(52vw, 960px)'
 
-/** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. */
+/** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
+ * docked on the right with an address bar (wide screens), full screen on a phone, or kept in the chat. */
 export default function LiveBrowser({ id, done, onDone }: { id: string; done: boolean; onDone: (ok: boolean) => void }) {
   const [frame, setFrame] = useState<Frame | null>(null)
-  const [big, setBig] = useState(false)
+  const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
+  const big = where !== 'chat'
+  useEffect(() => {                                    // the chat makes room for the docked pane
+    const root = document.documentElement
+    if (where === 'pane' && !done) { root.style.setProperty('--browser-pane', PANE); root.classList.add('browser-docked') }
+    return () => { root.classList.remove('browser-docked'); root.style.removeProperty('--browser-pane') }
+  }, [where, done])
+  useEffect(() => { if (done) setWhere('chat') }, [done])
   const [text, setText] = useState('')
   const [active, setActive] = useState(false)
   const view = useRef<HTMLDivElement>(null), img = useRef<HTMLImageElement>(null), keys = useRef<HTMLTextAreaElement>(null)
@@ -58,10 +70,26 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
   const flush = (el: HTMLTextAreaElement) => { const s = el.value; el.value = ''; if (s) send({ t: 'text', text: s }) }
   const typing = frame?.focus === 'text' || frame?.focus === 'password' || frame?.focus === 'frame'
   const put = () => { if (text) send({ t: 'text', text }); setText('') }
-  return (
-    <div className={big ? 'fixed inset-0 z-50 bg-canvas flex flex-col p-3 gap-3' : 'px-3.5 pb-3 flex flex-col gap-3'}>
-      <div ref={view} role="application" aria-label="Lulu's browser"
-        className={`relative rounded-md border overflow-auto bg-canvas ${active ? 'border-accent' : 'border-line'} ${big ? 'flex-1 min-h-0' : 'max-h-[34rem]'}`}>
+  const site = (() => { try { const u = new URL(frame?.url ?? ''); return { secure: u.protocol === 'https:', host: u.host, rest: u.pathname + u.search } } catch { return null } })()
+  const chrome = (
+    <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-line bg-surface">
+      <button aria-label="Back" title="Back" onClick={() => send({ t: 'back' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8592;</button>
+      <button aria-label="Forward" title="Forward" onClick={() => send({ t: 'forward' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8594;</button>
+      <button aria-label="Reload" title="Reload" onClick={() => send({ t: 'reload' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8635;</button>
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 rounded-md bg-canvas border border-line px-2.5 py-1 text-[13.5px]" title={frame?.url}>
+        <span className={site?.secure ? 'text-ok' : 'text-faint'} aria-label={site?.secure ? 'Secure page' : 'Not a secure page'}>{site?.secure ? '\u{1F512}' : '\u25CB'}</span>
+        <span className="truncate"><span className="text-ink">{site?.host ?? 'Opening…'}</span><span className="text-faint">{site?.rest !== '/' ? site?.rest : ''}</span></span>
+      </div>
+      {wide() && <button title={where === 'pane' ? 'Put it back in the chat' : 'Open beside the chat'} onClick={() => setWhere(w => w === 'pane' ? 'chat' : 'pane')}
+        className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">{where === 'pane' ? 'In chat' : 'Beside chat'}</button>}
+      {!wide() && where === 'full' && <button title="Back to the chat" onClick={() => setWhere('chat')} className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">Close</button>}
+    </div>)
+  const body = (
+    <div className={where === 'pane' ? 'fixed top-0 right-0 bottom-0 z-40 flex flex-col bg-canvas border-l border-line-strong shadow-2xl' : where === 'full' ? 'fixed inset-0 z-50 bg-canvas flex flex-col' : 'mx-3.5 mb-3 flex flex-col rounded-md border border-line overflow-hidden'}
+      style={where === 'pane' ? { width: PANE } : undefined} aria-label="Lulu's browser">
+      {chrome}
+      <div ref={view} role="application" aria-label="The page in Lulu's browser"
+        className={`relative overflow-auto bg-canvas ${active ? 'outline outline-1 outline-accent' : ''} ${big ? 'flex-1 min-h-0' : 'max-h-[34rem]'}`}>
         {/* what is typed lands here first, so accents and input methods work, and goes straight on to the page */}
         <textarea ref={keys} aria-label="Type into the page. Press Escape to leave it." rows={1} autoComplete="off" spellCheck={false} tabIndex={touch() ? -1 : 0}
           className="absolute top-0 left-0 w-px h-px opacity-0 resize-none pointer-events-none"
@@ -77,7 +105,7 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
           }} />
         {frame ? (
           <img ref={img} src={`data:image/jpeg;base64,${frame.image}`} alt="The page in Lulu's browser" draggable={false}
-            className={`block select-none ${big && touch() ? 'w-[1000px] max-w-none' : big ? 'max-h-full max-w-full mx-auto' : 'w-full'}`}
+            className={`block select-none ${big && touch() ? 'w-[1000px] max-w-none' : 'w-full'}`}
             onPointerDown={e => { if (e.pointerType === 'touch' || e.button) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'down', ...at(e) }) }}
             onPointerMove={e => { if (e.pointerType === 'touch' || e.timeStamp - moved.current < 40) return; moved.current = e.timeStamp; send({ t: 'move', ...at(e) }) }}
             onPointerUp={e => { if (e.pointerType !== 'touch' && !e.button) send({ t: 'up', ...at(e) }) }}
@@ -85,23 +113,29 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
         ) : <p className="px-3 py-6 text-[14.5px] text-mute">Opening the page…</p>}
       </div>
       {touch() && typing && (
-        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); put() }}>
+        <form className="flex gap-2 p-2 border-t border-line" onSubmit={e => { e.preventDefault(); put() }}>
           <input aria-label="Text for the page" placeholder={frame?.focus === 'password' ? 'Password for the page' : 'Text for the page'} type={frame?.focus === 'password' ? 'password' : 'text'}
             autoComplete="off" autoCapitalize="none" value={text} onChange={e => setText(e.target.value)}
             className="flex-1 min-w-0 bg-canvas border border-line rounded-md px-2.5 py-2 text-[17px] outline-none focus:border-accent" />
           <Button type="submit" disabled={!text}>Type it</Button>
           <Button type="button" onClick={() => send({ t: 'key', key: 'Backspace' })}>⌫</Button>
         </form>)}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={done} onClick={() => { setBig(false); onDone(true) }}>Done, Lulu can go on</Button>
-        <Button disabled={done} onClick={() => { setBig(false); onDone(false) }}>Stop here</Button>
+      <div className="flex flex-wrap items-center gap-2 p-2 border-t border-line bg-surface">
+        <Button variant="primary" disabled={done} onClick={() => { setWhere('chat'); onDone(true) }}>Done, Lulu can go on</Button>
+        <Button disabled={done} onClick={() => { setWhere('chat'); onDone(false) }}>Stop here</Button>
         <span className="flex-1" />
         {touch() && <><Button onClick={() => send({ t: 'wheel', dy: -500 })}>Page up</Button><Button onClick={() => send({ t: 'wheel', dy: 500 })}>Page down</Button></>}
-        <Button onClick={() => send({ t: 'reload' })}>Reload</Button>
-        <Button onClick={() => setBig(b => !b)}>{big ? 'Smaller' : 'Larger'}</Button>
+        {!wide() && where === 'chat' && <Button onClick={() => setWhere('full')}>Full screen</Button>}
       </div>
+    </div>)
+  if (where === 'chat') return body
+  return (<>
+    <div className="mx-3.5 mb-3 flex items-center gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-[14.5px] text-ink-2">
+      <span className="flex-1">Lulu's browser is open {where === 'pane' ? 'on the right' : 'full screen'}{site?.host ? ` · ${site.host}` : ''}.</span>
+      <Button onClick={() => setWhere(where === 'pane' ? 'chat' : 'full')}>{where === 'pane' ? 'Bring it here' : 'Show it'}</Button>
     </div>
-  )
+    {createPortal(body, document.body)}
+  </>)
 }
 
 // Cups_Y1106

@@ -78,6 +78,7 @@ function FormAsk({ ask, done, reply }: { ask: AskEvent; done: boolean; reply: (v
       {fields.map(f => (
         <div key={f.id}>
           <label htmlFor={`${ask.id}-${f.id}`} className="block text-[15px] max-md:text-[16px] pb-0.5">{f.label}{f.required && <span className="text-accent"> *</span>}</label>
+          {f.context && <div className="text-[14px] text-ink-2 pb-0.5">{f.context}</div>}
           {f.why && <div className="text-[13.5px] text-mute pb-1">{f.why}</div>}
           {f.kind === 'long' ? (
             <textarea id={`${ask.id}-${f.id}`} rows={5} className={box} disabled={done} value={vals[f.id] as string} onChange={e => set(f.id, e.target.value)} />
@@ -344,7 +345,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
 
   const submit = async () => {
     const t = text.trim()
-    if ((!t && !files.length) || lulu.busy || uploading) return
+    if ((!t && !files.length) || (lulu.busy && files.length > 0) || uploading) return   // while she works: text only
     const ids = files.map(f => f.id)
     setText(''); setFiles([]); setUpErr('')
     await lulu.send(t, ids)
@@ -372,7 +373,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             onChange={e => { if (e.target.files) attach(e.target.files); e.target.value = '' }} />
           {/* The text gets the whole width; the controls sit in a row underneath (same on phone and desktop). */}
           <textarea ref={ta} value={text} rows={1} onChange={e => setText(e.target.value)}
-            placeholder={lulu.busy ? 'Lulu is working…' : (window.innerWidth < 768 ? 'Ask Lulu anything…' : 'Ask Lulu anything: rewrite in my style, summarize a file, apply to a job…')}
+            placeholder={lulu.busy ? 'Ask about what Lulu is doing, or send what\'s next…' : (window.innerWidth < 768 ? 'Ask Lulu anything…' : 'Ask Lulu anything: rewrite in my style, summarize a file, apply to a job…')}
             className="block w-full resize-none bg-transparent outline-none text-[16px] max-md:text-[17.5px] leading-[1.5] px-1 py-1 placeholder:text-faint min-h-[28px]"
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !(compact && window.innerWidth < 768)) { e.preventDefault(); submit() }
@@ -386,6 +387,10 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
             <div className="flex-1" />
             <ContextBar lulu={lulu} />
             <ModelPicker disabled={lulu.busy} />
+            {lulu.busy && text.trim() && (
+              <button onClick={submit} aria-label="Send" title="Send: Lulu answers questions about what she's doing now, and does anything else next"
+                className="ml-1 size-8 max-md:size-10 grid place-items-center rounded-lg bg-accent text-accent-ink hover:bg-accent-hover transition-colors duration-150">
+                <Icon icon={ArrowUp02Icon} size={17} /></button>)}
             {lulu.busy
               ? <button onClick={() => lulu.abort()} aria-label="Stop" disabled={lulu.stopping} title={lulu.stopping ? 'Stopping after this step' : 'Stop (Esc)'}
                   className="ml-1 size-8 max-md:size-10 grid place-items-center rounded-lg bg-space border border-line-strong hover:bg-space-hover transition-colors duration-150">

@@ -292,9 +292,10 @@ def _repeated(f: dict, F: dict) -> object | None:
     e = job or edu
     if not e:
         return None
-    if re.search(r"\b(from|start|begin)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"from|start", sec)):
+    rng = f.get("range") if re.fullmatch(r"(month|year)", lab) else ""
+    if rng == "start" or re.search(r"\b(from|start|begin)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"from|start", sec)):
         return as_date(e["start"], f) if e["start"] else SKIP
-    if re.search(r"\b(to|end|until|graduat|complet)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"\bto\b|end", sec)):
+    if rng == "end" or re.search(r"\b(to|end|until|graduat|complet)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"\bto\b|end", sec)):
         return SKIP if e["end"] == "Present" else as_date(e["end"], f)
     if job:
         if re.search(r"currently work|present|current(ly)? (job|role|employ)", lab):

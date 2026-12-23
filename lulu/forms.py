@@ -78,6 +78,20 @@ SCAN_JS = r"""
     return t.slice(0, 200);
   };
   const tag = (el, id) => el.setAttribute('data-lulu', id);
+  // Which end of a date range a bare "Month"/"Year" box belongs to (Workday: formField-startDate / endDate,
+  // or a "From"/"To" label over the pair). The rest are numbered by order further down.
+  const range = el => {
+    for (let p = el, k = 0; p && k < 8; p = p.parentElement, k++) {
+      const a = p.getAttribute?.('data-automation-id') || '';
+      if (/start.?date|from.?date|date.?from/i.test(a)) return 'start';
+      if (/end.?date|to.?date|date.?to/i.test(a)) return 'end';
+      const l = [...(p.children || [])].find(c => c.matches?.('label,legend,[id$=label],[class*=label]') && !c.contains(el));
+      const t = l ? clean(l.innerText) : '';
+      if (/^(from|start( date)?|begin|since)\b/i.test(t)) return 'start';
+      if (/^(to|end( date)?|until|through)\b/i.test(t)) return 'end';
+    }
+    return '';
+  };
   const req = (els, label) => els.some(e => e.required || e.getAttribute('aria-required') === 'true') ||
     !!els[0].closest('[aria-required=true]') || /[*✱]|\(required\)/i.test(label);
   const push = (els, kind, label, extra = {}) => {
@@ -88,7 +102,8 @@ SCAN_JS = r"""
     delete extra.multi;
     out.push({ id, kind, label: clean(label).slice(0, 600), name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '',
       placeholder: el.getAttribute('placeholder') || '', help: byId(el, el.getAttribute('aria-describedby')).slice(0, 300), section: section(el), options: [],
-      required: req(els, label), value: '', error: els.map(err).find(Boolean) || '', max: el.maxLength > 0 ? el.maxLength : 0, ...extra });
+      required: req(els, label), value: '', error: els.map(err).find(Boolean) || '', max: el.maxLength > 0 ? el.maxLength : 0,
+      range: /^(month|year|mm|yyyy|yy|day|dd|date)\b/i.test(clean(label)) ? range(el) : '', ...extra });
   };
   const labelShown = e => shown(e) || shown(e.closest('label')) || (e.id && shown(e.getRootNode().querySelector(`label[for="${CSS.escape(e.id)}"]`)));
   const usable = e => !e.disabled && !(e.getAttribute('aria-hidden') === 'true' && e.type !== 'file') && e.getAttribute('aria-disabled') !== 'true' && !e.closest('[data-lulu-skip],nav,header [role=search],[role=search]');
@@ -151,7 +166,15 @@ SCAN_JS = r"""
     push([el], kind, label, { value: kind === 'password' ? (el.value ? '(set)' : '') : (el.value ?? clean(el.innerText)) || '' });
   }
   const order = new Map(all(document, '[data-lulu]').map((e, i) => [e.getAttribute('data-lulu').replace(/-\d+$/, m => /^.*-\d+-\d+$/.test(e.getAttribute('data-lulu')) ? '' : m), i]));
-  return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  const sorted = out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  // Bare Month/Year boxes with no From/To anywhere: in one block the first of each is the start, the next the end
+  const count = {};
+  for (const f of sorted) {
+    if (f.range || !/^(month|year)$/i.test(f.label.replace(/[*✱\s]+$/, ''))) continue;
+    const k = f.section + '|' + f.label.toLowerCase(); count[k] = (count[k] || 0) + 1;
+    f.range = count[k] === 1 ? 'start' : count[k] === 2 ? 'end' : '';
+  }
+  return sorted;
 }
 """
 
