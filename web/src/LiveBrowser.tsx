@@ -16,19 +16,44 @@ const touch = () => matchMedia('(pointer: coarse)').matches
 const wide = () => matchMedia('(min-width: 1024px)').matches
 type Where = 'chat' | 'pane' | 'full'
 const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~480px beside it
+const PANE_KEY = 'lulu.browserPane'                              // the width the owner dragged it to, in px
+const fit = (px: number) => Math.round(Math.min(window.innerWidth - 360, Math.max(360, px)))   // both sides stay usable
+const savedPane = () => { const n = Number(localStorage.getItem(PANE_KEY)); return n > 0 ? `${fit(n)}px` : PANE }
 
 /** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
  * docked on the right with an address bar (wide screens), full screen on a phone, or kept in the chat. */
 export default function LiveBrowser({ id, done, onDone, watch = false, onClose, free = false, floating = false }: { id: string; done: boolean; onDone?: (ok: boolean) => void; watch?: boolean; onClose?: () => void; free?: boolean; floating?: boolean }) {
   const [addr, setAddr] = useState<string | null>(null)   // what the owner is typing in the address bar (free browser)
   const [frame, setFrame] = useState<Frame | null>(null)
+  const [paneW, setPaneW] = useState(savedPane)       // drag the pane's left edge to resize it; remembered
+  const [dragging, setDragging] = useState(false)
+  const resize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    setDragging(true)
+    const move = (m: PointerEvent) => setPaneW(`${fit(window.innerWidth - m.clientX)}px`)
+    const up = (m: PointerEvent) => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up)
+      setDragging(false)
+      localStorage.setItem(PANE_KEY, String(fit(window.innerWidth - m.clientX)))
+    }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up)
+  }
+  const nudge = (e: React.KeyboardEvent) => {          // the handle works from the keyboard too
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const now = parseInt(paneW) || window.innerWidth * 0.55
+    const px = fit(now + (e.key === 'ArrowLeft' ? 40 : -40))
+    setPaneW(`${px}px`); localStorage.setItem(PANE_KEY, String(px))
+  }
   const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
   const big = where !== 'chat'
   useEffect(() => {                                    // the chat makes room for the docked pane
     const root = document.documentElement
-    if (where === 'pane' && !done) { root.style.setProperty('--browser-pane', PANE); root.classList.add('browser-docked') }
+    if (where === 'pane' && !done) { root.style.setProperty('--browser-pane', paneW); root.classList.add('browser-docked') }
     return () => { root.classList.remove('browser-docked'); root.style.removeProperty('--browser-pane') }
-  }, [where, done])
+  }, [where, done, paneW])
   useEffect(() => { if (done) setWhere('chat') }, [done])
   const [text, setText] = useState('')
   const [active, setActive] = useState(false)
@@ -101,7 +126,14 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
     </div>)
   const body = (
     <div className={where === 'pane' ? 'fixed top-0 right-0 bottom-0 z-40 flex flex-col bg-canvas border-l border-line-strong shadow-2xl' : where === 'full' ? 'fixed inset-0 z-50 bg-canvas flex flex-col' : 'mx-3.5 mb-3 flex flex-col rounded-md border border-line overflow-hidden'}
-      style={where === 'pane' ? { width: PANE } : undefined} aria-label="Lulu's browser">
+      style={where === 'pane' ? { width: paneW } : undefined} aria-label="Lulu's browser">
+      {where === 'pane' && <div role="separator" aria-orientation="vertical" aria-label="Resize the browser (drag, or use the arrow keys)" tabIndex={0}
+        title="Drag to resize · double-click to reset" onPointerDown={resize} onKeyDown={nudge}
+        onDoubleClick={() => { localStorage.removeItem(PANE_KEY); setPaneW(PANE) }}
+        className={`absolute -left-1.5 top-0 bottom-0 w-3 z-10 cursor-col-resize group focus:outline-none`}>
+        <div className={`mx-auto h-full w-[3px] transition-colors ${dragging ? 'bg-accent' : 'bg-transparent group-hover:bg-accent/60 group-focus:bg-accent/60'}`} />
+      </div>}
+      {dragging && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       {chrome}
       <div ref={view} role="application" aria-label="The page in Lulu's browser"
         className={`relative overflow-auto bg-canvas ${active ? 'outline outline-1 outline-accent' : ''} ${big ? 'flex-1 min-h-0' : 'max-h-[34rem]'}`}>
