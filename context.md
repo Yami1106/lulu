@@ -217,6 +217,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
     Title / School box sits above it, so "From"/"To" Month and Year boxes get that entry's dates even
     when the section heading doesn't say "Work Experience 2". Workday education years use
     `firstYearAttended`/`lastYearAttended`. Job locations no longer end up at the start of descriptions.
+  - **Lulu's hand in the live view** (`forms.point`, `Application.aim`): while the owner watches,
+    a drawn cursor glides to each box she fills or button she presses, the box gets a pink outline,
+    a tag says what she's doing ("Filling: Company", "Clicking Save and Continue"), and a ring shows
+    each click. The view updates while the next page loads. It is drawn in her own browser only
+    (pointer-events none, its words in CSS so page text and form reading ignore it), and costs
+    nothing when nobody is watching.
   - **Resizable docked browser**: drag its left edge (or arrow keys on it; double-click resets). The
     width is remembered per device. The chat keeps its room while any browser view is docked (`docked`
     in `LiveBrowser.tsx`), so closing one view no longer lets another cover the chat.

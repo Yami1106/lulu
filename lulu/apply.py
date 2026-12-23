@@ -227,7 +227,9 @@ class Application:
             if still >= 6 and was and self.page.evaluate("document.readyState") == "complete" and (forms.problems(self.page) or time.time() > end - seconds / 2):
                 return
             last = now
-            self.page.wait_for_timeout(200)
+            if self.watching():                                   # the next page arriving, live
+                self.watch()
+            self.page.wait_for_timeout(160)
 
     def mark(self) -> str:
         text = self.page.evaluate("() => document.body ? document.body.innerText.slice(0, 4000) : ''")
@@ -331,7 +333,10 @@ class Application:
         shown = ", ".join(Path(v).name for v in value) if f["kind"] == "file" else " | ".join(value) if isinstance(value, list) else str(value)
         if f["kind"] != "file":
             confidential.assert_clean(shown, "A form answer")
+        label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
+        self.aim(f["frame"], f'[data-lulu="{f["id"]}"],[data-lulu="{f["id"]}-0"]', f"{'Uploading' if f['kind'] == 'file' else 'Filling'}: {label}")
         bad = forms.fill(self.page, f, value, facts.choose)
+        self.watch()                                              # the value appearing
         if not bad:
             self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
             label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
@@ -571,8 +576,21 @@ class Application:
                 ui.say(f"Created your account on {h}.")
 
     # -- moving on
+    def watching(self) -> bool:
+        return time.time() - self.live.seen < 15
+
+    def aim(self, frame: int, selector: str, say: str = "", click: bool = False) -> None:
+        """While the owner watches: glide the drawn cursor there and let them see it arrive (~0.5 s)."""
+        if not self.watching():
+            return
+        if forms.point(self.page, frame, selector, say, click):
+            end = time.time() + (0.9 if click else 0.5)
+            while time.time() < end:
+                self.watch()
+
     def go(self, b: dict) -> None:
         was = self.mark()
+        self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
         forms.press(self.page, b)
         self.settle(was)
 
@@ -620,6 +638,7 @@ class Application:
                 return None                                       # reloaded meanwhile: fill it again and ask again
             b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"]), b)
         self.show("Submitting…", picture=False)
+        self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
         forms.press(self.page, b)
         for _ in range(60):                                       # up to 15 s for the site to answer
             self.page.wait_for_timeout(250)

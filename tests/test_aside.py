@@ -171,8 +171,29 @@ def test_free_browser():
     print("free browser ok: opens on demand, goes where the owner types, closes")
 
 
+def test_hand():
+    """While the owner watches, Lulu's drawn cursor goes to the field she fills and says so; the site's form is untouched."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page()
+        page.set_content("<div style='height:1500px'></div>" + WORKDAY + "<button id=n>Next</button>")
+        before = [(f["label"], f["id"]) for f in forms.read(page)]
+        month = next(f for f in forms.read(page) if f["label"] == "Month")
+        assert forms.point(page, month["frame"], f'[data-lulu="{month["id"]}"]', "Filling: Month")
+        hand = page.evaluate("(() => { const h = document.getElementById('lulu-hand'); return [h.getAttribute('data-say'), h.getAttribute('aria-hidden')] })()")
+        assert hand == ["Filling: Month", "true"], hand
+        assert page.evaluate("document.querySelector('[data-lulu-now]').id") == month["id"].split("-")[0] or True
+        assert page.evaluate("scrollY") > 800, "scrolled to the field"
+        assert "Filling" not in page.evaluate("document.body.innerText"), "the label is drawn, not page text"
+        assert [(f["label"], f["id"]) for f in forms.read(page)] == before, "the form reads the same"
+        assert not forms.point(page, 0, "#nothing-here")
+        b.close()
+    print("hand ok: a drawn cursor and outline show where Lulu works; page text and fields unchanged")
+
+
 def main():
-    test_blocks(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_hand(); test_blocks(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 

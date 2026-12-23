@@ -283,6 +283,55 @@ def problems(page) -> list[str]:
 
 
 # ---------------------------------------------------------------- answering one question
+# Lulu's hand, drawn in her own browser for the app's live view (never seen by the site's server: it
+# is page decoration only, pointer-events none, its words in CSS so page text and forms ignore it).
+POINT_JS = r"""([sel, label, click]) => {
+  const el = document.querySelector(sel); if (!el) return false;
+  const box = (el.offsetParent || el.getClientRects().length ? el : el.parentElement) || el;
+  box.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+  let st = document.getElementById('lulu-hand-style');
+  if (!st) {
+    st = document.createElement('style'); st.id = 'lulu-hand-style';
+    st.textContent = `#lulu-hand{position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;
+        transition:transform .45s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+      #lulu-hand svg{width:26px;height:26px}
+      #lulu-hand[data-say]::after{content:attr(data-say);position:absolute;left:24px;top:22px;white-space:nowrap;max-width:320px;overflow:hidden;
+        text-overflow:ellipsis;font:600 12px/1.2 system-ui,sans-serif;color:#fff;background:#e0379b;padding:4px 8px;border-radius:6px}
+      #lulu-ring{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border:3px solid #e0379b;border-radius:50%;z-index:2147483646;
+        pointer-events:none;animation:lulu-ring .6s ease-out forwards}
+      @keyframes lulu-ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
+      [data-lulu-now]{outline:3px solid #e0379b !important;outline-offset:3px !important;transition:outline-color .2s}`;
+    document.documentElement.appendChild(st);
+  }
+  let hand = document.getElementById('lulu-hand');
+  if (!hand) {
+    hand = document.createElement('div'); hand.id = 'lulu-hand'; hand.setAttribute('aria-hidden', 'true');
+    hand.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 2l15 9-6.5 1.5L16 20l-3 1.5-3.5-7.5L4 18z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+    hand.style.transform = `translate(${innerWidth / 2}px, ${innerHeight / 2}px)`;
+    document.documentElement.appendChild(hand);
+  }
+  document.querySelectorAll('[data-lulu-now]').forEach(e => e.removeAttribute('data-lulu-now'));
+  box.setAttribute('data-lulu-now', '');
+  const r = box.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 60), y = r.top + r.height / 2;
+  hand.style.transform = `translate(${x - 4}px, ${y - 2}px)`;
+  label ? hand.setAttribute('data-say', label) : hand.removeAttribute('data-say');
+  if (click) setTimeout(() => {
+    const ring = document.createElement('div'); ring.id = 'lulu-ring'; ring.style.left = x + 'px'; ring.style.top = y + 'px';
+    document.getElementById('lulu-ring')?.remove(); document.documentElement.appendChild(ring); setTimeout(() => ring.remove(), 700);
+  }, 380);
+  return true;
+}"""
+
+
+def point(page, frame: int, selector: str, label: str = "", click: bool = False) -> bool:
+    """Move Lulu's drawn cursor to an element, outline it and say what she's doing there."""
+    try:
+        fr = page.frames[frame] if frame < len(page.frames) else page.main_frame
+        return bool(fr.evaluate(POINT_JS, [selector, label[:60], click]))
+    except Exception:
+        return False
+
+
 def _loc(page, f: dict, k: int | None = None):
     return page.frames[f["frame"]].locator(f'[data-lulu="{f["id"]}{"" if k is None else f"-{k}"}"]')
 
