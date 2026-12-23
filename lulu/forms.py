@@ -83,8 +83,8 @@ SCAN_JS = r"""
   const range = el => {
     for (let p = el, k = 0; p && k < 8; p = p.parentElement, k++) {
       const a = p.getAttribute?.('data-automation-id') || '';
-      if (/start.?date|from.?date|date.?from/i.test(a)) return 'start';
-      if (/end.?date|to.?date|date.?to/i.test(a)) return 'end';
+      if (/start.?date|from.?date|date.?from|first.?year/i.test(a)) return 'start';   // Workday education: firstYearAttended
+      if (/end.?date|to.?date|date.?to|last.?year/i.test(a)) return 'end';
       const l = [...(p.children || [])].find(c => c.matches?.('label,legend,[id$=label],[class*=label]') && !c.contains(el));
       const t = l ? clean(l.innerText) : '';
       if (/^(from|start( date)?|begin|since)\b/i.test(t)) return 'start';
@@ -220,7 +220,25 @@ def read(page) -> list[dict]:
             out += [{**f, "frame": i} for f in fr.evaluate(SCAN_JS, f"f{i}-")]
         except Exception:                                  # a frame that went away while reading
             continue
-    return out
+    return blocks(out)
+
+
+_JOB = re.compile(r"^(job|position) ?title|^title$", re.I)
+_SCHOOL = re.compile(r"^(school|university|college|institution)\b", re.I)
+
+
+def blocks(fields: list[dict]) -> list[dict]:
+    """Which job or school each field belongs to, from the Job Title / School box above it ("block":
+    ["history", 0]). Workday's date boxes sit under a "From"/"To" label, not "Work Experience 2"."""
+    cur, n = None, {"history": -1, "education": -1}
+    for f in fields:
+        lab = re.sub(r"[*✱\s]+$", "", f.get("label") or "")
+        if _JOB.search(lab):
+            n["history"] += 1; cur = ["history", n["history"]]
+        elif _SCHOOL.search(lab):
+            n["education"] += 1; cur = ["education", n["education"]]
+        f["block"] = cur
+    return fields
 
 
 def buttons(page) -> list[dict]:

@@ -156,8 +156,15 @@ def key_of(f: dict) -> str:
 
 # ---------------------------------------------------------------- the owner's facts
 def _history() -> list[dict]:
-    """Jobs from the resume: [{title, company, place, start, end, text}], newest first, protected work out."""
+    """Jobs: [{title, company, place, start, end, text}], newest first, protected work out. From profile.yaml
+    `experience` when the owner has filled it in (exact dates and places), otherwise read off the resume."""
     from . import resume
+    mine = [e for e in (store.profile().get("experience") or []) if isinstance(e, dict) and e.get("company")]
+    if mine:
+        return [{"company": str(e.get("company") or ""), "title": str(e.get("title") or ""), "place": str(e.get("location") or ""),
+                 "start": str(e.get("start") or ""), "end": "Present" if e.get("current") else str(e.get("end") or ""),
+                 "text": str(e.get("description") or "")}
+                for e in mine if not confidential.is_confidential(" ".join(str(v) for v in e.values()))]
     try:
         src = resume.redacted_html()
     except Exception:
@@ -174,6 +181,8 @@ def _history() -> list[dict]:
         company, rest = txt[0].split(" - ", 1)
         title, _, place = rest.partition(" , ") if " , " in rest else rest.partition(", ")
         body = " ".join(t for t in txt[1:] if d.group(0) not in t)
+        if not place.strip(" ,") and (pm := re.match(r"^,\s*(.+?,\s*[A-Z][A-Za-z]+)\s+(.*)", body, re.S)):
+            place, body = pm.group(1), pm.group(2)              # ", Nichols College, MA Taught..." -> the place, then the text
         if confidential.is_confidential(" ".join(txt)):
             continue
         out.append({"company": company.strip(), "title": re.sub(r"\s*" + re.escape(d.group(0)), "", title).strip(" ,"),
@@ -204,7 +213,7 @@ def facts() -> dict:
             "phone_type": "Mobile", "phone_code": "United States (+1)", "phone_ext": SKIP, "county": SKIP, "scholar": SKIP, "twitter": SKIP,
             "street": street, "street2": street2 or SKIP, "city": city, "state": STATES.get(st, st), "zip": str(ad.get("zip") or "").zfill(5) if ad.get("zip") else "",
             "country": ad.get("country"), "location": ", ".join(x for x in (city, STATES.get(st, st), ad.get("country")) if x),
-            "linkedin": links.get("linkedin"), "github": links.get("github"), "portfolio": links.get("portfolio"), "website": links.get("portfolio"),
+            "linkedin": re.sub(r"^(https?://)?(www\.)?linkedin\.com", "https://www.linkedin.com", links.get("linkedin") or "") or None, "github": links.get("github"), "portfolio": links.get("portfolio"), "website": links.get("portfolio"),
             "authorized": yn(wa.get("authorized_to_work_in_us")), "sponsor": yn(wa.get("requires_sponsorship_now_or_future")),
             "visa_type": wa.get("us_visa"), "citizenship": me.get("citizenship"), "citizen": "No" if me.get("citizenship") and "United States" not in str(me["citizenship"]) else "",
             "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
@@ -289,6 +298,11 @@ def _repeated(f: dict, F: dict) -> object | None:
     sec, lab = (f.get("section") or "").lower(), norm(f["label"]).lower()
     job = _entry(f, F["history"]) if re.search(r"experience|employment|work history", sec) else None
     edu = _entry(f, F["education"]) if re.search(r"education|school|academic", sec) else None
+    b = f.get("block")
+    if not (job or edu) and b and re.fullmatch(r"(month|year|from|to|start date|end date)", lab):   # by the box above it
+        items = F.get(b[0]) or []
+        e = items[b[1]] if 0 <= b[1] < len(items) else None
+        job, edu = (e, None) if b[0] == "history" else (None, e)
     e = job or edu
     if not e:
         return None

@@ -112,6 +112,34 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - Tested on the laptop with `llama3.2` standing in, not with `lulu-style`: after deploying, try the
   request above once on the server. Test: `python -m tests.test_purpose`.
 
+**TO DO on the main Windows laptop: details Lulu needs for job applications (requested 2026-12-22)**
+The owner asked for this after the NVIDIA (Workday) application. The laptop has the details; the server
+doesn't. Fill these in `data/profile.yaml` on the laptop, then `lulu vault push` and commit + push `vault/`
+(never plain files in git). The server takes them at its next start. Lulu uses them by herself; anything
+still missing she asks once and remembers (`answers.remember`).
+1. **`experience:` (new list, newest first).** One entry per job, with: `title`, `company`, `location`
+   (city, state or country), `start` and `end` as "Mon YYYY" (e.g. "Jun 2026"), `current: true` instead of
+   `end` for a job you're still in, and `description` (2-3 lines). When this list is there, Lulu uses it
+   instead of reading jobs off the resume (`answers._history`). Leave out anything protected
+   (`data/private.yaml`); Lulu filters it again anyway. Workday asks for each job's start and end month and
+   year, so these dates must be exact.
+2. **`education:`** for each school, check `start` and `end` ("Mon YYYY"). The SRM B.Tech has no `start`
+   yet. Also check `degree` (e.g. "B.Tech Computer Science & Engineering"), and `gpa` with its scale (SRM is
+   out of 10). Workday asks "From" and "To" years for each school.
+3. **`links.linkedin`**: the full profile address. Workday refuses a short or cut-off one; Lulu now sends it
+   as `https://www.linkedin.com/in/...`.
+4. **Things application forms often ask that the profile doesn't have yet** (add a key under `personal`
+   or `job_search` for each one that has a set answer):
+   - earliest start date and internship availability (e.g. "May 2027 - Aug 2027"), and graduation date;
+   - how you heard about the job (default "Company website" today);
+   - relatives working at the company, previous employment there, non-compete or other agreements;
+   - phone type (mobile) and country code (+1);
+   - languages spoken, and the skills list to use for "Skills" boxes;
+   - `personal.pronouns`, `tests.toefl_ielts` if any.
+   - EEO answers (`eeo.gender`, `eeo.race_ethnicity`, `eeo.disability`) are the owner's choice. Lulu never
+     guesses them: she asks, and "decline to answer" is a fine answer to save.
+   - Date of birth stays empty unless the owner wants it filled. US job forms rarely need it.
+
 **Writing data from the laptop: mail and documents (2026-12-22, answers the server's request)**
 - **Nothing to run on the server.** At start, `vault.catch_up()` takes the laptop's mail and documents out
   of the corpus in the vault (`style.merge_from_laptop`): they replace the server's copies of the same two
@@ -193,6 +221,13 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   - **Carrying on after a sign-in**: "I've logged in" / "done" / "go on" in the chat releases her
     browser step (`aside.done_saying`), and a sign-in hand-over ends by itself once the sign-in page
     has gone (`ask` ends when `tick()` returns True). Side answers talk only about what's on screen.
+  - **Workday dates** (2026-12-22): `forms.blocks` marks each field with the job or school whose Job
+    Title / School box sits above it, so "From"/"To" Month and Year boxes get that entry's dates even
+    when the section heading doesn't say "Work Experience 2". Workday education years use
+    `firstYearAttended`/`lastYearAttended`. Job locations no longer end up at the start of descriptions.
+  - **Resizable docked browser**: drag its left edge (or arrow keys on it; double-click resets). The
+    width is remembered per device. The chat keeps its room while any browser view is docked (`docked`
+    in `LiveBrowser.tsx`), so closing one view no longer lets another cover the chat.
 - Old chats after an update (2026-12-22): each saved chat records the code version (`chats.version()`,
   the git commit). Reopened under a newer version, Lulu's next message in it starts with `UPDATED_NOTE`
   (`lulu/chat.py`), once: she was updated, use her tools now, don't copy her earlier replies there (the

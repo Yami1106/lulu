@@ -18,6 +18,13 @@ type Where = 'chat' | 'pane' | 'full'
 const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~480px beside it
 const PANE_KEY = 'lulu.browserPane'                              // the width the owner dragged it to, in px
 const fit = (px: number) => Math.round(Math.min(window.innerWidth - 360, Math.max(360, px)))   // both sides stay usable
+// Several browser views can be open (the globe, a sign-in card): the chat makes room while any is docked
+const docked = new Map<symbol, string>()
+const applyDock = () => {
+  const root = document.documentElement, w = [...docked.values()].pop()
+  if (w) { root.style.setProperty('--browser-pane', w); root.classList.add('browser-docked') }
+  else { root.classList.remove('browser-docked'); root.style.removeProperty('--browser-pane') }
+}
 const savedPane = () => { const n = Number(localStorage.getItem(PANE_KEY)); return n > 0 ? `${fit(n)}px` : PANE }
 
 /** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
@@ -50,9 +57,9 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
   const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
   const big = where !== 'chat'
   useEffect(() => {                                    // the chat makes room for the docked pane
-    const root = document.documentElement
-    if (where === 'pane' && !done) { root.style.setProperty('--browser-pane', paneW); root.classList.add('browser-docked') }
-    return () => { root.classList.remove('browser-docked'); root.style.removeProperty('--browser-pane') }
+    const me = Symbol('pane')
+    if (where === 'pane' && !done) { docked.set(me, paneW); applyDock() }
+    return () => { docked.delete(me); applyDock() }
   }, [where, done, paneW])
   useEffect(() => { if (done) setWhere('chat') }, [done])
   const [text, setText] = useState('')

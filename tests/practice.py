@@ -23,7 +23,7 @@ PROFILE = {
     "work_authorization": {"us_visa": "F-1 student", "authorized_to_work_in_us": "Yes, through F-1 CPT/OPT", "requires_sponsorship_now_or_future": "Yes, in the future",
                            "us_person_itar_ear": "No", "willing_to_relocate": True},
     "eeo": {"gender": None, "race_ethnicity": None, "veteran_status": "I am not a protected veteran", "disability": None},
-    "links": {"linkedin": "https://linkedin.com/in/example", "github": "https://github.com/example", "portfolio": "https://example.test"},
+    "links": {"linkedin": "https://www.linkedin.com/in/example", "github": "https://github.com/example", "portfolio": "https://example.test"},
     "tests": {"gre": "not taken"},
     "education": [{"degree": "M.S. in Robotics", "school": "Example University", "gpa": "3.9/4.0", "start": "Aug 2025", "end": "May 2027 (expected)"},
                   {"degree": "B.S. in Computer Science", "school": "Sample College", "gpa": "3.7/4.0", "start": "Aug 2021", "end": "May 2025"}]}
@@ -84,7 +84,7 @@ GREENHOUSE = html("""<h1>Perception Intern</h1><h2>Apply for this job</h2><form 
 combo('wa','auth',{YN}); combo('sp','sponsor',{YN}); combo('lc','city',['Springfield, Illinois, United States','Springfield, Massachusetts, United States'],300); combo('dg','degree',["Bachelor's Degree","Master's Degree","Doctor of Philosophy (Ph.D.)"]); combo('ex','worked',{YN});
 combo('gd','gender',{EEO}); combo('vt','veteran',["I am not a protected veteran","I identify as one or more of the classifications of a protected veteran","I don't wish to answer"]);
 f.onsubmit=async e=>{{e.preventDefault(); await post('/submit',grab()); done();}}""")
-GREENHOUSE_KEY = {"first": "Alex", "last": "Chen", "pref": "Lex", "email": LOGIN["email"], "phone": "555-010-4477", "resume": "Resume.pdf", "cover": "*.pdf", "linkedin": "https://linkedin.com/in/example",
+GREENHOUSE_KEY = {"first": "Alex", "last": "Chen", "pref": "Lex", "email": LOGIN["email"], "phone": "555-010-4477", "resume": "Resume.pdf", "cover": "*.pdf", "linkedin": "https://www.linkedin.com/in/example",
                   "auth": "Yes", "sponsor": "Yes", "city": "Springfield, Massachusetts, United States", "wfrom": "Boston, MA", "degree": "Master's Degree", "worked": "No", "why": "I like robots.", "veteran": "I am not a protected veteran"}
 
 LEVER = html("""<h1>Perception Intern</h1><form id=f><h4>Submit your application</h4>
@@ -150,7 +150,7 @@ S.start();""")
 WORKDAY_KEY = {"source": "Company Website", "prev": "No", "given": "Alex", "family": "Chen", "addr": "12 Elm St", "city": "Springfield", "state": "Massachusetts", "zip": "01101", "ptype": "Mobile", "phone": "5550104477",
                "ext": "", "job1": "Robotics Intern", "co1": "Robo Labs", "from1": "06/2026", "to1": "08/2026", "cur1": False, "desc1": "Built a SLAM demo.", "job2": "Assistant", "co2": "Campus IT",
                "school1": "Example University", "deg1": "Master's Degree", "major1": "Robotics", "gpa1": "3.9", "school2": "Sample College", "deg2": "Bachelor's Degree", "resume": "Resume.pdf",
-               "linkedin": "https://linkedin.com/in/example", "auth": "Yes", "spon": "Yes", "startd": "May 24, 2027", "gender": "Decline to Self-Identify", "vet": "I am not a veteran", "terms": True}
+               "linkedin": "https://www.linkedin.com/in/example", "auth": "Yes", "spon": "Yes", "startd": "May 24, 2027", "gender": "Decline to Self-Identify", "vet": "I am not a veteran", "terms": True}
 
 ICIMS_INNER = html("<div id=app></div>", """
 const app=document.getElementById('app'); const A={

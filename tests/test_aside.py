@@ -41,6 +41,20 @@ def test_ranges():
     print("ranges ok: Month/Year boxes know start or end (Workday ids, From/To labels, or order) and get the resume's dates")
 
 
+def test_blocks():
+    """Date boxes whose section doesn't say which job: matched by the Job Title / School box above them."""
+    F = {"history": [{"title": "A", "company": "X", "place": "", "start": "Jun 2026", "end": "Aug 2026", "text": ""},
+                     {"title": "B", "company": "Y", "place": "", "start": "Oct 2025", "end": "Dec 2025", "text": ""}],
+         "education": [{"school": "WPI", "start": "Aug 2025", "end": "May 2027"}]}
+    mk = lambda label, rng="": {"label": label, "section": "From*" if rng == "start" else "To*" if rng == "end" else "", "range": rng,
+                                "kind": "text", "placeholder": "", "options": []}
+    fs = forms.blocks([mk("Job Title"), mk("Month", "start"), mk("Year", "start"), mk("Month", "end"), mk("Year", "end"),
+                       mk("Job Title"), mk("Month", "start"), mk("Year", "end"), mk("School or University"), mk("Year", "start"), mk("Year", "end")])
+    got = [answers._repeated(f, F) for f in fs if f["label"] in ("Month", "Year")]
+    assert got == ["06", "2026", "08", "2026", "10", "2025", "2025", "2027"], got
+    print("blocks ok: Workday date boxes get the dates of the job or school they sit under")
+
+
 def test_login_in_chat():
     assert aside.login_in("my email is alex@example.com and password is Sup3r$ecret") == ("alex@example.com", "Sup3r$ecret")
     assert aside.login_in("email alex@example.com password: hunter2hunter2") == ("alex@example.com", "hunter2hunter2")
@@ -158,7 +172,7 @@ def test_free_browser():
 
 
 def main():
-    test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_blocks(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 
