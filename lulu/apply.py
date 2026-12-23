@@ -263,7 +263,7 @@ class Application:
     def past_guard(self) -> None:
         if self.guarded():
             self.show("The site is showing a security check")
-            if self.headless and not ui.can_show_browser():
+            if self.nobody_can_help() and not ui.can_show_browser():
                 raise Stop(BLOCKED)
             self.person("the site shows a security check, which only you can do")
             self.arrive(10)
@@ -273,6 +273,12 @@ class Application:
     def newest(self):
         """The page to look at: a sign-in may open its own window and close it again."""
         return self.ctx.pages[-1] if self.ctx.pages else self.page
+
+    def nobody_can_help(self) -> bool:
+        """Outside the app, can the owner do a step in this browser window? Not when it's hidden, and
+        not when nobody is at a terminal to say they've done it: on the server the window is on a
+        virtual screen nobody sees, and wait_for_you would return at once (she'd carry on past it)."""
+        return self.headless or not ui.interactive()
 
     def person(self, why: str) -> None:
         """Hand one step to the owner (possible only where they can see the browser)."""
@@ -287,7 +293,7 @@ class Application:
             self.page = self.newest()
             self.settle(seconds=3)
             return self.show("Going on from here")
-        if self.headless:
+        if self.nobody_can_help():
             raise Stop(why)
         was = self.mark()
         ui.wait_for_you(f"{why[0].upper()}{why[1:]}. Please do that in the browser window Lulu opened.", button="I've done it")
@@ -632,7 +638,7 @@ class Application:
             if any(PEOPLE_ONLY.search(f["label"]) for f in fields):   # not hers to fill, and not to be dodged either
                 what = "sign in or create your account" if self.login_page(fields) else "fill in this page and go on"
                 self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
-                            + (", and Lulu fills in the rest" if not self.headless or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
+                            + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue
             if self.login_page(fields):
                 self.account(fields)
