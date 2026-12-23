@@ -369,6 +369,7 @@ class Session:
         if not c:
             d = chats.load(cid)
             c = self._make(d["id"], d["events"], d["messages"], d.get("created", time.time()))
+            c.lulu.updated_since = chats.outdated(d)
         self.current.save()
         self._show(c)
 

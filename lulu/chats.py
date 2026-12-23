@@ -61,6 +61,28 @@ def title_of(events: list[dict]) -> str:
     return "New chat"
 
 
+_VERSION = None
+
+
+def version() -> str:
+    """The code version (git commit) Lulu is running, saved with each chat: a chat reopened after an
+    update is told so (chat.Lulu.updated_since), so she doesn't repeat what the old version said."""
+    global _VERSION
+    if _VERSION is None:
+        import subprocess
+        try:
+            _VERSION = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent,
+                                      capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            _VERSION = ""
+    return _VERSION
+
+
+def outdated(d: dict) -> bool:
+    """Was this saved chat written by an older version of Lulu than the one running now?"""
+    return bool(d.get("messages")) and bool(version()) and d.get("version") != version()
+
+
 def save(cid: str, events: list[dict], messages: list, created: float) -> None:
     if not any(e.get("type") == "user" for e in events):
         return                                     # nothing said yet: not worth a history entry
@@ -72,7 +94,7 @@ def save(cid: str, events: list[dict], messages: list, created: float) -> None:
         pass
     body = {"id": cid, "title": title_of(events), "created": created, "updated": time.time(),
             "events": events, "messages": _plain(messages),
-            "summary": old.get("summary", ""), "summary_of": old.get("summary_of", 0)}
+            "summary": old.get("summary", ""), "summary_of": old.get("summary_of", 0), "version": version()}
     p = _path(cid)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")

@@ -140,8 +140,31 @@ def test_chat():
     print("chat ok: the transcript is handed over without the chat model")
 
 
+def test_reopened_after_update():
+    """An old chat reopened after an update: Lulu is told once, so she doesn't copy her old replies."""
+    from types import SimpleNamespace as NS
+    from lulu import chats
+    assert chats.outdated({"messages": [1], "version": "old"}) and not chats.outdated({"messages": [], "version": "old"})
+    assert not chats.outdated({"messages": [1], "version": chats.version()})
+    with mock.patch.object(chat.store, "profile_text", return_value=""), \
+         mock.patch.object(chat.store, "notes_public", return_value=""):
+        lulu = chat.Lulu()
+    lulu.messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "I can't do that."}]
+    lulu.updated_since = True
+    seen = []
+    def create(*a, **kw):
+        seen.append(kw["messages"][-1]["content"])
+        return NS(content=[NS(type="text", text="ok")], stop_reason="end_turn", usage={})
+    with mock.patch.object(chat.llm, "_create", side_effect=create), mock.patch.object(chat.llm, "text_of", return_value="ok"):
+        lulu.turn("hello again", Hooks())
+        lulu.turn("and again", Hooks())
+    assert seen[0][0]["text"] == chat.UPDATED_NOTE and seen[0][-1]["text"] == "hello again", seen[0]
+    assert seen[1] == "and again" or seen[1][-1].get("text") == "and again" and len(seen[1]) == 1, seen[1]
+    print("reopened ok: an updated Lulu is told once not to copy her old replies")
+
+
 def main():
-    test_detect(); test_needs(); test_prompt(); test_application(); test_chat()
+    test_detect(); test_needs(); test_prompt(); test_application(); test_chat(); test_reopened_after_update()
     print("ALL ROUTER TESTS PASSED")
 
 

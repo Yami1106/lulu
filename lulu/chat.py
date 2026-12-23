@@ -237,11 +237,19 @@ def _is_plain_user(m) -> bool:
                                          == "tool_result" for b in c)
 
 
+# Put before the owner's next message in a chat saved by an older version of Lulu: the small
+# local model otherwise copies what the old version said there ("I can't give you the transcript").
+UPDATED_NOTE = ("[Lulu has been updated since the earlier messages in this chat. Her tools and abilities "
+                "may have changed: answer from what she can do now and use her tools, and don't repeat or "
+                "copy her earlier replies here, which may be out of date or wrong.]")
+
+
 class Lulu:
     """One conversation with Lulu."""
 
     def __init__(self):
         self.messages: list = []
+        self.updated_since = False             # set when an old chat is reopened after an update
         self.chat_id = ""
         self.typed: list[str] = []            # what the owner typed, for library.asked_for
         self._usage: tuple[int, int] | None = None   # (tokens the model last reported, len(messages) then)
@@ -283,6 +291,10 @@ class Lulu:
         content = [*attachments, {"type": "text", "text": user}] if attachments else user
         if not self.messages:                  # a new chat: bring in related earlier chats (issue #6)
             content = self._with_recall(user, content)
+        elif self.updated_since:               # an old chat, reopened after an update
+            content = [{"type": "text", "text": UPDATED_NOTE},
+                       *(content if isinstance(content, list) else [{"type": "text", "text": content}])]
+            self.updated_since = False
         self.messages.append({"role": "user", "content": content})
         self._fit()
         if self._route(user, hooks, bool(attachments)):

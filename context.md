@@ -161,6 +161,11 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   one-off `lulu-force-retrain` user timer at 01:45 forces it if the nightly run hasn't started.
 
 **What changed on 2026-12-21** (newest first; `git log` has the details):
+- Old chats after an update (2026-12-22): each saved chat records the code version (`chats.version()`,
+  the git commit). Reopened under a newer version, Lulu's next message in it starts with `UPDATED_NOTE`
+  (`lulu/chat.py`), once: she was updated, use her tools now, don't copy her earlier replies there (the
+  small model kept repeating "I can't give you the transcript"). The routed requests (`compose.py`,
+  `router.py`) never depended on the history, so they work in old chats as in new ones.
 - Tools picked in code for what the small local chat model kept getting wrong (2026-12-22):
   `lulu/compose.py` sends every email/document write, rewrite or follow-up ("again", "over 50
   words", "slightly more professional") to the writer, and the writer's text is shown exactly as it
