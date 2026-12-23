@@ -50,7 +50,7 @@ def test_server_takes_them():
 
 
 def test_forms_use_them():
-    me = {**P.PROFILE, "skills": ["C++", "ROS2"], "personal": {**P.PROFILE["personal"], "languages": ["English", "Hindi"], "pronouns": "He/him"},
+    me = {**P.PROFILE, "skills": ["C++", "ROS2"], "personal": {**P.PROFILE["personal"], "languages": ["English", "Hindi"], "pronouns": "He/him", "date_of_birth": "2001-02-03", "relatives_at_employer": "None"},
           "eeo": {"gender": "Male", "race_ethnicity": "Asian", "disability": "No"}, "job_search": {"internship_start": "now", "full_time_start": "May 2027"}}
     with P.applicant(), mock.patch.object(store, "profile", lambda: me):
         F = A.facts()
@@ -64,6 +64,12 @@ def test_forms_use_them():
         for label, opts, want in [("Gender", ["Male", "Female", "Decline"], 0), ("Race", ["White", "Asian (Not Hispanic or Latino)", "Decline"], 1), ("Disability status", dis, 1), ("Pronouns", ["She/Her", "He/Him/His"], 1)]:
             assert (a := q(label, opts)).value == want or A.choose(a.value, opts) == want, (label, a)
         assert q("Are you Hispanic or Latino?", ["Yes", "No"]) is A.ASK, "not said, so asked"
+        # date of birth only where required; relatives answered only when asked plainly
+        assert q("Date of birth").value == "02/03/2001" and q("Date of birth", kind="date").value == "2001-02-03" and q("Date of birth", required=False) is A.SKIP
+        yn = ["Yes", "No"]
+        assert q("Do you have any relatives employed here?", yn).value == "No" and q("List any family members who work at Acme").value == "None"
+        for label in ("Do you have friends or relatives here?", "I confirm I have no relatives at Acme", "Is a family member a government official?", "Are you subject to a non-compete?", "Do you have any conflicts of interest?"):
+            assert q(label, yn) is A.ASK, label
         # start dates: offered for the kind of job, never sent unasked
         start = lambda role, **k: A.suggestion(fld("When can you start?", **k), role)
         assert q("When can you start?") is A.ASK and start("Robotics Intern Internship") == "Immediately" and start("Robotics Engineer Full-time") == "May 2027"

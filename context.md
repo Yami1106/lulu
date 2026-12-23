@@ -124,8 +124,9 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   job (`_availability`: internship or full-time) and the owner still confirms it each time.
 - **A year without a month** (the B.Tech start: no document gives the month) answers "Year" boxes only;
   `as_date` never makes up a month, she asks.
-- **Left empty on purpose:** date of birth, TOEFL/IELTS (not given yet), and relatives / non-compete / legal
-  declarations, which depend on the company: she asks each time.
+- **Date of birth** is given only where a form requires it. **Relatives at the company:** the owner's standing answer is
+  `personal.relatives_at_employer`, used for plain questions only (friends, relationships, "I confirm..." are asked).
+- **Still empty:** TOEFL/IELTS and the B.Tech start month. Non-compete and legal declarations: she asks each time.
 - **Protected keywords travel too** (`vault.take_keywords`): the filter missed one spelling. The server adds the
   laptop's new keywords to its own `private.yaml` (nothing else there changes), uses them at once, and
   drops matching pieces from its writing data. Check: `vault: 1 new protected keyword(s)`.

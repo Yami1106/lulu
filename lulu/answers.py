@@ -30,6 +30,8 @@ class Answer:
 _T = ("text", "email", "tel", "url", "number", "textarea", "combo", "select", "date", "month")
 _C = ("select", "combo", "radio", "choice", "checks", "check", "text", "textarea")
 RULES: list[tuple[str, str]] = [
+    # a plain "any relatives working here?"; mixed or reversed wordings fall through to "never"
+    ("relatives", r"^(?!.*\b(friends?|acquaintances?|relationships?|conflicts?|government|officials?|vendors?|suppliers?|customers?|clients?|competitors?|confirm|certify|no|not|none|without)\b).*\b(relatives?|family members?|related to (any|an|a|someone|anyone|current))\b"),
     # declarations only the owner can make
     ("never", r"\b(ai|artificial intelligence|chatgpt|llms?)\b.{0,80}\b(usage|use|used|using|tools?|attest|assist|generated)|attestation|without (the )?(use|help) of (ai|unauthorized)|unauthorized (resources|aids|tools)"),
     ("never", r"\b(relative|family member|familial|related to|personal relationship|close relation|conflicts? of interest)"),
@@ -221,7 +223,7 @@ def facts() -> dict:
             "visa_type": wa.get("us_visa"), "citizenship": me.get("citizenship"), "citizen": "No" if me.get("citizenship") and "United States" not in str(me["citizenship"]) else "",
             "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
-            "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "age18": "Yes" if edu else "",
+            "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "age18": "Yes" if edu else "",
             "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
             "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "referred": "No", "marketing": "No", "sms": None}
 
@@ -239,7 +241,7 @@ def _label_key(label: str) -> str:
 def remember(f: dict, value: str) -> None:
     """Keep an answer the owner gave. Declarations (NEVER) aren't kept: they're asked every time."""
     k = key_of(f)
-    if not value or k in ("never", "followup", "code") or f.get("kind") in ("password", "file", "textarea"):
+    if not value or k in ("never", "relatives", "followup", "code") or f.get("kind") in ("password", "file", "textarea"):
         return
     m = _mem()
     if k in OWNER_ONCE:
@@ -269,7 +271,7 @@ def suggestion(f: dict, role: str = "") -> str:
     """What the owner said last time to the same (or same kind of) question, to offer again.
     role: the job's title and kind, so a first start date can come from the profile."""
     k = key_of(f)
-    if k in ("never", "code"):
+    if k in ("never", "relatives", "code"):
         return ""
     m = _mem()
     v = m["labels"].get(_label_key(f["label"])) or m["keys"].get("last:" + k if k in VARIES else k) or ""
@@ -365,6 +367,12 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         return Answer(files, "your documents", k) if files else (ASK if req else SKIP)
     if k in ("never", "code"):
         return ASK if req or k == "code" else SKIP
+    if k == "relatives":
+        if str(F.get("relatives") or "").lower() not in ("none", "no") or kind == "check":
+            return ASK if req else SKIP
+        return give("No" if opts or kind in ("choice", "combo", "radio") else "None")
+    if k == "birth" and F.get("birth"):                          # private: only where the form insists
+        return give(as_day(str(F["birth"]), f)) if req else SKIP
     if k in VARIES:
         if k == "export" and opts and F["export_person"] == "No":
             i = [n for n, o in enumerate(opts) if re.search(r"\bnot an? .{0,3}u\.?s\.? person", o, re.I)]
