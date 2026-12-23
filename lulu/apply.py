@@ -452,7 +452,7 @@ class Application:
             opts, kind = f["options"] or forms.options_of(self.page, f), f["kind"]
             k = facts.key_of(f)
             q = {"id": f"q{n}", "label": facts.norm(f["label"])[:500] or f["placeholder"] or f["name"], "why": why, "required": f["required"], "options": opts[:400],
-                 "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts}),
+                 "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts}, f"{self.plan.role} {self.plan.kind}"),
                  "context": self.where(f, page), "spot": f["id"], "frame": f["frame"]}
             if kind == "check":
                 q |= {"kind": "select", "options": ["Yes, tick it", "No, leave it empty"]}

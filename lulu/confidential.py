@@ -18,6 +18,16 @@ _P = persona.protected()
 LABEL = _P["label"]
 PATTERNS = _P["patterns"]
 _RE = re.compile("|".join(PATTERNS), re.IGNORECASE) if PATTERNS else None
+
+
+def reload() -> None:
+    """Take up new keywords while running (the laptop's vault brought some)."""
+    global PATTERNS, _RE
+    persona._load.cache_clear()
+    PATTERNS = persona.protected()["patterns"]
+    _RE = re.compile("|".join(PATTERNS), re.IGNORECASE) if PATTERNS else None
+
+
 RULE_FOR_CLAUDE = _P["rule"] or "Respect any confidentiality the owner has asked for."
 RESUME_MARKERS = re.compile("|".join(_P["resume_markers"]), re.IGNORECASE) if _P["resume_markers"] else None
 

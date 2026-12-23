@@ -70,6 +70,8 @@ RULES: list[tuple[str, str]] = [
     ("race", r"\b(race|racial|ethnic\w*)\b"), ("birth", r"date of birth|birth ?date|\bdob\b"), ("age18", r"\b(18|eighteen)\b.{0,30}(years|age|older)|at least 18|legal(ly)? .{0,12}age"),
     ("first_gen", r"first.generation"),
     # studies
+    ("languages", r"^(?!.*\b(programming|coding|scripting|computer)\b)(languages?$|.*\b(which|what|other|spoken|foreign) languages?\b|.*\blanguages? (you |do you |that you )?(speak|spoken|known)\b|.*\blanguages?\b.{0,20}(fluen|proficien))"),
+    ("skills", r"^((your|technical|key|relevant|core|professional) )*skills?$|^(please )?(list|add|enter|type to add) .{0,25}\bskills\b|programming languages"),
     ("gpa", r"\bgpa\b|grade point|cgpa"), ("transcript", r"transcript"),
     ("grad_date", r"(graduat\w+|completion|degree) (date|year|month|term)|(expected|anticipated|when).{0,30}graduat|date of graduation|graduat\w+.{0,25}(date|year)"),
     ("school", r"which (university|school|college|institution)"),
@@ -194,6 +196,7 @@ def facts() -> dict:
     p = store.profile()
     me, wa = p.get("personal") or {}, p.get("work_authorization") or {}
     ad, links, eeo = me.get("current_address") or {}, p.get("links") or {}, p.get("eeo") or {}
+    jobs = p.get("job_search") or {}
     first, _, last = str(me.get("full_name") or "").partition(" ")
     edu = []
     for e in p.get("education") or []:
@@ -210,7 +213,7 @@ def facts() -> dict:
     street, _, street2 = str(ad.get("street") or "").partition(", ")
     return {"first_name": first, "last_name": last, "full_name": me.get("full_name"), "signature": me.get("full_name"), "middle_name": SKIP, "suffix": SKIP,
             "preferred_name": me.get("preferred_name") or first, "preferred_last": last, "name_pronounce": SKIP, "email": me.get("email"), "phone": me.get("phone"),
-            "phone_type": "Mobile", "phone_code": "United States (+1)", "phone_ext": SKIP, "county": SKIP, "scholar": SKIP, "twitter": SKIP,
+            "phone_type": me.get("phone_type") or "Mobile", "phone_code": me.get("phone_code") or "United States (+1)", "phone_ext": SKIP, "county": SKIP, "scholar": SKIP, "twitter": SKIP,
             "street": street, "street2": street2 or SKIP, "city": city, "state": STATES.get(st, st), "zip": str(ad.get("zip") or "").zfill(5) if ad.get("zip") else "",
             "country": ad.get("country"), "location": ", ".join(x for x in (city, STATES.get(st, st), ad.get("country")) if x),
             "linkedin": re.sub(r"^(https?://)?(www\.)?linkedin\.com", "https://www.linkedin.com", links.get("linkedin") or "") or None, "github": links.get("github"), "portfolio": links.get("portfolio"), "website": links.get("portfolio"),
@@ -219,7 +222,8 @@ def facts() -> dict:
             "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
             "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "age18": "Yes" if edu else "",
-            "education": edu, "history": _history(), "today": store.today(), "source": "Company website", "referred": "No", "marketing": "No", "sms": None}
+            "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
+            "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "referred": "No", "marketing": "No", "sms": None}
 
 
 # ---------------------------------------------------------------- memory of the owner's answers
@@ -247,13 +251,30 @@ def remember(f: dict, value: str) -> None:
     store.save("answers", m)
 
 
-def suggestion(f: dict) -> str:
-    """What the owner said last time to the same (or same kind of) question, to offer again."""
+def _availability(f: dict, role: str) -> str:
+    """When the owner can start, from the profile, for this kind of job. Only ever offered, never sent unasked."""
+    if re.search(r"\bend\b", norm(f["label"]), re.I):
+        return ""
+    jobs = store.profile().get("job_search") or {}
+    when = str(jobs.get("internship_start" if re.search(r"\bintern|co-?op", role, re.I) else "full_time_start") or "")
+    if not when:
+        return ""
+    dated = f.get("kind") in ("date", "month") or re.search(r"mm|yyyy", f"{f['label']} {f.get('placeholder', '')}", re.I)
+    if re.match(r"(now|immediately|any ?time)", when, re.I):
+        return "Immediately" if not dated else store.today()[:7] if f.get("kind") == "month" else as_day(store.today(), {"kind": "", **f})
+    return as_date(when, {"kind": "text", **f})
+
+
+def suggestion(f: dict, role: str = "") -> str:
+    """What the owner said last time to the same (or same kind of) question, to offer again.
+    role: the job's title and kind, so a first start date can come from the profile."""
     k = key_of(f)
     if k in ("never", "code"):
         return ""
     m = _mem()
     v = m["labels"].get(_label_key(f["label"])) or m["keys"].get("last:" + k if k in VARIES else k) or ""
+    if k == "start_date" and (mine := _availability(f, role)):          # internships and full-time jobs differ: the profile knows, the last answer doesn't
+        v = mine
     return "" if v and f.get("options") and choose(str(v), f["options"]) is None else v
 
 
@@ -275,6 +296,9 @@ FULL = "January February March April May June July August September October Nove
 def as_date(when: str, f: dict) -> str:
     """ "May 2027" the way this field wants it."""
     m = re.search(r"([A-Z][a-z]{2})[a-z]*\.?\s+(\d{4})", when or "")
+    if not m and re.fullmatch(r"\s*\d{4}\s*", when or ""):                 # only the year is known: never make up a month
+        lab = norm(f["label"] + " " + f.get("placeholder", "")).lower()
+        return "" if f["kind"] in ("date", "month") or re.search(r"\bmonth\b|mm", lab) else when.strip()
     if not m:
         return when
     mo, yr, lab = MONTHS.index(m.group(1).lower()) + 1, m.group(2), norm(f["label"] + " " + f.get("placeholder", "")).lower()
@@ -430,6 +454,14 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
     if k == "source" and opts:
         i = next((n for want in (r"company (web)?site|career(s)? (page|site)|our website", r"job board|online|internet|website", r"^other") for n, o in enumerate(opts) if re.search(want, o, re.I)), None)
         return Answer(opts[i], "profile", k) if i is not None else None
+    if k in ("languages", "skills"):
+        mine = F[k]
+        if not mine or kind == "combo":                          # search boxes take one at a time
+            return ASK if req else SKIP
+        if opts:
+            hits = [o for o in opts if any(_n(o) == _n(x) for x in mine)]
+            return Answer(hits, "profile", k) if hits and kind == "checks" else (ASK if req else SKIP)
+        return give(", ".join(mine))
     if k == "today":
         return give(as_day(F["today"], f))
     if k in OWNER_ONCE and not F.get(k):

@@ -20,6 +20,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -241,9 +242,63 @@ def _docs_key(payload: dict, make: bool = False) -> bytes | None:
 LAPTOP_FILES = ("data/memory/academics.json", "data/memory/documents.json")
 
 
+def _over(mine, new):
+    """`new` on top of `mine`: what `new` leaves empty (null) keeps the value already here."""
+    if isinstance(mine, dict) and isinstance(new, dict):
+        return {k: _over(mine.get(k), new[k]) if k in new else mine[k] for k in [*new, *(k for k in mine if k not in new)]}
+    return mine if new is None else new
+
+
+def take_keywords(text: str) -> list[str]:
+    """Add protected keywords the laptop has and this machine doesn't; nothing is ever taken away.
+    The rest of private.yaml (this machine's own settings) stays as it is. Returns the new ones."""
+    import yaml
+    from . import confidential
+    dest = DATA / "private.yaml"
+    if not text or not dest.exists():
+        return []
+    theirs = (yaml.safe_load(text) or {}).get("protected") or {}
+    old = dest.read_text(encoding="utf-8")
+    mine = yaml.safe_load(old) or {}
+    here = mine.setdefault("protected", {})
+    new = [x for x in theirs.get("patterns") or [] if x not in (here.get("patterns") or [])]
+    if not new:
+        return []
+    here["patterns"] = [*(here.get("patterns") or []), *new]
+    quoted = ", ".join("'" + x.replace("'", "''") + "'" for x in new)
+    edited = re.sub(r"(?m)^(\s+patterns:\s*\[)", lambda m: m.group(1) + quoted + ", ", old, count=1)      # keeps the comments
+    try:
+        ok = set(yaml.safe_load(edited)["protected"]["patterns"]) == set(here["patterns"])
+    except Exception:
+        ok = False
+    dest.write_text(edited if ok else yaml.safe_dump(mine, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    confidential.reload()
+    return new
+
+
+def take_profile(text: str) -> bool:
+    """Put the laptop's profile.yaml here, once per version, so edits made on this machine later stay.
+    Answers only this machine has are kept; the profile it replaces is saved next to it."""
+    import yaml
+    stamp, digest = DATA / ".profile_from_vault", hashlib.sha256((text or "").encode()).hexdigest()
+    if not text or _read(stamp) == digest:
+        return False
+    new, old = yaml.safe_load(text), _read(PROFILE_FILE)
+    if not isinstance(new, dict):
+        return False
+    changed = old != text
+    if changed:
+        merged = _over(yaml.safe_load(old) or {}, new) if old else new
+        if old:
+            PROFILE_FILE.with_name("profile.before_vault.yaml").write_text(old, encoding="utf-8")
+        PROFILE_FILE.write_text(text if merged == new else yaml.safe_dump(merged, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    stamp.write_text(digest, encoding="utf-8")
+    return changed
+
+
 def catch_up(log=print) -> None:
-    """On the always-on server, at every start (so after each auto-update): take new academic
-    records and documents from the vault, and drop private papers from the style data. Needs no
+    """On the always-on server, at every start (so after each auto-update): take the laptop's profile,
+    protected keywords, academic records and documents from the vault, and drop private papers from the style data. Needs no
     one there: it runs only where systemd hands over the passphrase, and touches nothing else.
     Also merges the laptop's mail and documents (style.merge_from_laptop) into the style corpus."""
     cred = os.environ.get("CREDENTIALS_DIRECTORY")
@@ -252,12 +307,25 @@ def catch_up(log=print) -> None:
     try:
         blob = json.loads(VAULT.read_text())
         payload = unseal(blob, passphrase())
+        from . import confidential, style
+        if new := take_keywords(payload["files"].get("data/private.yaml", "")):        # first: everything after is filtered by them
+            log(f"vault: {len(new)} new protected keyword(s)")
+            rx = re.compile("|".join(new), re.I)
+            items = style._load_corpus()
+            keep = [i for i in items if not rx.search(f"{i.get('subject', '')} {i.get('text', '')}")]
+            if len(keep) < len(items):
+                style._save_corpus(keep)
+                if any(i["label"] == "mine" for i in keep):
+                    style.build_profile()
+                log(f"style data: removed {len(items) - len(keep)} protected piece(s)")
+        if take_profile(payload["files"].get("data/profile.yaml", "")):
+            log("vault: updated the profile")
         for rel in LAPTOP_FILES:
             text, dest = payload["files"].get(rel), ROOT / rel
             if text and (not dest.exists() or (_read(dest) != text and blob.get("updated", 0) > dest.stat().st_mtime)):
                 dest.write_text(text, encoding="utf-8")
                 log(f"vault: updated {rel}")
-        from . import library, private_docs, style
+        from . import library, private_docs
         key = _docs_key(payload)
         if key and (n := library.unlock_missing(key)):
             log(f"vault: unlocked {n} documents")

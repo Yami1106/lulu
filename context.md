@@ -112,33 +112,24 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - Tested on the laptop with `llama3.2` standing in, not with `lulu-style`: after deploying, try the
   request above once on the server. Test: `python -m tests.test_purpose`.
 
-**TO DO on the main Windows laptop: details Lulu needs for job applications (requested 2026-12-22)**
-The owner asked for this after the NVIDIA (Workday) application. The laptop has the details; the server
-doesn't. Fill these in `data/profile.yaml` on the laptop, then `lulu vault push` and commit + push `vault/`
-(never plain files in git). The server takes them at its next start. Lulu uses them by herself; anything
-still missing she asks once and remembers (`answers.remember`).
-1. **`experience:` (new list, newest first).** One entry per job, with: `title`, `company`, `location`
-   (city, state or country), `start` and `end` as "Mon YYYY" (e.g. "Jun 2026"), `current: true` instead of
-   `end` for a job you're still in, and `description` (2-3 lines). When this list is there, Lulu uses it
-   instead of reading jobs off the resume (`answers._history`). Leave out anything protected
-   (`data/private.yaml`); Lulu filters it again anyway. Workday asks for each job's start and end month and
-   year, so these dates must be exact.
-2. **`education:`** for each school, check `start` and `end` ("Mon YYYY"). The SRM B.Tech has no `start`
-   yet. Also check `degree` (e.g. "B.Tech Computer Science & Engineering"), and `gpa` with its scale (SRM is
-   out of 10). Workday asks "From" and "To" years for each school.
-3. **`links.linkedin`**: the full profile address. Workday refuses a short or cut-off one; Lulu now sends it
-   as `https://www.linkedin.com/in/...`.
-4. **Things application forms often ask that the profile doesn't have yet** (add a key under `personal`
-   or `job_search` for each one that has a set answer):
-   - earliest start date and internship availability (e.g. "May 2027 - Aug 2027"), and graduation date;
-   - how you heard about the job (default "Company website" today);
-   - relatives working at the company, previous employment there, non-compete or other agreements;
-   - phone type (mobile) and country code (+1);
-   - languages spoken, and the skills list to use for "Skills" boxes;
-   - `personal.pronouns`, `tests.toefl_ielts` if any.
-   - EEO answers (`eeo.gender`, `eeo.race_ethnicity`, `eeo.disability`) are the owner's choice. Lulu never
-     guesses them: she asks, and "decline to answer" is a fine answer to save.
-   - Date of birth stays empty unless the owner wants it filled. US job forms rarely need it.
+**DONE: details for job applications (asked by the server 2026-12-22, filled in on the laptop the same day)**
+- **Nothing to run on the server.** At its next start `vault.catch_up()` takes the laptop's `data/profile.yaml`
+  from the vault (`vault.take_profile`; before this change only the academic files were taken). It does so once
+  per version, so later edits on the server stay; values only the server has are kept, and the profile it
+  replaced is saved as `data/profile.before_vault.yaml`. Check: the log says `vault: updated the profile`.
+- **In the profile now:** `experience` (3 jobs, dates from the resume), `education` starts, `skills`, the full
+  LinkedIn address, and under `personal`/`eeo`/`job_search`: languages, pronouns, phone type and code, the
+  owner's own voluntary answers, internship and full-time start, graduation date, `heard_about`.
+- **`answers.py` uses them:** new rules for spoken languages and skills. A start date is offered by the kind of
+  job (`_availability`: internship or full-time) and the owner still confirms it each time.
+- **A year without a month** (the B.Tech start: no document gives the month) answers "Year" boxes only;
+  `as_date` never makes up a month, she asks.
+- **Left empty on purpose:** date of birth, TOEFL/IELTS (not given yet), and relatives / non-compete / legal
+  declarations, which depend on the company: she asks each time.
+- **Protected keywords travel too** (`vault.take_keywords`): the filter missed one spelling. The server adds the
+  laptop's new keywords to its own `private.yaml` (nothing else there changes), uses them at once, and
+  drops matching pieces from its writing data. Check: `vault: 1 new protected keyword(s)`.
+- Test: `python -m tests.test_profile_sync`.
 
 **Writing data from the laptop: mail and documents (2026-12-22, answers the server's request)**
 - **Nothing to run on the server.** At start, `vault.catch_up()` takes the laptop's mail and documents out
@@ -424,7 +415,7 @@ web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
 ml/style/        style-model training on the server: prepare, train_sft, train_dpo, export_gguf,
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
-                 test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_aside, test_summarize, test_outlook, test_jobs,
+                 test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_aside, test_profile_sync, test_summarize, test_outlook, test_jobs,
                  test_vault, test_academics, test_library, test_mail_import, test_purpose, test_apply;
                  practice.py (fake career sites), model_exam (compare local models)
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
