@@ -87,8 +87,36 @@ def test_server_side_and_queue():
     print("server ok: questions answered while she works, other messages queued for after")
 
 
+def test_watch_browser():
+    """The owner can open the browser any time: look-only while Lulu works, Show on page outlines the field."""
+    from playwright.sync_api import sync_playwright
+    from lulu import takeover
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page()
+        page.set_content("<div style='height:2000px'></div>" + WORKDAY)
+        fields = forms.read(page)
+        month = next(f for f in fields if f["label"] == "Month")
+        t = takeover.Takeover("w1", lambda: page)
+        with t:
+            t.seen = __import__("time").time()
+            t.push([{"t": "click", "x": 0.5, "y": 0.5}, {"t": "text", "text": "typed by the owner"}])
+            assert t.todo.empty(), "clicks and typing are dropped while Lulu works"
+            t.push([{"t": "show", "id": month["id"], "frame": month["frame"]}])
+            t.tick()
+            assert page.evaluate("document.querySelector('[data-lulu-shown]') !== null"), "Show on page outlines the field"
+            assert page.evaluate("scrollY") > 500, "and scrolls to it"
+            assert t.n >= 1 and t.url, "a frame and its address were sent"
+            t.hands = True
+            t.push([{"t": "text", "text": "x"}])
+            assert not t.todo.empty(), "on the owner's turn their typing counts"
+        assert "w1" not in takeover.OPEN
+        b.close()
+    print("watch ok: browser viewable any time, look-only while Lulu works, Show on page finds the field")
+
+
 def main():
-    test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 

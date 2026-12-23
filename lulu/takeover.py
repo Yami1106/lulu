@@ -35,6 +35,8 @@ def clean(acts) -> list[dict]:
                 out.append({"t": t, "key": a["key"]})
             elif t in ("reload", "back", "forward"):
                 out.append({"t": t})
+            elif t == "show" and isinstance(a.get("id"), str) and len(a["id"]) < 40:
+                out.append({"t": t, "id": a["id"], "frame": max(0, int(a.get("frame") or 0))})
         except (KeyError, TypeError, ValueError):
             continue
     return out[:200]
@@ -47,6 +49,9 @@ class Takeover:
         self.cond = threading.Condition()
         self.frame, self.n, self.focus, self.shot_at = b"", 0, "", 0.0
         self.url = ""                                     # shown in the app's address bar
+        self.seen = 0.0                                   # when the app last looked: no pictures nobody watches
+        self.hands = False                                # the owner's clicks and keys count only on their turn;
+                                                          # otherwise the view is look-only (scroll, Show on page)
 
     def __enter__(self):
         OPEN[self.pid] = self
@@ -60,12 +65,15 @@ class Takeover:
     # -- called by the app's requests
     def push(self, acts) -> None:
         for a in clean(acts):
+            if not self.hands and a["t"] not in ("wheel", "show"):
+                continue
             try:
                 self.todo.put_nowait(a)
             except queue.Full:
                 return
 
     def wait_frame(self, after: int, timeout: float = 10) -> tuple[bytes, int, str]:
+        self.seen = time.time()
         with self.cond:
             self.cond.wait_for(lambda: self.n != after or self.pid not in OPEN, timeout)
             return self.frame, self.n, self.focus
@@ -83,7 +91,7 @@ class Takeover:
             except Exception:                             # the page went away under the click
                 page = self.page_of()
         try:
-            if did or time.time() - self.shot_at > 0.5:
+            if did or time.time() - self.shot_at > 0.5 and (self.hands or time.time() - self.seen < 15):
                 pic, focus = page.screenshot(type="jpeg", quality=80, scale="device", timeout=4000), page.evaluate(_FOCUS)
                 self.url = page.url
                 self.shot_at = time.time()
@@ -119,6 +127,12 @@ class Takeover:
             page.go_back(wait_until="commit", timeout=20000)
         elif t == "forward":
             page.go_forward(wait_until="commit", timeout=20000)
+        elif t == "show":                                   # "Show on page": the field a question is about
+            fr = page.frames[a["frame"]] if a["frame"] < len(page.frames) else page.main_frame
+            fr.evaluate("""id => { document.querySelectorAll('[data-lulu-shown]').forEach(e => { e.style.outline = ''; e.removeAttribute('data-lulu-shown') });
+              const e = document.querySelector(`[data-lulu="${id}"],[data-lulu="${id}-0"]`); if (!e) return;
+              const box = e.offsetParent ? e : e.parentElement || e; box.scrollIntoView({block: 'center', behavior: 'instant'});
+              box.setAttribute('data-lulu-shown', ''); box.style.outline = '3px solid #e0379b'; box.style.outlineOffset = '3px'; }""", a["id"])
 
 
 # Cups_Y1106

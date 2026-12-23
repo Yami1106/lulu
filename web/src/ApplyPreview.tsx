@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import { fetchPreview, type PreviewInfo, type PreviewRow } from './api'
-import { Icon } from './ui'
+import { Button, Icon } from './ui'
+import LiveBrowser from './LiveBrowser'
 
 /** An application while Lulu fills it: the page as it looks now, and every answer she has put in. */
 export default function ApplyPreview({ info, rows, live }: { info: Partial<PreviewInfo> & { id: string }; rows: PreviewRow[]; live: boolean }) {
   const [pic, setPic] = useState('')
   const [big, setBig] = useState(false)
   const [open, setOpen] = useState(true)
+  const [watching, setWatching] = useState(false)     // "Show browser": open or closed as the owner likes
+  const yourTurn = live && info.status === 'Your turn'
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail?.id === info.id) setWatching(true) }
+    window.addEventListener('lulu-browser', on)
+    return () => window.removeEventListener('lulu-browser', on)
+  }, [info.id])
+  useEffect(() => { if (!live) setWatching(false) }, [live])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!info.shot) return
@@ -34,7 +43,11 @@ export default function ApplyPreview({ info, rows, live }: { info: Partial<Previ
         </span>
         <span className="shrink-0 text-[13.5px] text-mute">{open ? 'Hide' : `Show ${rows.length} answers`}</span>
       </button>
-      <div role="status" className={`px-3.5 pb-2.5 text-[14.5px] truncate ${info.state === 'sent' ? 'text-ok' : live ? 'text-accent' : 'text-mute'}`}>{status}</div>
+      <div className="px-3.5 pb-2.5 flex items-center gap-3">
+        <div role="status" className={`flex-1 min-w-0 text-[14.5px] truncate ${info.state === 'sent' ? 'text-ok' : live ? 'text-accent' : 'text-mute'}`}>{status}</div>
+        {live && !yourTurn && <Button onClick={() => setWatching(w => !w)} aria-pressed={watching}>{watching ? 'Hide browser' : 'Show browser'}</Button>}
+      </div>
+      {watching && live && !yourTurn && <LiveBrowser id={info.id} done={false} watch onClose={() => setWatching(false)} />}
       {open && <>
         {pic && !(live && info.status === 'Your turn') && (
           <button onClick={() => setBig(true)} aria-label="Enlarge the page" className="block w-full border-t border-line bg-canvas cursor-zoom-in">

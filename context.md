@@ -177,6 +177,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
     (`accounts.save`, encrypted); the password is still blanked before the chat, its history or a model
     sees it. Answers typed in the cards were already remembered (`answers.remember`).
   Test: `tests.test_aside`.
+  - **Show browser, any time** (2026-12-22): every application keeps one `Takeover` open for the
+    whole run (`Application.live`), so the card has a Show/Hide browser button, and question and
+    submit cards have one too. Each question has "Show on page" (`{"t":"show"}` scrolls to and
+    outlines its field). The view is look-only while Lulu works (`Takeover.hands`: only scrolling and
+    Show on page reach the page); clicks and typing count only on the owner's turn. Pictures are
+    taken only while the app is looking (`Takeover.seen`).
 - Old chats after an update (2026-12-22): each saved chat records the code version (`chats.version()`,
   the git commit). Reopened under a newer version, Lulu's next message in it starts with `UPDATED_NOTE`
   (`lulu/chat.py`), once: she was updated, use her tools now, don't copy her earlier replies there (the

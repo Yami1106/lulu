@@ -4,7 +4,13 @@ import { api } from './api'
 import { Button } from './ui'
 
 type Act = { t: string; x?: number; y?: number; dy?: number; text?: string; key?: string }
-type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string }
+type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string; hands?: boolean }
+
+/** Open the browser view of an application from anywhere ("Show on page" on a question). */
+export function showBrowser(id: string, spot?: { id: string; frame?: number }) {
+  window.dispatchEvent(new CustomEvent('lulu-browser', { detail: { id } }))
+  if (spot) api('/api/browser', { id, do: [{ t: 'show', id: spot.id, frame: spot.frame ?? 0 }] }).catch(() => {})
+}
 const KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
 const touch = () => matchMedia('(pointer: coarse)').matches
 const wide = () => matchMedia('(min-width: 1024px)').matches
@@ -13,7 +19,7 @@ const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~4
 
 /** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
  * docked on the right with an address bar (wide screens), full screen on a phone, or kept in the chat. */
-export default function LiveBrowser({ id, done, onDone }: { id: string; done: boolean; onDone: (ok: boolean) => void }) {
+export default function LiveBrowser({ id, done, onDone, watch = false, onClose }: { id: string; done: boolean; onDone?: (ok: boolean) => void; watch?: boolean; onClose?: () => void }) {
   const [frame, setFrame] = useState<Frame | null>(null)
   const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
   const big = where !== 'chat'
@@ -68,7 +74,8 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
   }, [send, frame === null])
 
   const flush = (el: HTMLTextAreaElement) => { const s = el.value; el.value = ''; if (s) send({ t: 'text', text: s }) }
-  const typing = frame?.focus === 'text' || frame?.focus === 'password' || frame?.focus === 'frame'
+  const hands = !watch || !!frame?.hands                // look-only while Lulu works in it (scrolling still works)
+  const typing = hands && (frame?.focus === 'text' || frame?.focus === 'password' || frame?.focus === 'frame')
   const put = () => { if (text) send({ t: 'text', text }); setText('') }
   const site = (() => { try { const u = new URL(frame?.url ?? ''); return { secure: u.protocol === 'https:', host: u.host, rest: u.pathname + u.search } } catch { return null } })()
   const chrome = (
@@ -82,7 +89,7 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
       </div>
       {wide() && <button title={where === 'pane' ? 'Put it back in the chat' : 'Open beside the chat'} onClick={() => setWhere(w => w === 'pane' ? 'chat' : 'pane')}
         className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">{where === 'pane' ? 'In chat' : 'Beside chat'}</button>}
-      {!wide() && where === 'full' && <button title="Back to the chat" onClick={() => setWhere('chat')} className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">Close</button>}
+      {!wide() && where === 'full' && <button title="Back to the chat" onClick={() => watch ? onClose?.() : setWhere('chat')} className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">Close</button>}
     </div>)
   const body = (
     <div className={where === 'pane' ? 'fixed top-0 right-0 bottom-0 z-40 flex flex-col bg-canvas border-l border-line-strong shadow-2xl' : where === 'full' ? 'fixed inset-0 z-50 bg-canvas flex flex-col' : 'mx-3.5 mb-3 flex flex-col rounded-md border border-line overflow-hidden'}
@@ -106,10 +113,10 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
         {frame ? (
           <img ref={img} src={`data:image/jpeg;base64,${frame.image}`} alt="The page in Lulu's browser" draggable={false}
             className={`block select-none ${big && touch() ? 'w-[1000px] max-w-none' : 'w-full'}`}
-            onPointerDown={e => { if (e.pointerType === 'touch' || e.button) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'down', ...at(e) }) }}
-            onPointerMove={e => { if (e.pointerType === 'touch' || e.timeStamp - moved.current < 40) return; moved.current = e.timeStamp; send({ t: 'move', ...at(e) }) }}
-            onPointerUp={e => { if (e.pointerType !== 'touch' && !e.button) send({ t: 'up', ...at(e) }) }}
-            onClick={e => { if (touch()) send({ t: 'click', ...at(e) }) }} />
+            onPointerDown={e => { if (!hands || e.pointerType === 'touch' || e.button) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'down', ...at(e) }) }}
+            onPointerMove={e => { if (!hands || e.pointerType === 'touch' || e.timeStamp - moved.current < 40) return; moved.current = e.timeStamp; send({ t: 'move', ...at(e) }) }}
+            onPointerUp={e => { if (hands && e.pointerType !== 'touch' && !e.button) send({ t: 'up', ...at(e) }) }}
+            onClick={e => { if (hands && touch()) send({ t: 'click', ...at(e) }) }} />
         ) : <p className="px-3 py-6 text-[14.5px] text-mute">Opening the page…</p>}
       </div>
       {touch() && typing && (
@@ -121,8 +128,13 @@ export default function LiveBrowser({ id, done, onDone }: { id: string; done: bo
           <Button type="button" onClick={() => send({ t: 'key', key: 'Backspace' })}>⌫</Button>
         </form>)}
       <div className="flex flex-wrap items-center gap-2 p-2 border-t border-line bg-surface">
-        <Button variant="primary" disabled={done} onClick={() => { setWhere('chat'); onDone(true) }}>Done, Lulu can go on</Button>
-        <Button disabled={done} onClick={() => { setWhere('chat'); onDone(false) }}>Stop here</Button>
+        {watch ? <>
+          <Button variant="primary" onClick={() => onClose?.()}>Close browser</Button>
+          <span className="text-[13.5px] text-mute">{hands ? 'Your turn: click and type as usual.' : 'Look only while Lulu works in it. Scroll to look around.'}</span>
+        </> : <>
+          <Button variant="primary" disabled={done} onClick={() => { setWhere('chat'); onDone?.(true) }}>Done, Lulu can go on</Button>
+          <Button disabled={done} onClick={() => { setWhere('chat'); onDone?.(false) }}>Stop here</Button>
+        </>}
         <span className="flex-1" />
         {touch() && <><Button onClick={() => send({ t: 'wheel', dy: -500 })}>Page up</Button><Button onClick={() => send({ t: 'wheel', dy: 500 })}>Page down</Button></>}
         {!wide() && where === 'chat' && <Button onClick={() => setWhere('full')}>Full screen</Button>}

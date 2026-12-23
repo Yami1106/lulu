@@ -186,6 +186,7 @@ class Application:
         self.phone_ways: set[tuple[str, str]] = set()
         self.pid, self.shot_at = secrets.token_hex(8), 0.0
         self.helped = False                             # the owner did a step in this browser
+        self.live = takeover.Takeover(self.pid, self.newest)  # "Show browser" in the app, any time during the run
 
     # -- showing the owner what is happening
     def show(self, status: str = "", f: dict | None = None, row: dict | None = None, picture: bool = True, **more) -> None:
@@ -200,6 +201,14 @@ class Application:
             except Exception:                                     # mid-navigation: the next one will do
                 pass
         ui.preview({"id": self.pid, **({"status": status} if status else {}), **({"row": row} if row else {}), **more}, pic)
+        self.watch()
+
+    def watch(self) -> None:
+        """Keep the app's "Show browser" view current (only takes pictures while someone looks)."""
+        try:
+            self.live.tick()
+        except Exception:
+            pass
 
     # -- looking at the page
     def settle(self, was: str = "", seconds: float = 8) -> None:
@@ -284,9 +293,12 @@ class Application:
         """Hand one step to the owner (possible only where they can see the browser)."""
         if ui.can_show_browser():                                  # in the app: her browser, in the owner's hands
             self.show("Your turn")
-            with takeover.Takeover(self.pid, self.newest) as t:
-                ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, t.tick,
+            self.live.hands = True
+            try:
+                ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, self.live.tick,
                                   detail="This is Lulu's browser. Click and type in it as usual, then hand it back. What you type goes only to this page.")
+            finally:
+                self.live.hands = False
             if not ok:
                 raise Stop(f"{why}. You chose to stop here")
             self.helped = True
@@ -431,7 +443,7 @@ class Application:
             k = facts.key_of(f)
             q = {"id": f"q{n}", "label": facts.norm(f["label"])[:500] or f["placeholder"] or f["name"], "why": why, "required": f["required"], "options": opts[:400],
                  "kind": "multi" if kind == "checks" else "select" if opts else "long" if kind == "textarea" else "text", "value": facts.suggestion({**f, "options": opts}),
-                 "context": self.where(f, page)}
+                 "context": self.where(f, page), "spot": f["id"], "frame": f["frame"]}
             if kind == "check":
                 q |= {"kind": "select", "options": ["Yes, tick it", "No, leave it empty"]}
             elif kind == "file":
@@ -451,7 +463,8 @@ class Application:
         self.show(f"Waiting for your answer{'s' if len(cards) > 1 else ''}")
         got = ui.form(f"{self.plan.company}: {len(cards)} question{'s' if len(cards) != 1 else ''} for you", cards,
                       detail="Lulu filled the rest of this page. She remembers these answers and offers them next time. "
-                             "Not sure what one means? Ask her in the chat.")
+                             "Not sure what one means? Press Show on page, or ask her in the chat.",
+                      browser=self.pid, tick=self.live.tick)
         if got is None:
             raise Stop("some questions need your answers:" + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
         blank = []
@@ -585,7 +598,8 @@ class Application:
         if had and not ui.can_show_browser():
             self.person("the form has a CAPTCHA, which only you can do")
         self.show("Ready to submit: check it, then decide")
-        if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit", image=_screenshot(self.page)):
+        if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit",
+                          image=_screenshot(self.page), browser=self.pid, tick=self.live.tick):
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
         if had and ui.can_show_browser():                         # after the yes: a solved CAPTCHA expires in two minutes
@@ -756,6 +770,7 @@ def _run(url: str, answers: str, attached: str) -> str:
         a.resume = pdf
         out = ""
         try:
+            a.live.__enter__()
             out = a.run()
             return out
         except Stop as e:                                         # stopped before the form was reached
@@ -763,6 +778,7 @@ def _run(url: str, answers: str, attached: str) -> str:
             return out
         finally:
             state = "sent" if out.startswith("Submitted") else "stopped"
+            a.live.__exit__()
             ui.preview({"id": a.pid, "state": state, **({} if state == "sent" else {"status": "Not submitted"})})
             ctx.close()
 # Cups_Y1106

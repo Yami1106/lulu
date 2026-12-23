@@ -623,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
                     pic, n, focus = t.wait_frame(int(q["live"][0]))
                 except ValueError:
                     return self.send(400, {"error": "bad frame"})
-                return self.send(200, {"n": n, "focus": focus, "url": getattr(t, "url", ""), "image": base64.b64encode(pic).decode()})
+                return self.send(200, {"n": n, "focus": focus, "url": getattr(t, "url", ""), "hands": t.hands, "image": base64.b64encode(pic).decode()})
             if "live" in q:
                 return self.send(409, {"error": "closed"})
             pic = PREVIEWS.get(pid)

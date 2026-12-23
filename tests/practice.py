@@ -248,11 +248,11 @@ def applicant(approve=True, login=True, answer=True):
         log["preview"].append(update)
         log["pictures"] += picture[:2] == b"\xff\xd8"
 
-    def confirm(q, detail="", yes="Yes", no="No", image=""):
+    def confirm(q, detail="", yes="Yes", no="No", image="", **_):
         log["confirm"].append({"q": q, "detail": detail, "image": image})
         return approve or not q.startswith("Submit")
 
-    def form(q, fields, detail="", send=""):
+    def form(q, fields, detail="", send="", **_):
         log["form"].append(fields)
         if not answer:
             return None

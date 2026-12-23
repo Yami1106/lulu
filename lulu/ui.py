@@ -60,12 +60,12 @@ def document(meta: dict, path) -> None:
         print(f"{meta['name']}: {path}")
 
 
-def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", image: str = "") -> bool:
+def confirm(question: str, detail: str = "", yes: str = "Yes", no: str = "No", image: str = "", browser: str = "", tick=None) -> bool:
     """A yes/no question. Default (or nobody at the keyboard) is no.
     image: optional data: URL (e.g. a screenshot of a filled form) shown with the question."""
     if _window():
         return _window().ask({"kind": "yesno", "question": question, "detail": detail,
-                            "yes": yes, "no": no, **({"image": image} if image else {})}) == "yes"
+                            "yes": yes, "no": no, **({"image": image} if image else {}), **({"browser": browser} if browser else {})}, tick=tick) == "yes"
     if not interactive():
         return False
     if detail:
@@ -98,11 +98,12 @@ def choose(question: str, options: list[str], detail: str = "") -> list[int]:
             if x.isdigit() and 0 < int(x) <= len(options)]
 
 
-def form(question: str, fields: list[dict], detail: str = "", send: str = "Use these answers") -> dict | None:
+def form(question: str, fields: list[dict], detail: str = "", send: str = "Use these answers", browser: str = "", tick=None) -> dict | None:
     """Several questions at once. fields: {id, label, kind: text|long|select|multi, options, value, why, required}.
     Returns {id: answer}, or None if declined / nobody is there."""
     if _window():
-        ans = _window().ask({"kind": "form", "question": question, "detail": detail, "fields": fields, "yes": send, "no": "Stop here"})
+        ans = _window().ask({"kind": "form", "question": question, "detail": detail, "fields": fields, "yes": send, "no": "Stop here",
+                             **({"browser": browser} if browser else {})}, tick=tick)
         if not isinstance(ans, dict):
             return None
         ok = {f["id"] for f in fields}

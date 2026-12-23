@@ -6,7 +6,7 @@ import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
 import ThoughtLine from './rb/ThoughtLine'
-import LiveBrowser from './LiveBrowser'
+import LiveBrowser, { showBrowser } from './LiveBrowser'
 import ApplyPreview from './ApplyPreview'
 import Typewriter from './Typewriter'
 import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
@@ -78,7 +78,9 @@ function FormAsk({ ask, done, reply }: { ask: AskEvent; done: boolean; reply: (v
       {fields.map(f => (
         <div key={f.id}>
           <label htmlFor={`${ask.id}-${f.id}`} className="block text-[15px] max-md:text-[16px] pb-0.5">{f.label}{f.required && <span className="text-accent"> *</span>}</label>
-          {f.context && <div className="text-[14px] text-ink-2 pb-0.5">{f.context}</div>}
+          {(f.context || (f.spot && ask.browser)) && <div className="text-[14px] text-ink-2 pb-0.5">{f.context}
+            {f.spot && ask.browser && !done && <button type="button" onClick={() => showBrowser(ask.browser!, { id: f.spot!, frame: f.frame })}
+              className="ml-2 text-accent hover:underline text-[13.5px]">Show on page</button>}</div>}
           {f.why && <div className="text-[13.5px] text-mute pb-1">{f.why}</div>}
           {f.kind === 'long' ? (
             <textarea id={`${ask.id}-${f.id}`} rows={5} className={box} disabled={done} value={vals[f.id] as string} onChange={e => set(f.id, e.target.value)} />
@@ -106,6 +108,7 @@ function FormAsk({ ask, done, reply }: { ask: AskEvent; done: boolean; reply: (v
       <Button variant="primary" disabled={done || missing > 0} onClick={() => reply(vals)}>{ask.yes ?? 'Use these answers'}</Button>
       <Button disabled={done} onClick={() => reply('no')}>{ask.no ?? 'Stop here'}</Button>
       {missing > 0 && <span className="text-[13.5px] text-mute">{missing} required left</span>}
+      {ask.browser && !done && <><span className="flex-1" /><Button onClick={() => showBrowser(ask.browser!)}>Show browser</Button></>}
     </div>
   </>)
 }
@@ -177,6 +180,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
         ) : (<>
           <Button variant="primary" disabled={done} onClick={() => reply('yes')}>{ask.yes ?? 'Yes'}</Button>
           <Button disabled={done} onClick={() => reply('no')}>{ask.no ?? 'No'}</Button>
+          {ask.browser && !done && <Button onClick={() => showBrowser(ask.browser!)}>Show browser</Button>}
         </>)}
       </div>}
     </div>
