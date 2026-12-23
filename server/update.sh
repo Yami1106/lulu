@@ -51,13 +51,24 @@ if ! git merge-base --is-ancestor "$OLD" "$NEW"; then
   exit 0
 fi
 
-# Don't restart Lulu in the middle of a task; the next run (5 min) tries again.
+# Don't restart Lulu in the middle of a task; the next run (5 min) tries again. But never wait
+# longer than MAX_BUSY_WAIT (30 min): a long job application or a stuck task mustn't hold updates
+# back for hours, so after that it updates anyway (the task is interrupted; the chat is saved).
 TOKEN_FILE="data/.runtime_token"
+BUSY_SINCE="data/.update_busy_since"
+MAX_BUSY_WAIT="${MAX_BUSY_WAIT:-1800}"
 if [ -f "$TOKEN_FILE" ] && curl -fs -m 5 -H "X-Lulu-Token: $(cat "$TOKEN_FILE")" \
      http://127.0.0.1:8765/api/state | grep -q '"busy": true'; then
-  log "Lulu is busy; will update on a later run."
-  exit 0
+  [ -f "$BUSY_SINCE" ] || date +%s > "$BUSY_SINCE"
+  waited=$(( $(date +%s) - $(cat "$BUSY_SINCE" 2>/dev/null || date +%s) ))
+  if [ "$waited" -lt "$MAX_BUSY_WAIT" ]; then
+    log "Lulu is busy; will update on a later run (waited $((waited / 60)) of $((MAX_BUSY_WAIT / 60)) min)."
+    exit 0
+  fi
+  log "Lulu has been busy for $((waited / 60)) min; updating anyway."
+  notify "Lulu updated while busy (a task ran over $((MAX_BUSY_WAIT / 60)) min and was interrupted)." low
 fi
+rm -f "$BUSY_SINCE"
 
 # The web build needs Node 20+. setup_ubuntu.sh accepts an nvm-installed Node 22, which this
 # service doesn't load (it gets the system's, often Ubuntu's Node 18): use nvm's newest if needed.
