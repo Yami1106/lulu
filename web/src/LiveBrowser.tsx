@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { api } from './api'
 import { Button } from './ui'
 
-type Act = { t: string; x?: number; y?: number; dy?: number; text?: string; key?: string }
+type Act = { t: string; x?: number; y?: number; dy?: number; text?: string; key?: string; url?: string }
 type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string; hands?: boolean }
 
 /** Open the browser view of an application from anywhere ("Show on page" on a question). */
@@ -19,7 +19,8 @@ const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~4
 
 /** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
  * docked on the right with an address bar (wide screens), full screen on a phone, or kept in the chat. */
-export default function LiveBrowser({ id, done, onDone, watch = false, onClose }: { id: string; done: boolean; onDone?: (ok: boolean) => void; watch?: boolean; onClose?: () => void }) {
+export default function LiveBrowser({ id, done, onDone, watch = false, onClose, free = false, floating = false }: { id: string; done: boolean; onDone?: (ok: boolean) => void; watch?: boolean; onClose?: () => void; free?: boolean; floating?: boolean }) {
+  const [addr, setAddr] = useState<string | null>(null)   // what the owner is typing in the address bar (free browser)
   const [frame, setFrame] = useState<Frame | null>(null)
   const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
   const big = where !== 'chat'
@@ -83,12 +84,19 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose }
       <button aria-label="Back" title="Back" onClick={() => send({ t: 'back' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8592;</button>
       <button aria-label="Forward" title="Forward" onClick={() => send({ t: 'forward' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8594;</button>
       <button aria-label="Reload" title="Reload" onClick={() => send({ t: 'reload' })} className="size-8 grid place-items-center rounded-md text-mute hover:text-ink hover:bg-raised">&#8635;</button>
-      <div className="flex-1 min-w-0 flex items-center gap-1.5 rounded-md bg-canvas border border-line px-2.5 py-1 text-[13.5px]" title={frame?.url}>
+      <form onSubmit={e => { e.preventDefault(); if (free && addr?.trim()) { send({ t: 'goto', url: addr.trim() }); setAddr(null) } }}
+        className="flex-1 min-w-0 flex items-center gap-1.5 rounded-md bg-canvas border border-line px-2.5 py-1 text-[13.5px] focus-within:border-accent" title={frame?.url}>
         <span className={site?.secure ? 'text-ok' : 'text-faint'} aria-label={site?.secure ? 'Secure page' : 'Not a secure page'}>{site?.secure ? '\u{1F512}' : '\u25CB'}</span>
-        <span className="truncate"><span className="text-ink">{site?.host ?? 'Opening…'}</span><span className="text-faint">{site?.rest !== '/' ? site?.rest : ''}</span></span>
-      </div>
-      {wide() && <button title={where === 'pane' ? 'Put it back in the chat' : 'Open beside the chat'} onClick={() => setWhere(w => w === 'pane' ? 'chat' : 'pane')}
+        {free && addr !== null
+          ? <input autoFocus aria-label="Address" value={addr} onChange={e => setAddr(e.target.value)} onBlur={() => setAddr(null)}
+              onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setAddr(null) }} placeholder="Type an address or search"
+              className="flex-1 min-w-0 bg-transparent outline-none text-ink" />
+          : <button type="button" disabled={!free} onClick={() => setAddr(frame?.url && frame.url !== 'about:blank' ? frame.url : '')} className="truncate text-left flex-1 min-w-0 disabled:cursor-default">
+              <span className="text-ink">{site?.host || (free ? 'Type an address or search' : 'Opening…')}</span><span className="text-faint">{site?.rest !== '/' ? site?.rest : ''}</span></button>}
+      </form>
+      {wide() && !floating && <button title={where === 'pane' ? 'Put it back in the chat' : 'Open beside the chat'} onClick={() => setWhere(w => w === 'pane' ? 'chat' : 'pane')}
         className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">{where === 'pane' ? 'In chat' : 'Beside chat'}</button>}
+      {floating && wide() && <button title="Close the browser" onClick={() => onClose?.()} className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">Close</button>}
       {!wide() && where === 'full' && <button title="Back to the chat" onClick={() => watch ? onClose?.() : setWhere('chat')} className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">Close</button>}
     </div>)
   const body = (
@@ -130,7 +138,7 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose }
       <div className="flex flex-wrap items-center gap-2 p-2 border-t border-line bg-surface">
         {watch ? <>
           <Button variant="primary" onClick={() => onClose?.()}>Close browser</Button>
-          <span className="text-[13.5px] text-mute">{hands ? 'Your turn: click and type as usual.' : 'Look only while Lulu works in it. Scroll to look around.'}</span>
+          <span className="text-[13.5px] text-mute">{free ? 'Your own session in Lulu\'s browser: sites you sign in to stay signed in for her applications.' : hands ? 'Your turn: click and type as usual.' : 'Watching Lulu work. Look only; scroll to look around.'}</span>
         </> : <>
           <Button variant="primary" disabled={done} onClick={() => { setWhere('chat'); onDone?.(true) }}>Done, Lulu can go on</Button>
           <Button disabled={done} onClick={() => { setWhere('chat'); onDone?.(false) }}>Stop here</Button>
@@ -140,6 +148,7 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose }
         {!wide() && where === 'chat' && <Button onClick={() => setWhere('full')}>Full screen</Button>}
       </div>
     </div>)
+  if (floating) return createPortal(body, document.body)
   if (where === 'chat') return body
   return (<>
     <div className="mx-3.5 mb-3 flex items-center gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-[14.5px] text-ink-2">

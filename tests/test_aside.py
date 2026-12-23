@@ -115,8 +115,50 @@ def test_watch_browser():
     print("watch ok: browser viewable any time, look-only while Lulu works, Show on page finds the field")
 
 
+def test_go_on_after_sign_in():
+    from lulu import server
+    assert aside.done_saying("ive logged in start filling the form now") and aside.done_saying("done")
+    assert not aside.done_saying("what is the Month field?") and not aside.done_saying("are you done?")
+    events = []
+    with mock.patch.object(server.chats, "save"), mock.patch.object(server.ui, "use_here"):
+        c = server.Conversation(threading.Condition(), "y", [], [], time.time(), lambda c: None)
+        c.emit = lambda e: (events.append(e), c.events.append(e))
+        c.busy = True
+        got = {}
+        th = threading.Thread(target=lambda: got.update(a=c.ask({"kind": "browser", "question": "Sign in", "browser": "p"})))
+        th.start()
+        for _ in range(50):
+            if c.pending:
+                break
+            time.sleep(0.02)
+        c.side("ive logged in start filling the form now")
+        th.join(3)
+        assert got.get("a") == "yes", got
+        n = {"k": 0}
+        def tick():
+            n["k"] += 1
+            return True if n["k"] > 3 else None
+        assert c.ask({"kind": "browser", "question": "Sign in"}, tick=tick) == "yes"   # the sign-in page went away
+    print("go on ok: 'I've logged in' or the sign-in page going away lets Lulu carry on")
+
+
+def test_free_browser():
+    from lulu import freebrowser, takeover
+    with mock.patch("lulu.apply.has_screen", return_value=False):
+        assert freebrowser.open_("data:text/html,<h1>hello</h1>") == "", freebrowser._error
+        t = takeover.OPEN[freebrowser.ID]
+        assert t.hands and t.free
+        t.push([{"t": "goto", "url": "data:text/html,<h1>x</h1>"}])          # not http(s): searched, never opened as is
+        assert t.todo.get_nowait()["url"].startswith("https://duckduckgo.com/?q=")
+        pic, n, _ = t.wait_frame(0, 15)
+        assert pic[:2] == b"\xff\xd8"
+        freebrowser.close()
+        assert not freebrowser.running() and freebrowser.ID not in takeover.OPEN
+    print("free browser ok: opens on demand, goes where the owner types, closes")
+
+
 def main():
-    test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 

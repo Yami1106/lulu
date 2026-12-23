@@ -228,7 +228,8 @@ class Conversation:
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
         while tick and not slot["done"].is_set():
-            tick()
+            if tick() is True:                     # the step is plainly done (a sign-in page went away)
+                self.answer(qid, "yes")
         slot["done"].wait()
         self.pending.pop(qid, None)
         return slot["answer"]
@@ -281,6 +282,11 @@ class Conversation:
         self.emit({"type": "user", "text": text, "aside": True})
         self.save()
         asks = aside.open_questions(self.events)
+        turn = next((a for a in reversed(asks) if a.get("kind") == "browser" and a.get("id") in self.pending), None)
+        if turn and aside.done_saying(text):         # "I've logged in, go on": her browser step is done
+            self.answer(turn["id"], "yes")
+            self.emit({"type": "info", "text": "Going on from here."})
+            return
         if not asks:
             self.queued.append(text)
             self.emit({"type": "info", "text": "I'll get to this as soon as I finish what I'm doing."})
@@ -713,6 +719,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ok else 409, {"ok": ok})
         if path == "/api/answer":
             return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})
+        if path == "/api/browser/open":                 # the globe: the running application's browser, or her own
+            from . import freebrowser, takeover
+            app = next((k for k in takeover.OPEN if k != freebrowser.ID), None)
+            if app:
+                return self.send(200, {"id": app, "kind": "application"})
+            why = freebrowser.open_(str(b.get("url") or ""))
+            return self.send(200 if not why else 503, {"id": freebrowser.ID, "kind": "free"} if not why else {"error": why})
+        if path == "/api/browser/close":
+            from . import freebrowser
+            threading.Thread(target=freebrowser.close, daemon=True).start()
+            return self.send(200, {"ok": True})
         if path == "/api/browser":                      # the owner's clicks and keys on Lulu's browser: never logged
             from . import takeover
             t = takeover.OPEN.get(str(b.get("id")))

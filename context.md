@@ -183,6 +183,16 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
     outlines its field). The view is look-only while Lulu works (`Takeover.hands`: only scrolling and
     Show on page reach the page); clicks and typing count only on the owner's turn. Pictures are
     taken only while the app is looking (`Takeover.seen`).
+  - **The globe, always there** (`lulu/freebrowser.py`, `/api/browser/open|close`): a globe in the
+    chat header, the phone header and a Browser row in the menu, on every screen. While an application
+    runs it shows that application live, so you can watch her go page to page. Otherwise it opens her
+    browser for the owner: same profile as applications, so signing in to a site there (Workday)
+    carries over to her next application. It has an address bar that takes an address or a search
+    (`{"t":"goto"}`, free browser only). It closes when an application starts (the profile can only
+    be open once), when closed, or after 20 idle minutes.
+  - **Carrying on after a sign-in**: "I've logged in" / "done" / "go on" in the chat releases her
+    browser step (`aside.done_saying`), and a sign-in hand-over ends by itself once the sign-in page
+    has gone (`ask` ends when `tick()` returns True). Side answers talk only about what's on screen.
 - Old chats after an update (2026-12-22): each saved chat records the code version (`chats.version()`,
   the git commit). Reopened under a newer version, Lulu's next message in it starts with `UPDATED_NOTE`
   (`lulu/chat.py`), once: she was updated, use her tools now, don't copy her earlier replies there (the

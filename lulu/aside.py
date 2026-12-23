@@ -30,6 +30,16 @@ def login_in(text: str) -> tuple[str, str] | None:
     return None
 
 
+_DONE = re.compile(r"\b(done|finished|logged in|signed in|log(ged)? ?in now|i'?m in|go on|go ahead|carry on|continue|proceed|"
+                   r"start (filling|now|it)|fill (it|the form)|you can (go|start|continue)|over to you|your turn)\b", re.I)
+
+
+def done_saying(text: str) -> bool:
+    """The owner saying they've finished their step in Lulu's browser ("I've logged in, start filling")."""
+    t = text.strip()
+    return len(t) < 200 and "?" not in t and bool(_DONE.search(t))
+
+
 def open_questions(events: list[dict]) -> list[dict]:
     """Questions Lulu is waiting on in this chat (ask events with no answer yet)."""
     answered = {e.get("id") for e in events if e.get("type") == "answered"}
@@ -45,6 +55,9 @@ def _brief(ask: dict) -> str:
                          "note": f.get("why") or "", "suggested": f.get("value") or "",
                          "choices": opts[:12] + (["…"] if len(opts) > 12 else [])})
         return f"{ask.get('question')}\n{json.dumps(rows, ensure_ascii=False, indent=1)}"
+    if ask.get("kind") == "browser":
+        return (f"A step for the owner in your browser: {ask.get('question')}. They do it in the browser shown in the app, "
+                "then press 'Done, Lulu can go on' (or tell you they're done); then you fill in the rest of the form yourself.")
     return f"{ask.get('question')} {ask.get('detail') or ''}".strip()
 
 
@@ -56,7 +69,9 @@ def reply(text: str, task: str, asks: list[dict], profile: str = "") -> str:
               "using 'where on the page' (the section, the job or school in that block, start or end date) "
               "and the site's note. If their profile below answers it, say what you would put. You can't "
               "fill or change anything from here: tell them to type or pick the answer in the question card "
-              "and press its button. Never invent facts about them.")
+              "and press its button. Talk only about what is listed below: never invent other questions, "
+              "fields or notes, and never tell them to type into the form fields themselves (you fill those). "
+              "Never invent facts about them.")
     prompt = (f"Task: {task or 'a task'}\n\nWhat you are waiting on:\n{shown}\n\n"
               + (f"Their profile:\n{profile[:4000]}\n\n" if profile else "")
               + f"The owner asks: {text}")

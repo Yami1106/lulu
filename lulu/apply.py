@@ -294,8 +294,18 @@ class Application:
         if ui.can_show_browser():                                  # in the app: her browser, in the owner's hands
             self.show("Your turn")
             self.live.hands = True
+            login, checked = "sign in" in why or "account" in why, [time.time() + 2]
+            def tick():                                            # a sign-in is done once its page has gone
+                self.live.tick()
+                if login and time.time() - checked[0] > 2:
+                    checked[0] = time.time()
+                    try:
+                        fs = forms.read(self.newest())
+                        return bool(fs) and not self.login_page(fs) and not any(PEOPLE_ONLY.search(f["label"]) for f in fs)
+                    except Exception:
+                        return None
             try:
-                ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, self.live.tick,
+                ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, tick,
                                   detail="This is Lulu's browser. Click and type in it as usual, then hand it back. What you type goes only to this page.")
             finally:
                 self.live.hands = False
@@ -752,6 +762,8 @@ def _run(url: str, answers: str, attached: str) -> str:
     except Exception as e:
         return f"Stopped before opening the form: your resume file couldn't be prepared ({e}). Nothing was filled or sent."
     import os
+    from . import freebrowser
+    freebrowser.close()                                           # the globe's browser shares the profile
     with display.screen() if headless else nullcontext() as shown, sync_playwright() as p:
         def browser(hidden: bool):
             return p.chromium.launch_persistent_context(

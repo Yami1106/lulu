@@ -7,8 +7,10 @@ typed goes straight to the page: it is never put in the chat, a log or a file.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
+from urllib.parse import quote
 
 KEYS = {"Enter", "Tab", "Shift+Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
         "Home", "End", "PageUp", "PageDown", "Control+a"}
@@ -43,8 +45,8 @@ def clean(acts) -> list[dict]:
 
 
 class Takeover:
-    def __init__(self, pid: str, page_of):
-        self.pid, self.page_of = pid, page_of          # page_of(): the newest page (a sign-in may open its own)
+    def __init__(self, pid: str, page_of, free: bool = False):
+        self.pid, self.page_of, self.free = pid, page_of, free   # free: the globe's own browser (lulu/freebrowser.py)          # page_of(): the newest page (a sign-in may open its own)
         self.todo: queue.Queue = queue.Queue(maxsize=2000)
         self.cond = threading.Condition()
         self.frame, self.n, self.focus, self.shot_at = b"", 0, "", 0.0
@@ -64,6 +66,16 @@ class Takeover:
 
     # -- called by the app's requests
     def push(self, acts) -> None:
+        if self.free:                                     # only the owner's own browser goes where they type
+            for a in acts if isinstance(acts, list) else []:
+                u = a.get("url") if isinstance(a, dict) and a.get("t") == "goto" else None
+                if isinstance(u, str) and u.strip():
+                    u = u.strip()[:2000]
+                    u = u if re.match(r"https?://", u, re.I) else (f"https://{u}" if re.match(r"^[\w-]+(\.[\w-]+)+(/|$)", u) else "https://duckduckgo.com/?q=" + quote(u))
+                    try:
+                        self.todo.put_nowait({"t": "goto", "url": u})
+                    except queue.Full:
+                        return
         for a in clean(acts):
             if not self.hands and a["t"] not in ("wheel", "show"):
                 continue
@@ -127,6 +139,8 @@ class Takeover:
             page.go_back(wait_until="commit", timeout=20000)
         elif t == "forward":
             page.go_forward(wait_until="commit", timeout=20000)
+        elif t == "goto":
+            page.goto(a["url"], wait_until="commit", timeout=20000)
         elif t == "show":                                   # "Show on page": the field a question is about
             fr = page.frames[a["frame"]] if a["frame"] < len(page.frames) else page.main_frame
             fr.evaluate("""id => { document.querySelectorAll('[data-lulu-shown]').forEach(e => { e.style.outline = ''; e.removeAttribute('data-lulu-shown') });

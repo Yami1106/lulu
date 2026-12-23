@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { enablePush, pushState, syncPush } from './push'
-import { Briefcase01Icon, CheckListIcon, Database01Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
+import { Briefcase01Icon, CheckListIcon, Database01Icon, Globe02Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
   Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
@@ -11,6 +11,7 @@ import { ApplicationsView, DigestsView, MemoryView, PanelHeader, SettingsView, T
 import { CommandPalette, PhoneGate, type Command } from './Shell'
 import { Icon, Kbd, MOD } from './ui'
 import { useLulu } from './useLulu'
+import LiveBrowser from './LiveBrowser'
 
 type View = 'chat' | 'tasks' | 'memory' | 'apps' | 'digests' | 'settings'
 const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; key: string }[] = [
@@ -40,6 +41,27 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   const [view, setView] = useState<View>('chat')
   const [palette, setPalette] = useState(false)
   const [drawer, setDrawer] = useState(false)
+  // The globe: Lulu's browser in any chat, any time. While an application runs it shows that
+  // application live (watch her go page to page); otherwise it's a browser for the owner.
+  const [globe, setGlobe] = useState<{ id: string; kind: 'free' | 'application' } | null>(null)
+  const [globeErr, setGlobeErr] = useState('')
+  const toggleGlobe = async () => {
+    if (globe) { if (globe.kind === 'free') void api('/api/browser/close', {}); setGlobe(null); return }
+    setGlobeErr('')
+    try { setGlobe(await api<{ id: string; kind: 'free' | 'application' }>('/api/browser/open', {})) }
+    catch (e) { setGlobeErr(e instanceof Error ? e.message : String(e)) }
+  }
+  useEffect(() => {                                    // an application started or ended: show the right browser
+    if (!globe) return
+    const t = setTimeout(async () => {
+      try { const r = await api<{ id: string; kind: 'free' | 'application' }>('/api/browser/open', {}); if (r.id !== globe.id) setGlobe(r) } catch { setGlobe(null) }
+    }, globe.kind === 'application' && !lulu.busy ? 1500 : 4000)
+    return () => clearTimeout(t)
+  }, [globe, lulu.busy, lulu.working])
+  const globeButton = (cls: string) => (
+    <button onClick={toggleGlobe} aria-pressed={!!globe} title={globe ? 'Close Lulu\'s browser' : 'Open Lulu\'s browser'} aria-label={globe ? 'Close Lulu\'s browser' : 'Open Lulu\'s browser'}
+      className={`${cls} grid place-items-center rounded-md transition-colors duration-150 ${globe ? 'text-accent bg-raised' : 'text-ink-2 hover:text-ink hover:bg-raised'}`}>
+      <Icon icon={Globe02Icon} size={20} /></button>)
   const swipe = useRef<number | null>(null)
   const [status, setStatus] = useState<Status | null>(null)
   const composer = useRef<ComposerHandle>(null)
@@ -98,6 +120,8 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="max-md:hidden"><PanelHeader title={chatTitle || 'New chat'} right={<>
             {!lulu.online && <span className="text-warn text-[13.5px]">reconnecting…</span>}
+            {globeErr && <span className="text-bad text-[13.5px] truncate max-w-[300px]" title={globeErr}>{globeErr}</span>}
+            {globeButton('size-8')}
             <PushButton />
           </>} /></div>
           {!lulu.online && <OfflineBanner />}
@@ -130,7 +154,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     <div className="h-full flex max-md:flex-col">
       {/* Desktop: the sidebar is always there. */}
       <aside data-docked-hide className="w-[260px] shrink-0 border-r border-line bg-surface/80 backdrop-blur-md max-md:hidden">
-        <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} />
+        <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} onGlobe={() => void toggleGlobe()} globeOn={!!globe} />
       </aside>
 
       {/* Phone: the same sidebar slides in from the left (menu button, or swipe from the left edge). */}
@@ -143,7 +167,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           className={`absolute inset-y-0 left-0 w-[86vw] max-w-[330px] bg-surface border-r border-line-strong shadow-[0_0_60px_rgba(0,0,0,0.5)] safe-t safe-b
             transition-transform duration-250 ease-out ${drawer ? 'translate-x-0' : '-translate-x-full'}`}>
           <Sidebar view={view} go={v => { setView(v); setDrawer(false) }} lulu={lulu} status={status} badge={badge}
-            onSearch={() => { setDrawer(false); setPalette(true) }} phone />
+            onSearch={() => { setDrawer(false); setPalette(true) }} onGlobe={() => { setDrawer(false); void toggleGlobe() }} globeOn={!!globe} phone />
         </aside>
       </div>
 
@@ -159,6 +183,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
             {lulu.busy && <ShinyText text="Working" color="var(--color-mute)" shineColor="var(--color-ink)" speed={2} className="font-mono text-[14px]" />}
             {!lulu.online && <span className="text-warn text-[14px]">reconnecting…</span>}
           </div>
+          {globeButton('size-11')}
           <button onClick={() => { void lulu.newChat(); setView('chat') }} aria-label="New chat"
             className="size-11 grid place-items-center text-ink-2 disabled:opacity-40">
             <Icon icon={PencilEdit02Icon} size={21} /></button>
@@ -166,6 +191,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       </header>
 
       <main className="flex-1 min-w-0 min-h-0">{body}</main>
+      {globe && <LiveBrowser key={globe.id} id={globe.id} done={false} watch floating free={globe.kind === 'free'} onClose={() => void toggleGlobe()} />}
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
     </div>
@@ -187,9 +213,9 @@ function OfflineBanner() {
 /** "Turn on notifications": shown until this device gets Lulu's own push alerts. */
 /** Lulu's menu: new chat, search, the views, recent chats, status and settings.
  *  The same component is the desktop sidebar and the phone's slide-out drawer. */
-function Sidebar({ view, go, lulu, status, badge, onSearch, phone = false }: {
+function Sidebar({ view, go, lulu, status, badge, onSearch, onGlobe, globeOn = false, phone = false }: {
   view: View; go: (v: View) => void; lulu: ReturnType<typeof useLulu>; status: Status | null
-  badge: number; onSearch: () => void; phone?: boolean
+  badge: number; onSearch: () => void; onGlobe: () => void; globeOn?: boolean; phone?: boolean
 }) {
   const row = phone ? 'h-11 text-[17px]' : 'h-8 text-[15px]'
   return (
@@ -209,6 +235,10 @@ function Sidebar({ view, go, lulu, status, badge, onSearch, phone = false }: {
           className={`${row} flex items-center gap-2.5 px-2.5 rounded-md text-mute hover:text-ink hover:bg-raised/60 transition-colors duration-150`}>
           <Icon icon={Search01Icon} size={phone ? 18 : 15} /><span className="flex-1 text-left">Search or run…</span>
           {!phone && <Kbd>{MOD} K</Kbd>}</button>
+        <button onClick={onGlobe} aria-pressed={globeOn}
+          className={`${row} flex items-center gap-2.5 px-2.5 rounded-md hover:bg-raised/60 transition-colors duration-150 ${globeOn ? 'text-accent' : 'text-mute hover:text-ink'}`}>
+          <Icon icon={Globe02Icon} size={phone ? 18 : 15} /><span className="flex-1 text-left">{globeOn ? 'Close browser' : 'Browser'}</span>
+          {lulu.busy && !globeOn && <span className="text-[12.5px] text-faint">watch Lulu</span>}</button>
         {NAV.map(n => (
           <button key={n.id} onClick={() => go(n.id)}
             className={`group relative ${row} flex items-center gap-2.5 px-2.5 rounded-md transition-colors duration-150 ${
