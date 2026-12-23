@@ -186,6 +186,7 @@ class Application:
         self.phone_ways: set[tuple[str, str]] = set()
         self.pid, self.shot_at = secrets.token_hex(8), 0.0
         self.helped = False                             # the owner did a step in this browser
+        self.coded = False                              # this page has its own country-code box
         self.live = takeover.Takeover(self.pid, self.newest)  # "Show browser" in the app, any time during the run
 
     # -- showing the owner what is happening
@@ -357,7 +358,9 @@ class Application:
             self.settle(seconds=5)
         self.add_blocks(F)
         for _ in range(4):                                       # answers can reveal more questions
-            fields = [f for f in forms.read(self.page) if self.name(f) not in tried and f["kind"] != "password"]
+            every = forms.read(self.page)
+            self.coded = any(facts.key_of(g) == "phone_code" for g in every)   # a country-code box of its own
+            fields = [f for f in every if self.name(f) not in tried and f["kind"] != "password"]
             if not fields:
                 break
             for f in fields:
@@ -394,6 +397,8 @@ class Application:
                 asks.append((f, "the form requires it"))
             return
         if isinstance(a, facts.Answer):
+            if a.key == "phone" and self.coded and len(d := re.sub(r"\D", "", str(a.value))) > 10:
+                a = facts.Answer(d[-10:], a.why, a.key)          # the +1 is in its own box: not again in the number
             if f["error"] and f["value"] and a.key == "phone":    # same number, the way this site wants it written
                 d = re.sub(r"\D", "", str(a.value))[-10:]
                 ways = [d, f"({d[:3]}) {d[3:6]}-{d[6:]}", f"+1{d}", f"{d[:3]}-{d[3:6]}-{d[6:]}"]
@@ -699,7 +704,10 @@ class Application:
                 self.person("the site shows a CAPTCHA, which only you can do")
             fields = forms.read(self.page)
             if any(PEOPLE_ONLY.search(f["label"]) for f in fields):   # not hers to fill, and not to be dodged either
-                what = "sign in or create your account" if self.login_page(fields) else "fill in this page and go on"
+                login = self.login_page(fields)
+                what = ("sign in or create your account. Its sign-in form has a box marked 'for robots only', so it is meant to be "
+                        "filled by a person and Lulu doesn't type into it. Sign in once here: this browser stays signed in, so her next "
+                        "applications to this company skip it") if login else "fill in this page and go on"
                 self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
                             + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue

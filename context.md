@@ -67,6 +67,17 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   presses "Done, Lulu can go on", and she continues. `lulu/takeover.py` plays the owner's clicks and keys on the page
   (`/api/browser`, frames from `/api/preview/<id>?live=`); what is typed is never stored or logged. Lulu never solves,
   disguises or dodges these herself (`GUARD`, `PEOPLE_ONLY` in `apply.py`). A CAPTCHA is asked for after the yes to submit.
+- **Live view speed** (2026-12-23): `Takeover._cast` streams the page with Chromium's screencast (a frame only when the
+  page changes, ~30/s, a few KB each) while someone watches, screenshots only as a fallback; the app fetches frames as
+  plain JPEG (`?live=n&raw=1`, facts in X-Frame/X-Focus/X-Url/X-Hands headers, `liveFrame` in `web/src/api.ts`) and
+  sends one scroll per animation frame. App speed: `Markdown` is memoized, no backdrop blur, the star field is still
+  (an endless twinkle behind blurred panels repainted the window every frame), and `.msg` uses `content-visibility`.
+- **Sign-in on job sites**: Lulu signs in and creates accounts herself with the saved job-site login (`account()` in
+  `apply.py`; email-then-password pages, Create Account with Verify Password, "already exists" then Sign In). The one
+  exception is a form with a box marked "for robots only" (Workday): that is the owner's, once per company, and the
+  browser profile keeps them signed in afterwards. Never fill around that box.
+- **Workday pick lists** say what's chosen only to screen readers ("1 item selected, United States of America (+1)"):
+  `forms.picked` reads that as the value. With a country-code box on the page the phone goes in as 10 digits.
 - **The server's browser** runs as an ordinary window on a virtual screen (`lulu/display.py`, needs `Xvfb`, which
   `playwright install --with-deps chromium` in `setup_ubuntu.sh` installs; check with `which Xvfb`, else
   `sudo apt install xvfb`). Without it the browser is hidden, as before, and the live view still works.

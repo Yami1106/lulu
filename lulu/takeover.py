@@ -6,6 +6,7 @@ typed goes straight to the page: it is never put in the chat, a log or a file.
 """
 from __future__ import annotations
 
+import base64
 import queue
 import re
 import threading
@@ -54,6 +55,8 @@ class Takeover:
         self.seen = 0.0                                   # when the app last looked: no pictures nobody watches
         self.hands = False                                # the owner's clicks and keys count only on their turn;
                                                           # otherwise the view is look-only (scroll, Show on page)
+        self.cast, self.cast_page, self.cast_ok = None, None, True   # Chromium's own frame stream (see _cast)
+        self.focus_at = 0.0
 
     def __enter__(self):
         OPEN[self.pid] = self
@@ -61,6 +64,7 @@ class Takeover:
 
     def __exit__(self, *_):
         OPEN.pop(self.pid, None)
+        self._uncast()
         with self.cond:
             self.cond.notify_all()
 
@@ -102,18 +106,63 @@ class Takeover:
                 self.play(page, a)
             except Exception:                             # the page went away under the click
                 page = self.page_of()
+        watched = self.hands or time.time() - self.seen < 15
         try:
-            if did or time.time() - self.shot_at > 0.5 and (self.hands or time.time() - self.seen < 15):
+            if watched and self.cast_ok and self._cast(page):     # frames arrive by themselves, ~30 a second
+                if did or time.time() - self.focus_at > 0.4:
+                    self.focus_at, self.url = time.time(), page.url
+                    focus = page.evaluate(_FOCUS)
+                    if focus != self.focus:
+                        self._put(self.frame, focus)
+            elif did or time.time() - self.shot_at > 0.5 and watched:
                 pic, focus = page.screenshot(type="jpeg", quality=80, scale="device", timeout=4000), page.evaluate(_FOCUS)
                 self.url = page.url
                 self.shot_at = time.time()
-                with self.cond:
-                    if pic != self.frame or focus != self.focus:
-                        self.frame, self.focus, self.n = pic, focus, self.n + 1
-                        self.cond.notify_all()
-            page.wait_for_timeout(40)
+                if pic != self.frame or focus != self.focus:
+                    self._put(pic, focus)
+            if not watched and self.cast:
+                self._uncast()
+            page.wait_for_timeout(15 if self.cast else 40)
         except Exception:                                 # mid-navigation
             time.sleep(0.1)
+
+    def _put(self, pic: bytes, focus: str) -> None:
+        with self.cond:
+            self.frame, self.focus, self.n = pic, focus, self.n + 1
+            self.cond.notify_all()
+
+    def _cast(self, page) -> bool:
+        """Stream the page the way DevTools does: Chromium sends a new frame only when the page
+        changes, a few KB each, instead of a full screenshot twice a second. Started while someone
+        looks, moved along when a sign-in opens its own window, stopped when nobody looks."""
+        if self.cast and self.cast_page is page:
+            return True
+        self._uncast()
+        try:
+            cdp = page.context.new_cdp_session(page)
+            def frame(e, cdp=cdp):
+                try:
+                    cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+                except Exception:
+                    pass
+                self._put(base64.b64decode(e["data"]), self.focus)
+            cdp.on("Page.screencastFrame", frame)
+            w, h, dpr = page.evaluate("[innerWidth, innerHeight, devicePixelRatio]")
+            cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 75, "maxWidth": int(w * dpr), "maxHeight": int(h * dpr)})
+            self.cast, self.cast_page = cdp, page
+            return True
+        except Exception:                                 # not Chromium, or the page is closing: screenshots
+            self.cast_ok = page.is_closed()               # a closed page may just be a sign-in window that went
+            return False
+
+    def _uncast(self) -> None:
+        if self.cast:
+            try:
+                self.cast.send("Page.stopScreencast")
+                self.cast.detach()
+            except Exception:
+                pass
+        self.cast, self.cast_page = None, None
 
     @staticmethod
     def play(page, a: dict) -> None:

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from './api'
+import { api, liveFrame } from './api'
 import { Button } from './ui'
 
 type Act = { t: string; x?: number; y?: number; dy?: number; text?: string; key?: string; url?: string }
-type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string; hands?: boolean }
+type Frame = { n: number; focus: '' | 'text' | 'password' | 'frame'; image: string; url?: string; hands?: boolean }   // image: an object URL
 
 /** Open the browser view of an application from anywhere ("Show on page" on a question). */
 export function showBrowser(id: string, spot?: { id: string; frame?: number }) {
@@ -67,18 +67,26 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
   const view = useRef<HTMLDivElement>(null), img = useRef<HTMLImageElement>(null), keys = useRef<HTMLTextAreaElement>(null)
   const waiting = useRef<Act[]>([]), sending = useRef(false), moved = useRef(0)
 
-  useEffect(() => {
-    let on = true, n = -1
+  useEffect(() => {                                    // frames stream in as the page changes (~30 a second)
+    let on = true, n = -1, shown = ''
     const ctrl = new AbortController()
     ;(async () => {
       while (on && !done) {
         try {
-          const f = await api<Frame>(`/api/preview/${id}?live=${n}`, undefined, ctrl.signal)
-          if (on && f.n !== n && f.image) { n = f.n; setFrame(f) }
+          const f = await liveFrame(id, n, ctrl.signal)
+          if (!on || f.n === n || !f.image.size) continue
+          n = f.n
+          const url = URL.createObjectURL(f.image)
+          const pre = new Image(); pre.src = url
+          await pre.decode().catch(() => {})          // decoded before it is swapped in: no flicker
+          if (!on) { URL.revokeObjectURL(url); break }
+          setFrame({ ...f, image: url })
+          if (shown) { const old = shown; setTimeout(() => URL.revokeObjectURL(old), 1000) }
+          shown = url
         } catch { if (on) await new Promise(r => setTimeout(r, 1000)) }
       }
     })()
-    return () => { on = false; ctrl.abort() }
+    return () => { on = false; ctrl.abort(); if (shown) URL.revokeObjectURL(shown) }
   }, [id, done])
 
   const send = useCallback((...acts: Act[]) => {      // in order, one request at a time
@@ -101,9 +109,14 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
   useEffect(() => {
     const el = view.current
     if (!el || touch()) return
-    const wheel = (e: WheelEvent) => { e.preventDefault(); send({ t: 'wheel', dy: e.deltaY }) }
+    let dy = 0, raf = 0                                 // a trackpad fires dozens of wheel events: one scroll per frame
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      dy += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; const d = dy; dy = 0; if (d) send({ t: 'wheel', dy: d }) })
+    }
     el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
+    return () => { el.removeEventListener('wheel', wheel); cancelAnimationFrame(raf) }
   }, [send, frame === null])
 
   const flush = (el: HTMLTextAreaElement) => { const s = el.value; el.value = ''; if (s) send({ t: 'text', text: s }) }
@@ -158,7 +171,7 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
             else if (!e.ctrlKey && !e.metaKey && KEYS.has(e.key)) { e.preventDefault(); send({ t: 'key', key: e.key === 'Tab' && e.shiftKey ? 'Shift+Tab' : e.key }) }
           }} />
         {frame ? (
-          <img ref={img} src={`data:image/jpeg;base64,${frame.image}`} alt="The page in Lulu's browser" draggable={false}
+          <img ref={img} src={frame.image} alt="The page in Lulu's browser" draggable={false}
             className={`block select-none ${big && touch() ? 'w-[1000px] max-w-none' : 'w-full'}`}
             onPointerDown={e => { if (!hands || e.pointerType === 'touch' || e.button) return; e.preventDefault(); keys.current?.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'down', ...at(e) }) }}
             onPointerMove={e => { if (!hands || e.pointerType === 'touch' || e.timeStamp - moved.current < 40) return; moved.current = e.timeStamp; send({ t: 'move', ...at(e) }) }}

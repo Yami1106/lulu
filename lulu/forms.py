@@ -158,7 +158,9 @@ SCAN_JS = r"""
     const isCombo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || el.getAttribute('aria-autocomplete') === 'list' || !!el.list;
     if (isCombo) {
       const shell = el.closest('[class*=control]') || el.parentElement;
-      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) : clean(el.innerText);
+      const wd = el.closest('[data-automation-id*=multiSelect],[data-uxi-widget-type=multiselect],[data-automation-id=formField]');
+      const pill = wd && [...wd.querySelectorAll('[data-automation-id=selectedItem],[data-automation-id=selectedItemList] [title]')].map(e => clean(e.getAttribute('title') || e.innerText)).find(Boolean);
+      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) || pill || '' : clean(el.innerText);
       if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
       push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
     }
@@ -220,7 +222,19 @@ def read(page) -> list[dict]:
             out += [{**f, "frame": i} for f in fr.evaluate(SCAN_JS, f"f{i}-")]
         except Exception:                                  # a frame that went away while reading
             continue
-    return blocks(out)
+    return blocks([picked(f) for f in out])
+
+
+_PICKED = re.compile(r"^\s*\d+ items? selected,?\s*(.+)$", re.I)
+
+
+def picked(f: dict) -> dict:
+    """Workday's pick lists keep the chosen item beside an empty search box and only say so to screen
+    readers ("1 item selected, United States of America (+1)"): that is the field's value."""
+    m = _PICKED.match(f.get("help") or "")
+    if f["kind"] in ("combo", "text", "select") and m and not f.get("value"):
+        f = {**f, "value": m.group(1).strip()[:200], "help": "", "error": "" if f.get("error") in ("", None) else f["error"]}
+    return f
 
 
 _JOB = re.compile(r"^(job|position) ?title|^title$", re.I)

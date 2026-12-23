@@ -128,7 +128,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <ChatStream lulu={lulu} />
           <Composer ref={composer} lulu={lulu} compact={!isDesktop} />
         </div>
-        <aside data-docked-hide className="w-[280px] shrink-0 border-l border-line bg-surface/80 backdrop-blur-md overflow-y-auto max-[1100px]:hidden">
+        <aside data-docked-hide className="w-[280px] shrink-0 border-l border-line bg-surface/95 overflow-y-auto max-[1100px]:hidden">
           <div className="h-12 flex items-center px-3 border-b border-line text-[15px] font-semibold">Tasks & approvals</div>
           <TasksPanel lulu={lulu} onReview={review} />
         </aside>
@@ -153,7 +153,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   return (
     <div className="h-full flex max-md:flex-col">
       {/* Desktop: the sidebar is always there. */}
-      <aside data-docked-hide className="w-[260px] shrink-0 border-r border-line bg-surface/80 backdrop-blur-md max-md:hidden">
+      <aside data-docked-hide className="w-[260px] shrink-0 border-r border-line bg-surface/95 max-md:hidden">
         <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} onGlobe={() => void toggleGlobe()} globeOn={!!globe} />
       </aside>
 
@@ -172,7 +172,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       </div>
 
       {/* Phone header: menu, where you are, new chat. */}
-      <header className="md:hidden safe-t bg-surface/80 backdrop-blur-md border-b border-line">
+      <header className="md:hidden safe-t bg-surface/95 border-b border-line">
         <div className="h-13 flex items-center gap-1 px-1.5">
           <button onClick={() => setDrawer(true)} aria-label="Open menu" className="relative size-11 grid place-items-center text-ink-2">
             <Icon icon={Menu01Icon} size={22} />

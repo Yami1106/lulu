@@ -545,9 +545,11 @@ class Handler(BaseHTTPRequestHandler):
             return device_ok(self.headers.get("X-Lulu-Device", ""))
         return False
 
-    def send(self, code: int, body, ctype="application/json", cache="no-store"):
+    def send(self, code: int, body, ctype="application/json", cache="no-store", more: dict | None = None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
+        for k, v in (more or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(data)))
@@ -629,6 +631,10 @@ class Handler(BaseHTTPRequestHandler):
                     pic, n, focus = t.wait_frame(int(q["live"][0]))
                 except ValueError:
                     return self.send(400, {"error": "bad frame"})
+                if "raw" in q:                          # the picture itself, its facts in headers: no base64, no JSON
+                    from urllib.parse import quote as _q
+                    return self.send(200, pic, "image/jpeg", more={"X-Frame": str(n), "X-Focus": focus, "X-Hands": "1" if t.hands else "",
+                                                                   "X-Url": _q(getattr(t, "url", ""), safe=":/?&=#%")})
                 return self.send(200, {"n": n, "focus": focus, "url": getattr(t, "url", ""), "hands": t.hands, "image": base64.b64encode(pic).decode()})
             if "live" in q:
                 return self.send(409, {"error": "closed"})

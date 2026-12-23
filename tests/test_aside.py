@@ -120,13 +120,35 @@ def test_watch_browser():
             t.tick()
             assert page.evaluate("document.querySelector('[data-lulu-shown]') !== null"), "Show on page outlines the field"
             assert page.evaluate("scrollY") > 500, "and scrolls to it"
+            end = __import__("time").time() + 3                 # frames stream in a moment after it starts
+            while t.n < 1 and __import__("time").time() < end:
+                t.tick()
             assert t.n >= 1 and t.url, "a frame and its address were sent"
+            assert t.cast, "streamed the way DevTools does, not screenshot by screenshot"
             t.hands = True
             t.push([{"t": "text", "text": "x"}])
             assert not t.todo.empty(), "on the owner's turn their typing counts"
         assert "w1" not in takeover.OPEN
         b.close()
     print("watch ok: browser viewable any time, look-only while Lulu works, Show on page finds the field")
+
+
+def test_workday_bits():
+    """A pick list that only tells screen readers what's chosen counts as filled; with a country-code box
+    of its own, the phone number goes in without +1 again."""
+    f = forms.picked({"kind": "combo", "label": "Country Phone Code", "help": "1 item selected, United States of America (+1)", "value": "", "error": ""})
+    assert f["value"] == "United States of America (+1)" and not f["help"], f
+    assert forms.picked({"kind": "combo", "label": "X", "help": "Pick one", "value": "", "error": ""})["value"] == ""
+    from lulu import apply, answers
+    app = apply.Application.__new__(apply.Application)
+    app.coded, app.answered, app.phone_ways, app.left, app.filled = True, {}, set(), [], {}
+    app.context = lambda: {}
+    put = []
+    app.put = lambda f, v, why: put.append(v) or ""
+    with mock.patch.object(answers, "answer", return_value=answers.Answer("+1 (508) 555-0100", "profile", "phone")):
+        app.one({"label": "Phone Number", "kind": "tel", "error": "", "value": "", "required": True}, {}, [])
+    assert put == ["5085550100"], put
+    print("workday ok: a chosen pick-list item counts as filled; no second +1 beside a country-code box")
 
 
 def test_go_on_after_sign_in():
@@ -193,7 +215,7 @@ def test_hand():
 
 
 def main():
-    test_hand(); test_blocks(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_hand(); test_blocks(); test_workday_bits(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 

@@ -1,5 +1,5 @@
 // Small shared building blocks: icons, buttons, keyboard hints, markdown.
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useState, type ComponentProps, type ReactNode } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -59,7 +59,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   )
 }
 
-export function Markdown({ text }: { text: string }) {
+/** Parsed again only when its text changes: the chat re-renders on every update, and re-parsing
+ *  every old reply each time is what made zooming and scrolling stutter. */
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="prose-lulu">
       <ReactMarkdown
@@ -80,7 +82,7 @@ export function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   )
-}
+})
 
 /** Copies a whole message (its Markdown/LaTeX source, not the rendered view). */
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {

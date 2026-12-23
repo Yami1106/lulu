@@ -264,14 +264,14 @@ export function ChatStream({ lulu }: { lulu: Lulu }) {
         {lulu.items.map(it => {
           switch (it.kind) {
             case 'user': return (
-              <div key={it.key} className="self-end max-w-[85%] flex flex-col items-end gap-1">
+              <div key={it.key} className="msg self-end max-w-[85%] flex flex-col items-end gap-1">
                 {it.files?.map(f => (
                   <span key={f} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[13.5px] text-ink-2">
                     <Icon icon={Attachment01Icon} size={13} />{f}</span>))}
                 {it.text && <div className="rounded-lg bg-raised border border-line px-3 py-2 whitespace-pre-wrap text-[16px] max-md:text-[17px]">{it.text}</div>}
               </div>)
             case 'assistant': return (
-              <div key={it.key} className="group">
+              <div key={it.key} className="msg group">
                 {typing.has(it.key)
                   ? <Typewriter text={it.text} onGrow={stick}
                       onDone={() => setTyping(t => { const n = new Set(t); n.delete(it.key); return n })} />
@@ -356,7 +356,7 @@ export const Composer = forwardRef<ComposerHandle, { lulu: Lulu; compact?: boole
   }
 
   return (
-    <div className="border-t border-line bg-canvas/75 backdrop-blur-md safe-b">
+    <div className="border-t border-line bg-canvas/95 safe-b">
       <div className="mx-auto max-w-[760px] px-5 max-md:px-3 pt-3 pb-2">
         {(files.length > 0 || uploading > 0 || upErr) && (
           <div className="flex flex-wrap items-center gap-1.5 pb-2">
