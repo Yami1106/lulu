@@ -150,7 +150,12 @@ SCAN_JS = r"""
     const inner = el.querySelector?.('input[role=combobox],input[aria-autocomplete]'); if (inner) continue;
     if (!shown(el) || el.readOnly && !el.hasAttribute('aria-haspopup') && el.getAttribute('role') !== 'combobox') continue;
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
-    const label = own(el) || around(el) || el.getAttribute('placeholder') || el.name || '';
+    if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form
+    let label = own(el) || around(el) || el.getAttribute('placeholder') || el.name || '';
+    if (/^\s*(select one|choose one|select|please select|choose)\b/i.test(label)) {     // "Select One Required": the question is the box's legend
+      const lg = el.closest('fieldset')?.querySelector('legend'), q = clean(lg?.innerText || '');
+      if (q) label = q + (/\brequired\b/i.test(label) && !/\*\s*$/.test(q) ? '*' : '');
+    }
     if (type === 'select') {
       push([el], 'select', label, { options: [...el.options].filter(o => o.value !== '' && !/^(select|choose|please select|--)/i.test(clean(o.text))).map(o => clean(o.text)).filter(Boolean).slice(0, 400),
         value: el.selectedIndex >= 0 && el.value !== '' && !/^(select|choose|please select|--)/i.test(clean(el.options[el.selectedIndex].text)) ? clean(el.options[el.selectedIndex].text) : '' }); continue;

@@ -22,7 +22,8 @@ from . import store
 KEY = "site_ways"
 NEVER = ("social", "back", "create", "sign_in", "submit")
 NAV = re.compile(r"^(skip to|home$|search( for)? jobs|settings|candidate home|privacy|cookie|accept|reject|follow us|"
-                 r"facebook|twitter|x$|youtube|glassdoor|instagram|menu|language|english|log ?out|sign ?out)", re.I)
+                 r"facebook|twitter|x$|youtube|glassdoor|instagram|menu|language|english|log ?out|sign ?out|select( one)?$|"
+                 r"choose|view all|benefits|help|faq|about|contact|learn more)|polic(y|ies)|terms|cookie|privacy", re.I)
 
 
 def host(url: str) -> str:
@@ -33,9 +34,11 @@ def _n(t: str) -> str:
     return " ".join(re.sub(r"[^\w ]+", " ", (t or "").lower()).split())
 
 
-def usable(b: dict) -> bool:
+def usable(b: dict, url: str = "") -> bool:
+    """A button that may move an application on: not risky, not a menu or policy link, not off to another site."""
     t = (b.get("text") or "").strip()
-    return bool(t) and len(t) <= 60 and not b.get("disabled") and b.get("does") not in NEVER and not NAV.search(t)
+    away = bool(url and b.get("link") and b.get("href", "").startswith("http") and host(b["href"]) != host(url))
+    return bool(t) and len(t) <= 60 and not b.get("disabled") and b.get("does") not in NEVER and not NAV.search(t) and not away
 
 
 def known(url: str) -> list[dict]:
@@ -44,7 +47,7 @@ def known(url: str) -> list[dict]:
 
 def recall(url: str, buttons: list[dict], skip: set[str] = frozenset()) -> dict | None:
     """A button on this page that moved things on at this site before (most used first)."""
-    have = {_n(b["text"]): b for b in buttons if usable(b) and _n(b["text"]) not in skip}
+    have = {_n(b["text"]): b for b in buttons if usable(b, url) and _n(b["text"]) not in skip}
     for w in sorted(known(url), key=lambda w: (-w.get("n", 1), -w.get("last", 0))):
         if (b := have.get(_n(w["text"]))):
             return {**b, "way": "remembered"}
@@ -79,7 +82,7 @@ class Pick(BaseModel):
 def guess(url: str, page_text: str, buttons: list[dict], fields: list[dict], skip: set[str] = frozenset()) -> dict | None:
     """Her model reads the page and picks the button that moves the application on, or None."""
     from . import llm
-    cands = [b for b in buttons if usable(b) and _n(b["text"]) not in skip]
+    cands = [b for b in buttons if usable(b, url) and _n(b["text"]) not in skip]
     if not cands:
         return None
     listing = "\n".join(f"{i}. \"{b['text']}\"" + (f" (under '{b['section'][:50]}')" if b.get("section") else "") + (" [link]" if b.get("link") else "")

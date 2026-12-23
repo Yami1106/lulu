@@ -499,7 +499,7 @@ def as_day(today: str, f: dict) -> str:
 # ---------------------------------------------------------------- matching a fact to the options offered
 _SAME = [("united states", "united states of america", "usa", "us", "u.s.", "united states (+1)", "+1", "us +1"), ("master's", "masters", "master", "master of science", "ms", "m.s.", "master's degree", "graduate", "masters degree"),
          ("bachelor's", "bachelors", "bachelor", "bachelor of science", "bs", "b.s.", "b.tech", "bachelor's degree", "bachelors degree", "undergraduate"), ("phd", "ph.d.", "doctorate", "doctoral degree", "doctor of philosophy (ph.d.)"),
-         ("mobile", "cell", "mobile phone", "cell phone", "personal cell"), ("male", "man", "m"), ("female", "woman", "f")]
+         ("mobile", "cell", "mobile phone", "cell phone", "personal cell", "home cellular", "cellular", "mobile/cell"), ("male", "man", "m"), ("female", "woman", "f")]
 
 
 def _n(s: str) -> str:
@@ -509,6 +509,22 @@ def _n(s: str) -> str:
 
 def _tok(s: str) -> set[str]:
     return {w.rstrip("s") for w in _n(s).split() if w not in ("the", "of", "a", "an", "and", "in", "i", "am", "to", "or", "my")}
+
+
+def same_answer(value, have: str) -> bool:
+    """What the page already shows means the same as the answer ("Home Cellular" = "Mobile",
+    "United States of America (+1)" = "United States (+1)"): leave it as it is."""
+    v, h = str(value or ""), str(have or "")
+    if not v or not h or isinstance(value, list):
+        return False
+    if choose(v, [h]) is not None or _n(v) == _n(h):
+        return True
+    dv, dh = re.sub(r"\D", "", v), re.sub(r"\D", "", h)
+    if len(dv) >= 10 and len(dh) >= 10 and dv[-10:] == dh[-10:] and not re.search(r"[a-z]", v + h, re.I):
+        return True                                          # (508) 502-8692 = 5085028692
+    code = re.compile(r"\(\s*\+?\s*(\d{1,4})\s*\)|^\+(\d{1,4})$")
+    a, b = code.search(v.strip()), code.search(h.strip())
+    return bool(a and b and (a.group(1) or a.group(2)) == (b.group(1) or b.group(2)))
 
 
 def choose(value: str, options: list[str]) -> int | None:

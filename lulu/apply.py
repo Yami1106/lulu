@@ -235,6 +235,25 @@ class Application:
                 self.watch()
             self.page.wait_for_timeout(160)
 
+    def drawn(self, seconds: float = 10) -> None:
+        """Wait until the page has finished drawing: its fields and buttons stop changing. Workday shows
+        Save and Continue a second after a click and the form's fields three seconds later; acting in
+        between means pressing Save on an empty form, or finding "nothing" and giving up."""
+        end, last, same = time.time() + seconds, None, 0
+        while time.time() < end:
+            try:
+                bs = [b["does"] for b in forms.buttons(self.page) if b["does"]]
+                now = (len(forms.read(self.page)), tuple(bs))
+            except Exception:                                     # mid-navigation
+                now = None
+            same = same + 1 if now is not None and now == last and not self.loading() else 0
+            if same >= 2 and (now[0] or not any(d in ("next", "submit") for d in now[1]) or time.time() > end - seconds / 2):
+                return                                            # steady; a Save button with no fields gets longer
+            last = now
+            if self.watching():
+                self.watch()
+            self.page.wait_for_timeout(450)
+
     def loading(self) -> bool:
         try:
             return bool(self.page.evaluate("""() => [...document.querySelectorAll('[data-automation-id*=loadingSpinner],[data-automation-id*=Spinner],[role=progressbar],[aria-busy=true]')]
@@ -329,7 +348,7 @@ class Application:
             self.helped = True
             self.page = self.newest()
             self.settle(seconds=3)
-            if not login and self.live.clicks and self.mark() != was:   # what the owner pressed to get on: learned
+            if not login and self.live.clicks and self.mark() != was and ways.host(self.page.url) == ways.host(url):   # the owner's way on: learned
                 ways.learn(url, self.live.clicks[-1], "you")
             return self.show("Going on from here")
         if self.nobody_can_help():
@@ -425,6 +444,9 @@ class Application:
                 asks.append((f, f"the site didn't accept '{f['value'][:40]}': {f['error']}"))
                 return
             if f["kind"] == "file" and f["value"]:
+                return
+            if f["value"] and not f["error"] and facts.same_answer(a.value, f["value"]):   # already right (a saved draft)
+                self.filled.setdefault(f"{f['section']}|{f['label']}|", (facts.norm(f["label"])[:140], f["value"][:200], "already on the page"))
                 return
             bad = self.put(f, a.value, a.why)
             if bad and f["required"]:
@@ -630,7 +652,7 @@ class Application:
         was, url = self.mark(), self.page.url
         self.show(f"Going on: {w['text'][:40]} ({'learned on this site' if w['way'] == 'remembered' else 'worked out from the page'})", picture=False)
         self.go(w)
-        if self.mark() != was:                                   # it moved the page: next time it's known
+        if self.mark() != was and ways.host(self.page.url) == ways.host(url):   # moved on, still on the site: learned
             ways.learn(url, w["text"], "Lulu")
 
     def next_button(self, fields: list[dict]) -> dict | None:
@@ -733,6 +755,7 @@ class Application:
         seen: dict[str, int] = {}
         waited: set[str] = set()
         for n in range(MAX_PAGES):
+            self.drawn()
             self.past_guard()
             if self.captcha() and not forms.read(self.page):
                 self.person("the site shows a CAPTCHA, which only you can do")
@@ -755,7 +778,8 @@ class Application:
             here = self.page.url + "|" + "|".join(sorted(self.name(f) for f in fields))
             seen[here] = seen.get(here, 0) + 1
             if seen[here] > 6 or seen[here] > 3 and not self.phone_ways:
-                if (w := self.find_way(fields, here)):           # learned or worked out, before asking the owner
+                stuck_on_answers = forms.problems(self.page) or any(f["required"] and not f["value"] for f in fields)
+                if not stuck_on_answers and (w := self.find_way(fields, here)):   # answers missing isn't a way problem           # learned or worked out, before asking the owner
                     self.go_learning(w)
                     continue
                 self.person("this page keeps coming back: " + ("; ".join(forms.problems(self.page))[:300] or "Lulu can't get past it"))

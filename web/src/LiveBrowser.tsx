@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, liveFrame } from './api'
 import { Button } from './ui'
@@ -19,11 +19,14 @@ const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~4
 const PANE_KEY = 'lulu.browserPane'                              // the width the owner dragged it to, in px
 const fit = (px: number) => Math.round(Math.min(window.innerWidth - 360, Math.max(360, px)))   // both sides stay usable
 // Several browser views can be open (the globe, a sign-in card): the chat makes room while any is docked
+// Only the newest docked view is drawn on the right; the others show a one-line note in the chat.
 const docked = new Map<symbol, string>()
+const docks = new Set<() => void>()
 const applyDock = () => {
   const root = document.documentElement, w = [...docked.values()].pop()
   if (w) { root.style.setProperty('--browser-pane', w); root.classList.add('browser-docked') }
   else { root.classList.remove('browser-docked'); root.style.removeProperty('--browser-pane') }
+  docks.forEach(f => f())
 }
 const savedPane = () => { const n = Number(localStorage.getItem(PANE_KEY)); return n > 0 ? `${fit(n)}px` : PANE }
 
@@ -56,11 +59,16 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
   }
   const [where, setWhere] = useState<Where>(() => done ? 'chat' : wide() ? 'pane' : 'full')
   const big = where !== 'chat'
+  const me = useRef(Symbol('pane')).current
+  const [, redraw] = useReducer((x: number) => x + 1, 0)
+  useEffect(() => { docks.add(redraw); return () => { docks.delete(redraw) } }, [])
   useEffect(() => {                                    // the chat makes room for the docked pane
-    const me = Symbol('pane')
     if (where === 'pane' && !done) { docked.set(me, paneW); applyDock() }
-    return () => { docked.delete(me); applyDock() }
-  }, [where, done, paneW])
+    else if (docked.delete(me)) applyDock()
+  }, [where, done, paneW, me])
+  useEffect(() => () => { if (docked.delete(me)) applyDock() }, [me])
+  const front = () => { docked.delete(me); docked.set(me, paneW); applyDock() }   // bring this one to the right
+  const shown = where !== 'pane' || [...docked.keys()].pop() === me
   useEffect(() => { if (done) setWhere('chat') }, [done])
   const [text, setText] = useState('')
   const [active, setActive] = useState(false)
@@ -202,14 +210,15 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
         {!wide() && where === 'chat' && <Button onClick={() => setWhere('full')}>Full screen</Button>}
       </div>
     </div>)
-  if (floating) return createPortal(body, document.body)
+  if (floating) return shown ? createPortal(body, document.body) : null
   if (where === 'chat') return body
   return (<>
     <div className="mx-3.5 mb-3 flex items-center gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-[14.5px] text-ink-2">
       <span className="flex-1">Lulu's browser is open {where === 'pane' ? 'on the right' : 'full screen'}{site?.host ? ` · ${site.host}` : ''}.</span>
-      <Button onClick={() => setWhere(where === 'pane' ? 'chat' : 'full')}>{where === 'pane' ? 'Bring it here' : 'Show it'}</Button>
+      {shown ? <Button onClick={() => setWhere(where === 'pane' ? 'chat' : 'full')}>{where === 'pane' ? 'Bring it here' : 'Show it'}</Button>
+             : <Button onClick={front}>Show it on the right</Button>}
     </div>
-    {createPortal(body, document.body)}
+    {shown && createPortal(body, document.body)}
   </>)
 }
 

@@ -151,7 +151,18 @@ def test_workday_bits():
     assert answers.choose("Computer Science & Engineering", ["Computer Engineering", "Computer Science", "Computer Science and Engineering"]) == 2
     assert answers.choose("Bachelor's", ["BTECH", "Masters", "Bachelors"]) == 2
     assert forms.does("Continue Application") == "apply" and forms.does("Continue") == "next" and forms.does("Save and Continue") == "next"
-    print("workday ok: a chosen pick-list item counts as filled; no second +1 beside a country-code box; & reads as 'and'")
+    assert answers.same_answer("Mobile", "Home Cellular") and answers.same_answer("United States (+1)", "United States of America (+1)")
+    assert answers.same_answer("+1 508 555 0100", "(508) 555-0100") and not answers.same_answer("United States (+1)", "India (+91)")
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(); page = b.new_page()
+        page.set_content("<header><button aria-haspopup=listbox>Settings</button></header><fieldset><legend><p>Are you legally authorized to work here?<abbr>*</abbr></p></legend>"
+                         "<button aria-haspopup=listbox aria-label=' Select One Required'>Select One</button></fieldset>")
+        fs = forms.read(page)
+        assert [(f["label"], f["required"]) for f in fs] == [("Are you legally authorized to work here?*", True)], fs
+        b.close()
+    print("workday ok: a chosen pick-list item counts as filled; no second +1 beside a country-code box; & reads as 'and';"
+          " 'Select One' boxes ask their legend's question; a draft's right answers are left alone; header menus aren't fields")
 
 
 def test_ways():

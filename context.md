@@ -85,6 +85,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   remembered. When she hands the browser over, the label of the owner's last click (`Takeover.clicks`, labels
   only) is learned if it moved the page (not on sign-in steps). Never chosen or learned: submit, social sign-in,
   create account, back/delete, site menus. Each button is tried once per page.
+- **Workday, whole walk on NVIDIA's real form** (2026-12-23): `Application.drawn()` waits until fields and buttons
+  stop changing before acting (Save and Continue appears ~1 s after a click, the fields ~4 s). Fields inside
+  header/nav (Workday's Settings menu) are not form fields. A dropdown labelled "Select One Required" takes its
+  question from the fieldset legend. A box a saved draft already answered the same way (`answers.same_answer`:
+  "Home Cellular" = Mobile, same (+1), same phone digits) is left alone. `ways.usable` never picks dropdowns,
+  policy/menu links or links to another site, nothing is learned that left the site, and a page that comes back
+  only because required answers are missing goes to the owner, not to the fallback.
+- **One docked browser**: several views can be open (Show browser, a hand-over card); only the newest is drawn on
+  the right, the others show "Show it on the right" (`docked`/`docks` in `LiveBrowser.tsx`).
 - **Workday My Experience** (checked on NVIDIA's real page, 2026-12-23): "Search" boxes (`data-uxi-widget-type=selectinput`:
   Field of Study) are combos: type, Enter, wait for the results to replace the A-Z list (`unlike=`), and with one
   result Workday picks it on Enter. Chosen chips (`selectedItemList`) carry role=option and are never read as a list.
