@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from . import academics, compose, confidential, library, llm, persona, router, store
 
@@ -92,7 +93,9 @@ PLAIN = """You are Lulu, a friendly and capable personal assistant talking with 
 Answer {first}'s latest message directly and completely, using your own knowledge and this conversation.
 - Answer what was asked, nothing else. If it follows on from earlier messages, use them.
 - Don't bring up {first}'s background, documents or records: they weren't asked about.
-- If you aren't sure, say so. You can't look things up on the web; say that if it needs today's news or prices.
+- If you aren't sure, say so. You can't search the web for today's news or prices; say that if it needs them.
+- You can apply to jobs: you open the job in your own browser in this chat and fill it in. It starts when
+  {first} writes "apply to" and the link. Never say you can't open a browser, apply or upload files.
 - If the message is unclear, ask one short question instead of guessing.
 - Code, emails and LaTeX go in fenced blocks. Today is {today}.
 - {confidential}"""
@@ -306,6 +309,11 @@ class Lulu:
                 hooks.text("(Lulu declined that request.)")
                 return
             text = llm.text_of(r)
+            if text and router.denies(text) and re.search(r"https?://|\b(apply|application|job|browser|captcha|form)\b", user, re.I) \
+                    and not any(b.type == "tool_use" for b in r.content):
+                self.messages.pop()                  # not true, and it would believe it on the next turn
+                self._say(router.CAN_APPLY, hooks)
+                return
             if text:
                 hooks.text(text)
             calls = [b for b in r.content if b.type == "tool_use"]
@@ -367,6 +375,9 @@ class Lulu:
                     hooks.text(f"I can't send the resume you attached: {no}. I'll upload your clean copy instead.")
             out, err = self._forced(name, args, hooks)
             self._say(_application_reply(out, err), hooks)     # what happened, never the model's version of it
+            return True
+        if router.wants_browser(user):
+            self._say(router.CAN_APPLY, hooks)
             return True
         if (route := router.document(user, has_attachments)):
             out, err = self._forced(*route, hooks)

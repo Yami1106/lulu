@@ -115,7 +115,16 @@ def needs(user: str, before: str = "", has_attachments: bool = False) -> tuple[s
 
 
 _APPLY = re.compile(r"\b(apply|applying|application|fill|submit)\b", re.I)
-_NOT_APPLY = re.compile(r"\b(don'?t|do not|draft|cover letter|summar\w+|should i|worth|what|which|explain|tell me|e-?mail|rewrite)\b", re.I)
+_LEAD = r"^\W*(?:(?:ok(?:ay)?|please|hey|hi|lulu|now|just|so|and|but|then|can you|could you|will you|would you|you|i want you to|i need you to|go ahead and)\W+)*"
+# a question about the job, or a text to write: not an order to apply
+_NOT_APPLY = re.compile(_LEAD + r"(?:don'?t|do not|never|what|which|why|how|who|when|where|should|is|are|am|do i|does|did|explain|tell me|summar\w+|review|compare|research|check|read|save|track|draft|write|rewrite|help me write)\b"
+                        r"|\b(?:draft|write|rewrite)\b|\bcover letter\b(?=.*\bfor\b)|\bshould i\b|\bworth\b|\b(?:don'?t|do not) (?:apply|fill|start)\b", re.I)
+# "open your browser", "let me do the captcha": her browser, in the owner's hands
+_OPEN = re.compile(_LEAD + r"(?:(?:re)?open|start|launch|show|use|bring up|pull up|give)\b.{0,40}\b(?:browser|captcha|sign.?in|log.?in|security check|application|form|(?:job|nvidia|apply|application) (?:page|site|link))\b"
+                   r"|\b(?:let me|lemme|i'?ll|i will|i can|i want to|i wanna|so (?:that )?i can)\b.{0,40}\b(?:captcha|security check|sign.?in|log.?in|verif\w+)\b"
+                   r"|\b(?:in|with|using) (?:your|the|an?) (?:own |in.?built |built.?in )?browser\b", re.I)
+_THAT_JOB = re.compile(_LEAD + r"(?:apply|fill|submit|finish|continue|do|complete)\b(?: (?:to|for|in|out|with))*(?: (?:it|that|this|the))\b(?: [\w-]+){0,2}? ?(?:jobs?|role|position|posting|internship|application|form|one|link)?(?:\W+(?:now|asap|please|again|for me|right now|and submit it))*\W*$", re.I)
+_JOB_SITE = re.compile(r"myworkdayjobs|greenhouse\.io|lever\.co|ashbyhq|icims|smartrecruiters|workable|jobvite|/(?:jobs?|careers?|positions?|vacanc\w+)(?:/|\?|$)", re.I)
 _RETRY = re.compile(r"^\W*(?:(?:ok(?:ay)?|please|lulu|now|just|can you|could you|so)\W+)*(?:retry|(?:try|apply|do it|do that|start|run it|go)(?: \w+){0,3} again|try again|(?:continue|resume|finish|redo)(?: with)? (?:the|my|that|this) (?:application|form)|"
                     r"(?:you )?(?:upload|attach|submit) (?:it|(?:the|my) (?:resume|cv|documents?|files?))\b(?!.*\b(?:here|chat)\b))", re.I)
 _URL = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
@@ -124,13 +133,34 @@ _URL = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 def application(user: str, last: dict | None = None, has_attachments: bool = False) -> tuple[str, dict] | None:
     """"apply to <link>", or "try again" / "upload my resume" after an application: always the real
     tool. Left to itself the small model said it had filled the form, and asked the owner to upload."""
-    urls = [u.rstrip(".,;") for u in _URL.findall(user)]
-    text = _URL.sub(" ", user)
-    if len(set(urls)) == 1 and _APPLY.search(text) and not _NOT_APPLY.search(text):
-        return "apply_to", {"url": urls[0]}
-    if not urls and last and last.get("url") and _RETRY.search(text) and not has_attachments:
+    urls = {u.rstrip(".,;") for u in _URL.findall(user)}
+    text = _URL.sub(" ", user).strip()
+    if _NOT_APPLY.search(text):
+        return None
+    if len(urls) == 1:
+        url = next(iter(urls))
+        if _APPLY.search(text) or _OPEN.search(text) or len(text.split()) <= 3 and "?" not in text and _JOB_SITE.search(url):
+            return "apply_to", {"url": url}      # a bare job link too: she always asks before preparing anything
+    if not urls and last and last.get("url") and not has_attachments and any(rx.search(text) for rx in (_RETRY, _OPEN, _THAT_JOB)):
         return "apply_to", dict(last)
     return None
+
+
+def wants_browser(user: str) -> bool:
+    """Asked to open her browser, with no job known in this chat yet."""
+    text = _URL.sub(" ", user).strip()
+    return bool(re.search(r"\bbrowser\b", text, re.I) and _OPEN.search(text)) and not _NOT_APPLY.search(text)
+
+
+# "I cannot open a browser or interact with websites": the small model, about the thing she does (2026-12-22)
+_DENIES = re.compile(r"\bI(?:'m| am)?(?: \w+)? ?(?:can(?:no|')t|can not|unable to|not able to|don't have (?:the ability|a way|access)(?: to)?|do not have (?:the ability|a way|access)(?: to)?)\b.{0,60}"
+                     r"\b(?:browsers?|web ?sites?|(?:job )?applications?|fill (?:in|out)|apply|submit|upload)\b", re.I)
+CAN_APPLY = ("I can do that: I open the job in my own browser, right here in the chat. You do any security check or sign-in, and I fill in the rest "
+             "and ask you before submitting.\n\nSend me **apply to** and the job's link to start.")
+
+
+def denies(text: str) -> bool:
+    return bool(_DENIES.search(text[:600]))
 
 
 def document_reply(out: str) -> str:

@@ -703,9 +703,15 @@ def run(url: str, answers: str = "", resume: str = "") -> str:
         _ONE.release()
 
 
+def posting_url(url: str) -> str:
+    """Workday: the job itself, not a page inside its application (that one is only a sign-in form)."""
+    return re.sub(r"(myworkdayjobs\.com/.+?)/apply(?:/\w+)?/?(?=\?|$)", r"\1", url, flags=re.I)
+
+
 def _run(url: str, answers: str, attached: str) -> str:
     from playwright.sync_api import sync_playwright
     from . import resume
+    url = posting_url(url)
     headless = not has_screen()
     try:
         pdf = resume.attached(attached) or resume.for_applications()

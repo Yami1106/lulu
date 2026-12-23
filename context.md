@@ -59,6 +59,9 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **The desktop icon and the phone show the server's app**, so an update appears there once the server has rebuilt and
   restarted. A plain `git pull` on the server does neither; the updater notices (`data/.built_version`) and finishes
   the job within 5 minutes, or at once with `sudo systemctl start lulu-update`. Open windows reload by themselves.
+- **What starts an application** is decided in code (`router.application`): "apply to <link>", a bare job link, "open your
+  browser", "let me do the captcha", "apply to that job", "try again". If the chat model still claims it can't open a
+  browser or apply, `router.denies` swaps that for how to start (the 4B model did this on 2026-12-22).
 - **Steps only a person may do** (security check, CAPTCHA, "robots only" sign-in, email code; NVIDIA's Workday,
   2026-12-22): Lulu's browser appears live in the chat (`web/src/LiveBrowser.tsx`), the owner clicks and types in it,
   presses "Done, Lulu can go on", and she continues. `lulu/takeover.py` plays the owner's clicks and keys on the page

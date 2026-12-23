@@ -78,8 +78,36 @@ def test_application():
         assert router.application(q) is None, q
     for q in (f"should I apply to {url}?", f"draft a cover letter to apply for {url}", f"don't apply to {url} yet", f"what does {url} say"):
         assert router.application(q, {"url": url}) is None, q
+    wd = "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/US-CA/Robotics-Intern_JR1/apply/applyManually?source=x"
+    for q in (f"open the browser {url}", f"{url} let me do the captcha", wd, f"this one {wd}", f"apply to {url} and tell me what you fill in", f"apply to {url} but don't submit without asking",
+              f"fill out this form with my email {url}"):
+        assert router.application(q)[0] == "apply_to", q
+    for q in ("open the browser", "open your browser so I can do the captcha", "can you open an inbuilt browser", "ok apply to that nvidia job now asap", "apply to it", "let me sign in", "i'll do the captcha",
+              "show me the browser", "open the application", "finish the application", "do it in your browser", "apply to this job"):
+        assert router.application(q, {"url": url}) == ("apply_to", {"url": url}), q
+    for q in (wd + " ?", f"summarize {wd}", f"is this a good fit {wd}", f"can you check {wd}", "https://example.com/blog"):
+        assert router.application(q) is None, q
+    for q in ("open my resume", "how do I sign in to outlook?", "write an application letter", "apply the same tone to my essay", "why did the application stop?", "show me my applications", "what browser do you use"):
+        assert router.application(q, {"url": url}) is None, q
+    assert router.wants_browser("open your browser") and not router.wants_browser("which browser is best?")
+    from lulu import apply
+    assert apply.posting_url(wd) == wd.replace("/apply/applyManually", "") and apply.posting_url(url) == url
+    said = "I cannot open a browser or interact with websites on your device. I can only assist by providing links."
+    assert router.denies(said) and router.denies("I'm unable to submit applications for you.") and not router.denies("You can apply in your browser.") and not router.denies("I can open it in my browser.")
     for q in ("thanks", "what is SLAM", "my name is on it again?"):
         assert router.application(q, {"url": url}) is None, q
+    with mock.patch.object(chat.store, "profile_text", return_value=""), mock.patch.object(chat.store, "notes_public", return_value=""), mock.patch("lulu.chats.search", return_value=[]), \
+         mock.patch.object(chat.llm, "_create", return_value=mock.Mock(content=[mock.Mock(type="text", text=said)], stop_reason="end_turn")), mock.patch.object(chat.llm, "text_of", lambda r: said), \
+         mock.patch.object(chat, "_tokens", return_value=1):
+        lulu, h = chat.Lulu(), Hooks()
+        lulu.turn("deal with the nvidia job thing", h)      # whatever slips past the router never gets a made-up "I can't"
+    assert h.said == [router.CAN_APPLY] and said not in repr(lulu.messages), h.said
+    # a resume attached in the chat reaches the application (attaching any PDF crashed the turn, 2026-12-22)
+    pdf = {"type": "document", "title": "Alex_Resume.pdf", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERg=="}}
+    with mock.patch.object(chat, "_run_tool", return_value="Skipped: x") as run, mock.patch("lulu.resume.attach", return_value=("Alex_Resume.pdf", "")), \
+         mock.patch("lulu.chats.search", return_value=[]), mock.patch("lulu.summarize.condense", lambda a, h: a):
+        chat.Lulu().turn(f"apply to {url} with the resume I attached", Hooks(), [pdf])
+    assert run.call_args.args == ("apply_to", {"url": url, "resume": "Alex_Resume.pdf"}), run.call_args
     stopped = "Stopped before opening the form: your resume file couldn't be prepared (x). Nothing was filled or sent."
     with mock.patch.object(chat.store, "profile_text", return_value=""), mock.patch.object(chat.store, "notes_public", return_value=""), \
          mock.patch.object(chat, "_run_tool", return_value=stopped) as run, mock.patch.object(chat.llm, "_create", side_effect=AssertionError("no model")):
