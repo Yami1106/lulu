@@ -193,6 +193,9 @@ SITES = {   # name: (first page, form page, right answers)
     # its sign-in form has a field for "robots only": that step is the owner's (NVIDIA, 2026-12-22)
     "people": (posting("Acme", "/form"), html("<h2>Sign In</h2><label>Email Address*<input id=e></label><label>Password*<input id=p type=password></label>"
                "<label>Enter website. This input is for robots only, do not enter if you're human.<input id=w></label><button type=submit>Sign In</button>"), None),
+    # a check a person can do, and then the job is there
+    "check": ("<body>Security Check<p>Support ID: 0123456789abcdef</p><button style='position:absolute;left:100px;top:200px;width:200px;height:60px' "
+              "onclick=\"document.body.innerHTML=" + json.dumps(posting("Acme", "/form")).replace("&", "&amp;").replace('"', "&quot;") + "\">I am a person</button></body>", CAPTCHA, None),
     # a bot check instead of the job (NVIDIA's Workday, 2026-12-22)
     "guard": ("<body>Security Check<p>Support ID: 0123456789abcdef</p></body>", "", None),
     # the job is drawn seconds after the page loads, as on real Workday

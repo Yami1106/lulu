@@ -98,7 +98,7 @@ export type LuluEvent =
   | { seq: number; at: number; type: 'user' | 'assistant' | 'info' | 'error'; text: string; files?: string[] }
   | { seq: number; at: number; type: 'tool_start'; id: string; name: string; label: string; detail: string }
   | { seq: number; at: number; type: 'tool_end'; id: string; ok: boolean; output: string }
-  | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue' | 'form'; fields?: FormField[];
+  | { seq: number; at: number; type: 'ask'; id: string; kind: 'yesno' | 'multi' | 'continue' | 'form' | 'browser'; browser?: string; fields?: FormField[];
       question: string; detail?: string; yes?: string; no?: string; options?: string[]; image?: string }
   | { seq: number; at: number; type: 'document'; doc: Doc }
   | ({ seq: number; at: number; type: 'preview'; row?: PreviewRow } & Partial<PreviewInfo> & { id: string })

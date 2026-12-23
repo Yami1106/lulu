@@ -119,6 +119,18 @@ def form(question: str, fields: list[dict], detail: str = "", send: str = "Use t
     return out
 
 
+def can_show_browser() -> bool:
+    """The owner is in the app, where Lulu's browser can be shown and used."""
+    return _window() is not None
+
+
+def your_turn(message: str, pid: str, tick, detail: str = "") -> bool:
+    """Show Lulu's browser in the app until the owner has done a step in it. `tick` keeps it live.
+    Returns False if they can't or stopped."""
+    return _window().ask({"kind": "browser", "question": message, "detail": detail, "browser": pid,
+                          "yes": "Done, Lulu can go on", "no": "Stop here"}, tick=tick) == "yes"
+
+
 def wait_for_you(message: str, button: str = "Done") -> None:
     """Pause until you've done something yourself (log in, fix a field...)."""
     if _window():

@@ -36,7 +36,7 @@ export default function ApplyPreview({ info, rows, live }: { info: Partial<Previ
       </button>
       <div role="status" className={`px-3.5 pb-2.5 text-[14.5px] truncate ${info.state === 'sent' ? 'text-ok' : live ? 'text-accent' : 'text-mute'}`}>{status}</div>
       {open && <>
-        {pic && (
+        {pic && !(live && info.status === 'Your turn') && (
           <button onClick={() => setBig(true)} aria-label="Enlarge the page" className="block w-full border-t border-line bg-canvas cursor-zoom-in">
             <img src={pic} alt="The application page as Lulu sees it now" className="w-full h-[22rem] max-md:h-56 object-cover" />
           </button>)}

@@ -13,6 +13,7 @@ Start it from the Lulu icon, or:  python -m lulu.server
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import mimetypes
@@ -203,13 +204,16 @@ class Conversation:
                 PREVIEWS.pop(next(iter(PREVIEWS)), None)
         self.emit({"type": "preview", **update, **({"shot": time.time()} if picture else {})})
 
-    def ask(self, question: dict):
+    def ask(self, question: dict, tick=None):
+        """Blocks until answered. tick: called meanwhile, for work only this thread may do (the browser)."""
         if self.stop.is_set():
             return _declined(question.get("kind"))
         qid = f"q{secrets.token_hex(4)}"      # unique across chats and restarts
         slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind")}
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
+        while tick and not slot["done"].is_set():
+            tick()
         slot["done"].wait()
         self.pending.pop(qid, None)
         return slot["answer"]
@@ -563,7 +567,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, hit[1].read_bytes(), hit[0]["mime"]) if hit else \
                 self.send(404, {"error": "That document isn't here any more."})
         if url.path.startswith("/api/preview/"):        # the live picture of an application
-            pic = PREVIEWS.get(url.path.rsplit("/", 1)[1])
+            from . import takeover
+            pid = url.path.rsplit("/", 1)[1]
+            if "live" in q and (t := takeover.OPEN.get(pid)):
+                try:
+                    pic, n, focus = t.wait_frame(int(q["live"][0]))
+                except ValueError:
+                    return self.send(400, {"error": "bad frame"})
+                return self.send(200, {"n": n, "focus": focus, "image": base64.b64encode(pic).decode()})
+            if "live" in q:
+                return self.send(409, {"error": "closed"})
+            pic = PREVIEWS.get(pid)
             return self.send(200, pic, "image/jpeg") if pic else self.send(404, {"error": "That picture isn't kept."})
         if url.path in routes:
             return self.send(200, routes[url.path]())
@@ -636,6 +650,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ok else 409, {"ok": ok})
         if path == "/api/answer":
             return self.send(200, {"ok": SESSION.answer(str(b.get("id")), b.get("answer"))})
+        if path == "/api/browser":                      # the owner's clicks and keys on Lulu's browser: never logged
+            from . import takeover
+            t = takeover.OPEN.get(str(b.get("id")))
+            if not t:
+                return self.send(409, {"ok": False})
+            t.push(b.get("do"))
+            return self.send(200, {"ok": True})
         if path == "/api/job-login":                    # write-only: the password never comes back out
             from . import accounts
             try:

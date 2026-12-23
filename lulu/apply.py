@@ -19,11 +19,12 @@ import secrets
 import tempfile
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import accounts, answers as facts, confidential, forms, llm, printing, store, ui
+from . import accounts, answers as facts, confidential, display, forms, llm, printing, store, takeover, ui
 from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
@@ -31,9 +32,8 @@ DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submi
                   r"successfully (submitted|applied)|we('ve| have) received your|your application was", re.I)
 CLOSED = re.compile(r"no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
 GUARD = re.compile(r"security check|support id\b|incident id|access denied|request (unsuccessful|blocked)|checking (your|the) browser|just a moment|pardon our interruption|are you a (robot|human)", re.I)
-BLOCKED = ("the site shows a security check instead of the job: it takes Lulu's hidden browser for a bot. She doesn't try to get around that, "
-           "and trying again from here won't help. Open Lulu on your laptop and send her the same link there: she works in a window you can see, "
-           "and if the check comes up you can do it yourself")
+BLOCKED = ("the site shows a security check instead of the job, and Lulu doesn't get around those. Open the Lulu app and send her the link there: "
+           "she shows you the page and you do the check yourself")
 PEOPLE_ONLY = re.compile(r"\brobots? only|do not (enter|fill)\b.{0,60}\bhuman", re.I)      # a trap field: this step is meant for a person
 EXISTS = re.compile(r"already (exists?|registered|in use|have an account|been used)", re.I)
 
@@ -185,6 +185,7 @@ class Application:
         self.added: dict[str, int] = {}
         self.phone_ways: set[tuple[str, str]] = set()
         self.pid, self.shot_at = secrets.token_hex(8), 0.0
+        self.helped = False                             # the owner did a step in this browser
 
     # -- showing the owner what is happening
     def show(self, status: str = "", f: dict | None = None, row: dict | None = None, picture: bool = True, **more) -> None:
@@ -262,15 +263,30 @@ class Application:
     def past_guard(self) -> None:
         if self.guarded():
             self.show("The site is showing a security check")
-            if self.headless:
+            if self.headless and not ui.can_show_browser():
                 raise Stop(BLOCKED)
             self.person("the site shows a security check, which only you can do")
-            self.arrive()
+            self.arrive(10)
             if self.guarded():
-                raise Stop("the site's security check is still there")
+                raise Stop("the site still shows its security check, so it isn't letting this browser in. Apply to this one in your own browser")
+
+    def newest(self):
+        """The page to look at: a sign-in may open its own window and close it again."""
+        return self.ctx.pages[-1] if self.ctx.pages else self.page
 
     def person(self, why: str) -> None:
         """Hand one step to the owner (possible only where they can see the browser)."""
+        if ui.can_show_browser():                                  # in the app: her browser, in the owner's hands
+            self.show("Your turn")
+            with takeover.Takeover(self.pid, self.newest) as t:
+                ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, t.tick,
+                                  detail="This is Lulu's browser. Click and type in it as usual, then hand it back. What you type goes only to this page.")
+            if not ok:
+                raise Stop(f"{why}. You chose to stop here")
+            self.helped = True
+            self.page = self.newest()
+            self.settle(seconds=3)
+            return self.show("Going on from here")
         if self.headless:
             raise Stop(why)
         was = self.mark()
@@ -539,22 +555,29 @@ class Application:
     def submit(self, b: dict) -> str | None:
         """Ask, then press. Returns the outcome, or None if the page wants something fixed."""
         p = self.plan
-        if self.captcha():
+        had = self.captcha()
+        if had and not ui.can_show_browser():
             self.person("the form has a CAPTCHA, which only you can do")
         self.show("Ready to submit: check it, then decide")
         if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit", image=_screenshot(self.page)):
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
+        if had and ui.can_show_browser():                         # after the yes: a solved CAPTCHA expires in two minutes
+            self.person("the form has a CAPTCHA, which only you can do. Solve it, leave the Submit button to Lulu")
+            if DONE.search(self.text()[:8000]) and not forms.read(self.page):
+                return self.sent()                                # the owner pressed Submit after all
+            if any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                return None                                       # reloaded meanwhile: fill it again and ask again
+            b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"]), b)
         self.show("Submitting…", picture=False)
         forms.press(self.page, b)
         for _ in range(60):                                       # up to 15 s for the site to answer
             self.page.wait_for_timeout(250)
             try:
                 if DONE.search(self.text()[:8000]) and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
-                    track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; cover letter {self.cover.name if self.cover else 'none'}")
-                    self.show(f"{p.company} confirmed your application", state="sent")
-                    return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
-                if self.captcha():
+                    return self.sent()
+                if self.captcha() and not had:
+                    had = True
                     self.person("the site asked for a CAPTCHA after Submit, which only you can do")
                 if forms.problems(self.page) or b["text"] in [x["text"] for x in forms.buttons(self.page)] and any(f["required"] and not f["value"] for f in forms.read(self.page)):
                     return None
@@ -563,6 +586,12 @@ class Application:
             except Exception:                                     # mid-navigation
                 continue
         raise Stop("Submit was pressed but the site didn't confirm it. Check your email or the site before trying again")
+
+    def sent(self) -> str:
+        p = self.plan
+        track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; cover letter {self.cover.name if self.cover else 'none'}")
+        self.show(f"{p.company} confirmed your application", state="sent")
+        return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
 
     def run(self) -> str:
         page = self.page
@@ -603,11 +632,13 @@ class Application:
             if any(PEOPLE_ONLY.search(f["label"]) for f in fields):   # not hers to fill, and not to be dodged either
                 what = "sign in or create your account" if self.login_page(fields) else "fill in this page and go on"
                 self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
-                            + (". Open Lulu on your laptop and send her the same link there: you do that one step in the window she opens, and she fills in the rest" if self.headless else ", and Lulu fills in the rest"))
+                            + (", and Lulu fills in the rest" if not self.headless or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue
             if self.login_page(fields):
                 self.account(fields)
                 continue
+            if DONE.search(self.text()[:4000]) and not fields and self.helped:
+                return self.sent()                                # the owner pressed Submit while they had the browser
             if DONE.search(self.text()[:4000]) and not fields:
                 raise Stop("the site says an application was already received")
             here = self.page.url + "|" + "|".join(sorted(self.name(f) for f in fields))
@@ -674,10 +705,20 @@ def _run(url: str, answers: str, attached: str) -> str:
         pdf = resume.attached(attached) or resume.for_applications()
     except Exception as e:
         return f"Stopped before opening the form: your resume file couldn't be prepared ({e}). Nothing was filled or sent."
-    with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            str(BROWSER_PROFILE), channel=None if headless else PLAYWRIGHT_CHANNEL, headless=headless,
-            viewport={"width": 1280, "height": 900} if headless else None)
+    import os
+    with display.screen() if headless else nullcontext() as shown, sync_playwright() as p:
+        def browser(hidden: bool):
+            return p.chromium.launch_persistent_context(
+                str(BROWSER_PROFILE), channel=PLAYWRIGHT_CHANNEL if has_screen() else None, headless=hidden,
+                viewport={"width": 1280, "height": 900} if hidden or shown else None,
+                **({"env": {**os.environ, "DISPLAY": shown}} if shown else {}))
+        headless = headless and not shown
+        try:
+            ctx = browser(headless)
+        except Exception:
+            if not shown:
+                raise
+            headless, ctx = True, browser(True)                   # no window on the server's own screen: hidden, as before
         a = Application(ctx, url, headless, answers)
         a.resume = pdf
         out = ""

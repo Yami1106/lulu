@@ -56,17 +56,22 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **Live preview (`web/src/ApplyPreview.tsx`):** one card in the chat shows the page as it looks now, with the field
   just filled outlined, what Lulu is doing, and every answer with where it came from (`Application.show` →
   `ui.preview`). Answers are kept with the chat; pictures only in memory (`server.PREVIEWS`). Stop works mid-form.
-- **Sites that want a person (NVIDIA's Workday, 2026-12-22):** the hidden browser got a "Security Check" page instead
-  of the job, and the sign-in form has a "robots only" field. Lulu never disguises herself or dodges these
-  (`GUARD`, `PEOPLE_ONLY` in `apply.py`): on the server she says so and points to the laptop, where she works in a
-  visible window, the owner does that step, and she fills in the rest. Checked on the real site up to its sign-in form
-  (Apply → Apply Manually → Sign in with email); the pages after it are only tested on the practice Workday.
+- **Steps only a person may do** (security check, CAPTCHA, "robots only" sign-in, email code; NVIDIA's Workday,
+  2026-12-22): Lulu's browser appears live in the chat (`web/src/LiveBrowser.tsx`), the owner clicks and types in it,
+  presses "Done, Lulu can go on", and she continues. `lulu/takeover.py` plays the owner's clicks and keys on the page
+  (`/api/browser`, frames from `/api/preview/<id>?live=`); what is typed is never stored or logged. Lulu never solves,
+  disguises or dodges these herself (`GUARD`, `PEOPLE_ONLY` in `apply.py`). A CAPTCHA is asked for after the yes to submit.
+- **The server's browser** runs as an ordinary window on a virtual screen (`lulu/display.py`, needs `Xvfb`, which
+  `playwright install --with-deps chromium` in `setup_ubuntu.sh` installs; check with `which Xvfb`, else
+  `sudo apt install xvfb`). Without it the browser is hidden, as before, and the live view still works.
+  Not yet seen on the real server or past NVIDIA's sign-in. If a site still shows its check after the owner did it,
+  it doesn't accept this browser: apply there by hand.
 - She waits until a page is really drawn (`Application.arrive`), drops "concerns" that aren't (`real_concerns`), and
   uses a resume attached in the chat (`resume.attach`) unless it mentions protected work; then the clean copy, saying so.
 - **The chat model never speaks for `apply_to`:** "apply to <link>", "try again" and "upload my resume" run the tool in
   code (`router.application`), and its outcome is shown word for word. The small model had claimed it "integrated"
   the resume and asked the owner to upload it.
-- Practice ground: `tests/practice.py` has 11 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
+- Practice ground: `tests/practice.py` has 12 fake career sites (Greenhouse, Lever, Ashby, Workday, iCIMS, shadow
   DOM, CAPTCHA, sign-in menu, people-only sign-in, security check, slow page) and a fictional applicant. To teach her a new kind of form, add it there first.
   Test: `python -m tests.test_apply`. No real application has been submitted yet: watch the first few.
 

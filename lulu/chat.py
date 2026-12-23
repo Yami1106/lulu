@@ -119,7 +119,7 @@ def _application_reply(out: str, err: bool) -> str:
     """What the owner reads after apply_to: its own outcome, word for word."""
     if err:
         return f"The application stopped on an error: {out[:400]}\n\nSay \"try again\" to start it again."
-    finished = out.startswith(("Submitted", "Skipped", "Not submitted", "That posting")) or "on your laptop" in out
+    finished = out.startswith(("Submitted", "Skipped", "Not submitted", "That posting")) or "Lulu app" in out or "own browser" in out
     return out + ("" if finished else "\n\nSay \"try again\" and I'll start it again.")
 
 

@@ -6,6 +6,7 @@ import CallChip, { type CallChipIcon } from './rb/CallChip'
 import AgentGate from './rb/AgentGate'
 import ModelPicker from './ModelPicker'
 import ThoughtLine from './rb/ThoughtLine'
+import LiveBrowser from './LiveBrowser'
 import ApplyPreview from './ApplyPreview'
 import Typewriter from './Typewriter'
 import { Button, CopyButton, Icon, Kbd, Markdown, MOD } from './ui'
@@ -165,7 +166,7 @@ export function Approval({ item, onAnswer }: { item: Extract<ChatItem, { kind: '
           ))}
         </div>
       )}
-      {ask.kind === 'form' ? <FormAsk ask={ask} done={done} reply={reply} /> : <div className="flex gap-2 px-3.5 pb-3">
+      {ask.kind === 'browser' ? <LiveBrowser id={ask.browser ?? ''} done={done} onDone={ok => reply(ok ? 'yes' : 'no')} /> : ask.kind === 'form' ? <FormAsk ask={ask} done={done} reply={reply} /> : <div className="flex gap-2 px-3.5 pb-3">
         {ask.kind === 'multi' ? (<>
           <Button variant="primary" disabled={done || !picked.length} onClick={() => reply(picked.sort((a, b) => a - b))}>
             Apply {picked.length} selected</Button>

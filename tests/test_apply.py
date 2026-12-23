@@ -42,11 +42,11 @@ def test_rules():
     site = P.Site("people")
     with P.applicant() as log, mock.patch.object(apply.forms, "fill", side_effect=AssertionError("nothing is typed there")):
         out = apply.run(site.url)
-        assert "wants a person" in out and "laptop" in out and not any("job-site login" in c["q"] for c in log["confirm"]), out
+        assert "wants a person" in out and "Lulu app" in out and not any("job-site login" in c["q"] for c in log["confirm"]), out
     site = P.Site("guard")
     with P.applicant() as log, mock.patch.object(apply, "make_plan", side_effect=AssertionError("no plan from a security check")):
         out = apply.run(site.url)                      # said plainly, nothing made up about the job, no "try again"
-        assert "security check" in out and "laptop" in out and not log["confirm"], out
+        assert "security check" in out and "Lulu app" in out and not log["confirm"], out
     site = P.Site("workday")
     with P.applicant(login=False):                     # no login saved: says where to add it
         out = apply.run(site.url)
@@ -98,6 +98,40 @@ def test_login():
                           ("I forgot my password again, how do I reset the password for workday?", False), ("does the password field show up", False)]:
         out, hid = accounts.scrub(typed)
         assert hid == hidden and not any(w in out for w in ("Hunter-22x", "correcthorse", "Rob0ts!99")), (typed, out)
+
+
+def test_owner_helps_in_the_app():
+    """In the app the owner does the check, the sign-in and the CAPTCHA on Lulu's own page, and she does the rest."""
+    from lulu import takeover
+    acts = {"clicks": [], "asked": [], "pics": 0}
+
+    class App:                                         # stands in for the chat window
+        stop = None
+        def emit(self, e): pass
+        def preview(self, *a): pass
+        def ask(self, q, tick=None):
+            assert q["kind"] == "browser", q
+            acts["asked"].append(q["question"])
+            t = takeover.OPEN[q["browser"]]
+            tick()
+            acts["pics"] += t.frame[:2] == b"\xff\xd8"
+            if "security check" in q["question"]:
+                t.push([{"t": "down", "x": 200 / 1280, "y": 230 / 900}, {"t": "up", "x": 200 / 1280, "y": 230 / 900}, {"t": "evil", "js": "1"}])
+            tick(); tick()
+            return "yes"
+    site = P.Site("check")
+    with P.applicant() as log, mock.patch.object(ui, "_default", App()):
+        out = apply.run(site.url)
+        ok, wrong = P.score(P.SITES["lever"][2], site.sent[0] if site.sent else {})
+        assert out.startswith("Submitted") and not wrong and len(site.sent) == 1, (out, wrong)
+        assert len(acts["asked"]) == 2 and "security check" in acts["asked"][0] and "CAPTCHA" in acts["asked"][1] and acts["pics"] == 2, acts
+        assert not takeover.OPEN, "the browser is handed back"
+    site = P.Site("guard")                             # still blocked after the owner looked: said plainly
+    with P.applicant() as log, mock.patch.object(ui, "_default", App()):
+        out = apply.run(site.url)
+        assert "isn't letting this browser in" in out and not log["confirm"], out
+    good = takeover.clean([{"t": "click", "x": 5, "y": -1}, {"t": "key", "key": "F12"}, {"t": "key", "key": "Enter"}, {"t": "text", "text": 3}, "x", {"t": "down"}, {"t": "goto", "url": "x"}])
+    assert good == [{"t": "click", "x": 1.0, "y": 0.0}, {"t": "key", "key": "Enter"}] and takeover.clean("x") == []
 
 
 def test_concerns():
@@ -178,7 +212,7 @@ if __name__ == "__main__":
         with ThreadPoolExecutor(3) as ex:                  # one browser each, a few at a time
             for n, r in zip(names, ex.map(lambda n: subprocess.run([sys.executable, "-m", "tests.test_apply", n], capture_output=True, text=True), names)):
                 assert r.returncode == 0, (n, r.stderr[-1500:])
-        test_answers(); test_login(); test_concerns(); test_attached_resume(); test_preview(); test_pdf_without_a_desktop_browser(); test_told_when_resume_fails(); test_resume_is_clean(); test_rules()
+        test_answers(); test_login(); test_owner_helps_in_the_app(); test_concerns(); test_attached_resume(); test_preview(); test_pdf_without_a_desktop_browser(); test_told_when_resume_fails(); test_resume_is_clean(); test_rules()
         print(f"apply ok: {len(names)} kinds of career site filled and submitted with every field right; nothing sent without a yes; "
               "declarations, CAPTCHAs and unknown sites handed over; login encrypted and never shown; protected work kept out of the resume")
 # Cups_Y1106

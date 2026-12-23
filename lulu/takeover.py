@@ -1,0 +1,120 @@
+"""The owner's hands on Lulu's browser, from inside the app (a CAPTCHA, a sign-in, a code).
+
+While Lulu waits, the app shows the page live and sends the owner's own clicks and keys here; the
+thread that owns the browser plays them on the page. Lulu adds nothing of her own meanwhile. What is
+typed goes straight to the page: it is never put in the chat, a log or a file.
+"""
+from __future__ import annotations
+
+import queue
+import threading
+import time
+
+KEYS = {"Enter", "Tab", "Shift+Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+        "Home", "End", "PageUp", "PageDown", "Control+a"}
+OPEN: dict[str, "Takeover"] = {}         # application id -> the owner has the browser now
+
+_FOCUS = """() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (!e) return ''; if (e.tagName === 'IFRAME') return 'frame'; if (e.type === 'password') return 'password';
+  return e.isContentEditable || e.tagName === 'TEXTAREA' || e.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|file|image|reset|range|color)$/.test(e.type) ? 'text' : ''; }"""
+
+
+def clean(acts) -> list[dict]:
+    """Only the few things a hand can do, with sane values; anything else from the app is dropped."""
+    out = []
+    for a in acts if isinstance(acts, list) else []:
+        t = a.get("t") if isinstance(a, dict) else None
+        try:
+            if t in ("down", "move", "up", "click"):
+                out.append({"t": t, "x": min(1.0, max(0.0, float(a["x"]))), "y": min(1.0, max(0.0, float(a["y"])))})
+            elif t == "wheel":
+                out.append({"t": t, "dy": min(2000.0, max(-2000.0, float(a["dy"])))})
+            elif t == "text" and isinstance(a.get("text"), str) and a["text"]:
+                out.append({"t": t, "text": a["text"][:2000]})
+            elif t == "key" and a.get("key") in KEYS:
+                out.append({"t": t, "key": a["key"]})
+            elif t in ("reload", "back"):
+                out.append({"t": t})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out[:200]
+
+
+class Takeover:
+    def __init__(self, pid: str, page_of):
+        self.pid, self.page_of = pid, page_of          # page_of(): the newest page (a sign-in may open its own)
+        self.todo: queue.Queue = queue.Queue(maxsize=2000)
+        self.cond = threading.Condition()
+        self.frame, self.n, self.focus, self.shot_at = b"", 0, "", 0.0
+
+    def __enter__(self):
+        OPEN[self.pid] = self
+        return self
+
+    def __exit__(self, *_):
+        OPEN.pop(self.pid, None)
+        with self.cond:
+            self.cond.notify_all()
+
+    # -- called by the app's requests
+    def push(self, acts) -> None:
+        for a in clean(acts):
+            try:
+                self.todo.put_nowait(a)
+            except queue.Full:
+                return
+
+    def wait_frame(self, after: int, timeout: float = 10) -> tuple[bytes, int, str]:
+        with self.cond:
+            self.cond.wait_for(lambda: self.n != after or self.pid not in OPEN, timeout)
+            return self.frame, self.n, self.focus
+
+    # -- called again and again by the thread that owns the browser
+    def tick(self) -> None:
+        page, did = self.page_of(), False
+        while not self.todo.empty():
+            a = self.todo.get_nowait()
+            if a["t"] == "move" and not self.todo.empty() and self.todo.queue[0]["t"] == "move":
+                continue                                  # only the newest of several moves
+            did = True
+            try:
+                self.play(page, a)
+            except Exception:                             # the page went away under the click
+                page = self.page_of()
+        try:
+            if did or time.time() - self.shot_at > 0.5:
+                pic, focus = page.screenshot(type="jpeg", quality=60, scale="css", timeout=4000), page.evaluate(_FOCUS)
+                self.shot_at = time.time()
+                with self.cond:
+                    if pic != self.frame or focus != self.focus:
+                        self.frame, self.focus, self.n = pic, focus, self.n + 1
+                        self.cond.notify_all()
+            page.wait_for_timeout(40)
+        except Exception:                                 # mid-navigation
+            time.sleep(0.1)
+
+    @staticmethod
+    def play(page, a: dict) -> None:
+        t = a["t"]
+        if t in ("down", "move", "up", "click"):
+            w, h = page.evaluate("[innerWidth, innerHeight]")
+            x, y = a["x"] * w, a["y"] * h
+            if t == "click":
+                page.mouse.click(x, y)
+            else:
+                page.mouse.move(x, y)
+                if t != "move":
+                    getattr(page.mouse, t)()
+        elif t == "wheel":
+            page.mouse.wheel(0, a["dy"])
+        elif t == "text":
+            page.keyboard.insert_text(a["text"]) if len(a["text"]) > 1 else page.keyboard.type(a["text"])
+        elif t == "key":
+            page.keyboard.press(a["key"])
+        elif t == "reload":
+            page.reload(wait_until="commit", timeout=20000)
+        elif t == "back":
+            page.go_back(wait_until="commit", timeout=20000)
+
+
+# Cups_Y1106
