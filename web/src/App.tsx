@@ -104,7 +104,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           <ChatStream lulu={lulu} />
           <Composer ref={composer} lulu={lulu} compact={!isDesktop} />
         </div>
-        <aside className="w-[280px] shrink-0 border-l border-line bg-surface/80 backdrop-blur-md overflow-y-auto max-[1100px]:hidden">
+        <aside data-docked-hide className="w-[280px] shrink-0 border-l border-line bg-surface/80 backdrop-blur-md overflow-y-auto max-[1100px]:hidden">
           <div className="h-12 flex items-center px-3 border-b border-line text-[15px] font-semibold">Tasks & approvals</div>
           <TasksPanel lulu={lulu} onReview={review} />
         </aside>
@@ -129,7 +129,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
   return (
     <div className="h-full flex max-md:flex-col">
       {/* Desktop: the sidebar is always there. */}
-      <aside className="w-[260px] shrink-0 border-r border-line bg-surface/80 backdrop-blur-md max-md:hidden">
+      <aside data-docked-hide className="w-[260px] shrink-0 border-r border-line bg-surface/80 backdrop-blur-md max-md:hidden">
         <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} />
       </aside>
 

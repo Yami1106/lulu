@@ -111,3 +111,5 @@
 
 /* Lulu's browser docked on the right (LiveBrowser.tsx): the app makes room for it, like the desktop app's browser pane */
 html.browser-docked #root { padding-right: var(--browser-pane); transition: padding-right 150ms ease; }
+/* two clear columns while it's docked: the menu and the tasks column step aside ("In chat" brings them back) */
+html.browser-docked [data-docked-hide] { display: none; }

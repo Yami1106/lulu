@@ -9,7 +9,7 @@ const KEYS = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'ArrowLeft', 'Arrow
 const touch = () => matchMedia('(pointer: coarse)').matches
 const wide = () => matchMedia('(min-width: 1024px)').matches
 type Where = 'chat' | 'pane' | 'full'
-const PANE = 'min(52vw, 960px)'
+const PANE = 'max(420px, min(62vw, calc(100vw - 480px)))'   // the chat keeps ~480px beside it
 
 /** Lulu's browser, live, in your hands: for a CAPTCHA, a sign-in or a code. Like the desktop app's browser:
  * docked on the right with an address bar (wide screens), full screen on a phone, or kept in the chat. */

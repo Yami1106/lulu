@@ -84,7 +84,7 @@ class Takeover:
                 page = self.page_of()
         try:
             if did or time.time() - self.shot_at > 0.5:
-                pic, focus = page.screenshot(type="jpeg", quality=60, scale="css", timeout=4000), page.evaluate(_FOCUS)
+                pic, focus = page.screenshot(type="jpeg", quality=80, scale="device", timeout=4000), page.evaluate(_FOCUS)
                 self.url = page.url
                 self.shot_at = time.time()
                 with self.cond:

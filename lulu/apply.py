@@ -699,9 +699,9 @@ def track(p: Plan, url: str, status: str, notes: str = "") -> None:
 def _screenshot(page) -> str:
     """The page as a data: URL for the approval card (whole page if it isn't huge)."""
     import base64
-    shot = page.screenshot(full_page=True, type="jpeg", quality=45)
+    shot = page.screenshot(full_page=True, type="jpeg", quality=60)
     if len(shot) > 700_000:
-        shot = page.screenshot(type="jpeg", quality=45)
+        shot = page.screenshot(type="jpeg", quality=60)
     return "data:image/jpeg;base64," + base64.b64encode(shot).decode()
 
 
@@ -743,6 +743,7 @@ def _run(url: str, answers: str, attached: str) -> str:
             return p.chromium.launch_persistent_context(
                 str(BROWSER_PROFILE), channel=PLAYWRIGHT_CHANNEL if has_screen() else None, headless=hidden,
                 viewport={"width": 1280, "height": 900} if hidden or shown else None,
+                device_scale_factor=1.5 if hidden or shown else None,       # sharp text in the app's live view
                 **({"env": {**os.environ, "DISPLAY": shown}} if shown else {}))
         headless = headless and not shown
         try:
