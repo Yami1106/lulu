@@ -465,7 +465,8 @@ Changes are made on the main laptop (or anywhere), committed, and pushed to `mai
 picks them up by itself: `lulu-update.timer` runs `server/update.sh` every 5 minutes, which
 
 1. fetches `origin/main` and does nothing if there's no new commit;
-2. waits if Lulu is busy with a task (tries again 5 minutes later);
+2. waits if Lulu is busy with a task (tries again 5 minutes later), but for at most 30 minutes
+   (`MAX_BUSY_WAIT`): after that it updates anyway and sends a low-priority phone note;
 3. fast-forwards, reinstalls Python packages if `requirements.txt` changed, rebuilds the app if
    `web/` changed, and checks that Lulu imports and the vault tests pass;
 4. restarts `lulu.service` and checks it came back up;
