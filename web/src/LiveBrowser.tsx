@@ -92,7 +92,7 @@ export default function LiveBrowser({ id, done, onDone, watch = false, onClose, 
               onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setAddr(null) }} placeholder="Type an address or search"
               className="flex-1 min-w-0 bg-transparent outline-none text-ink" />
           : <button type="button" disabled={!free} onClick={() => setAddr(frame?.url && frame.url !== 'about:blank' ? frame.url : '')} className="truncate text-left flex-1 min-w-0 disabled:cursor-default">
-              <span className="text-ink">{site?.host || (free ? 'Type an address or search' : 'Opening…')}</span><span className="text-faint">{site?.rest !== '/' ? site?.rest : ''}</span></button>}
+              <span className="text-ink">{site?.host || (free ? 'Type an address or search' : 'Opening…')}</span><span className="text-faint">{site?.host && site.rest !== '/' ? site.rest : ''}</span></button>}
       </form>
       {wide() && !floating && <button title={where === 'pane' ? 'Put it back in the chat' : 'Open beside the chat'} onClick={() => setWhere(w => w === 'pane' ? 'chat' : 'pane')}
         className="h-8 px-2 rounded-md text-[13px] text-mute hover:text-ink hover:bg-raised">{where === 'pane' ? 'In chat' : 'Beside chat'}</button>}
