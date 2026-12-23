@@ -24,7 +24,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import accounts, answers as facts, confidential, display, forms, llm, printing, store, takeover, ui
+from . import accounts, answers as facts, confidential, display, forms, llm, printing, store, takeover, ui, ways
 from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
@@ -187,6 +187,7 @@ class Application:
         self.pid, self.shot_at = secrets.token_hex(8), 0.0
         self.helped = False                             # the owner did a step in this browser
         self.coded = False                              # this page has its own country-code box
+        self.ways_tried: dict[str, set] = {}            # page -> buttons tried by find_way
         self.live = takeover.Takeover(self.pid, self.newest)  # "Show browser" in the app, any time during the run
 
     # -- showing the owner what is happening
@@ -316,6 +317,8 @@ class Application:
                         return bool(fs) and not self.login_page(fs) and not any(PEOPLE_ONLY.search(f["label"]) for f in fs)
                     except Exception:
                         return None
+            url, was = self.page.url, self.mark()
+            self.live.clicks.clear()
             try:
                 ok = ui.your_turn(f"{why[0].upper()}{why[1:]}", self.pid, tick,
                                   detail="This is Lulu's browser. Click and type in it as usual, then hand it back. What you type goes only to this page.")
@@ -326,6 +329,8 @@ class Application:
             self.helped = True
             self.page = self.newest()
             self.settle(seconds=3)
+            if not login and self.live.clicks and self.mark() != was:   # what the owner pressed to get on: learned
+                ways.learn(url, self.live.clicks[-1], "you")
             return self.show("Going on from here")
         if self.nobody_can_help():
             raise Stop(why)
@@ -608,6 +613,26 @@ class Application:
         forms.press(self.page, b)
         self.settle(was)
 
+    def find_way(self, fields: list[dict], here: str) -> dict | None:
+        """What worked on this site before, else her model's reading of the page (lulu/ways.py).
+        Each button is tried once per page, so a wrong guess can't loop."""
+        tried = self.ways_tried.setdefault(here, set())
+        btns = forms.buttons(self.page)
+        w = ways.recall(self.page.url, btns, tried)
+        if not w:
+            self.show("Working out how to go on")
+            w = ways.guess(self.page.url, self.text(), btns, fields, tried)
+        if w:
+            tried.add(ways._n(w["text"]))
+        return w
+
+    def go_learning(self, w: dict) -> None:
+        was, url = self.mark(), self.page.url
+        self.show(f"Going on: {w['text'][:40]} ({'learned on this site' if w['way'] == 'remembered' else 'worked out from the page'})", picture=False)
+        self.go(w)
+        if self.mark() != was:                                   # it moved the page: next time it's known
+            ways.learn(url, w["text"], "Lulu")
+
     def next_button(self, fields: list[dict]) -> dict | None:
         bs = [b for b in forms.buttons(self.page) if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
         real = [f for f in fields if f["kind"] != "search"]
@@ -730,6 +755,9 @@ class Application:
             here = self.page.url + "|" + "|".join(sorted(self.name(f) for f in fields))
             seen[here] = seen.get(here, 0) + 1
             if seen[here] > 6 or seen[here] > 3 and not self.phone_ways:
+                if (w := self.find_way(fields, here)):           # learned or worked out, before asking the owner
+                    self.go_learning(w)
+                    continue
                 self.person("this page keeps coming back: " + ("; ".join(forms.problems(self.page))[:300] or "Lulu can't get past it"))
             b = self.next_button(fields)
             if fields and (not b or b["does"] != "apply"):
@@ -739,6 +767,9 @@ class Application:
             if not b and here not in waited:                     # still drawing? give it time once per page
                 waited.add(here)                                 # (Workday keeps one address for every page)
                 self.arrive(12)
+                continue
+            if not b and (w := self.find_way(fields, here)):    # no rule fits this site's wording: learn it
+                self.go_learning(w)
                 continue
             if not b:
                 self.person("Lulu couldn't find the application form or the button to go on")

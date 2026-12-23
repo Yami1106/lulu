@@ -154,6 +154,35 @@ def test_workday_bits():
     print("workday ok: a chosen pick-list item counts as filled; no second +1 beside a country-code box; & reads as 'and'")
 
 
+def test_ways():
+    """Unknown button wording: what moved a site on is remembered (Lulu's or the owner's click); risky buttons never chosen."""
+    from playwright.sync_api import sync_playwright
+    from lulu import ways, takeover
+    mem = {}
+    with mock.patch.object(ways.store, "load", lambda n, d=None: mem.get(n, d)), mock.patch.object(ways.store, "save", lambda n, o: mem.__setitem__(n, o)):
+        btns = [{"text": "Sign in with Google", "does": "social"}, {"text": "Submit application", "does": "submit"},
+                {"text": "Search for Jobs", "does": ""}, {"text": "Let's get going", "does": ""}]
+        assert [b["text"] for b in btns if ways.usable(b)] == ["Let's get going"]
+        assert ways.recall("https://jobs.acme.test/x", btns) is None
+        ways.learn("https://jobs.acme.test/a", "Let's get going", "you")
+        ways.learn("https://jobs.acme.test/a", "Submit application", "you")          # never learned
+        assert ways.recall("https://jobs.acme.test/other", btns)["text"] == "Let's get going"
+        assert ways.recall("https://other.test/", btns) is None, "per site"
+        assert ways.recall("https://jobs.acme.test/x", btns, {"let s get going"}) is None, "tried once per page"
+        assert [w["text"] for w in mem["site_ways"]["jobs.acme.test"]] == ["Let's get going"]
+    with sync_playwright() as p:
+        b = p.chromium.launch(); page = b.new_page(viewport={"width": 800, "height": 600})
+        page.set_content("<button style='position:fixed;left:0;top:0;width:800px;height:600px'>Let's  get going</button>")
+        t = takeover.Takeover("c1", lambda: page)
+        with t:
+            t.hands = True
+            t.push([{"t": "click", "x": 0.5, "y": 0.5}])
+            t.tick()
+            assert t.clicks == ["Let's get going"], t.clicks
+        b.close()
+    print("ways ok: unknown wording worked out once, then remembered per site (Lulu's or your click); never submit, social or back")
+
+
 def test_go_on_after_sign_in():
     from lulu import server
     assert aside.done_saying("ive logged in start filling the form now") and aside.done_saying("done")
@@ -218,7 +247,7 @@ def test_hand():
 
 
 def main():
-    test_hand(); test_blocks(); test_workday_bits(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
+    test_hand(); test_blocks(); test_workday_bits(); test_ways(); test_go_on_after_sign_in(); test_free_browser(); test_watch_browser(); test_login_in_chat(); test_questions_while_busy(); test_server_side_and_queue(); test_ranges()
     print("ALL ASIDE TESTS PASSED")
 
 

@@ -79,6 +79,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   browser profile keeps them signed in afterwards. Never fill around that box.
 - **Workday pick lists** say what's chosen only to screen readers ("1 item selected, United States of America (+1)"):
   `forms.picked` reads that as the value. With a country-code box on the page the phone goes in as 10 digits.
+- **Learning the way forward** (`lulu/ways.py`, 2026-12-23): no rule per site's wording. When the rules find no
+  button, or a page keeps coming back, Lulu presses what moved this same site on before (store `site_ways`, per
+  host), else her model (local, `private=True`) reads the page's buttons and picks one; whatever moves the page is
+  remembered. When she hands the browser over, the label of the owner's last click (`Takeover.clicks`, labels
+  only) is learned if it moved the page (not on sign-in steps). Never chosen or learned: submit, social sign-in,
+  create account, back/delete, site menus. Each button is tried once per page.
 - **Workday My Experience** (checked on NVIDIA's real page, 2026-12-23): "Search" boxes (`data-uxi-widget-type=selectinput`:
   Field of Study) are combos: type, Enter, wait for the results to replace the A-Z list (`unlike=`), and with one
   result Workday picks it on Enter. Chosen chips (`selectedItemList`) carry role=option and are never read as a list.

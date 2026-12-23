@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lulu import accounts, answers, apply, library, resume, store, ui, vault
+from lulu import accounts, answers, apply, library, resume, store, ui, vault, ways
 
 LOGIN = {"email": "alex.chen@example.test", "password": "Practice-Only-1!"}
 PROFILE = {
@@ -185,6 +185,8 @@ SITES = {   # name: (first page, form page, right answers)
     "lever": (posting("Acme", "/form"), LEVER, LEVER_KEY),
     "ashby": (posting("Acme", "/form"), ASHBY, ASHBY_KEY),
     "workday": (posting("Acme", "/form"), WORKDAY, WORKDAY_KEY),
+    # wording no rule knows: worked out from the page, then remembered for the site (lulu/ways.py)
+    "learn": (html("<h1>Perception Intern</h1><p>Acme is hiring a perception intern in Boston.</p><a href='#about'>About us</a> <a href='/form'>Let's get going</a>"), GREENHOUSE, GREENHOUSE_KEY),
     "icims": (posting("Acme", "/form", "target=_blank"), html("<h1>Acme careers</h1><iframe src='/inner' width=900 height=700></iframe>"), ICIMS_KEY),
     "shadow": (posting("Acme", "/form"), SHADOW, SHADOW_KEY),
     "captcha": (posting("Acme", "/form"), CAPTCHA, None),
@@ -270,7 +272,8 @@ def applicant(approve=True, login=True, answer=True):
                 (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "passphrase", lambda ask=False: "practice passphrase"),
-                (ui, "confirm", confirm), (ui, "form", form), (ui, "say", log["said"].append), (ui, "preview", preview)]:
+                (ui, "confirm", confirm), (ui, "form", form), (ui, "say", log["said"].append), (ui, "preview", preview),
+                (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))
         if login:
             accounts.save(**LOGIN)
@@ -297,6 +300,8 @@ def main(names):
             print("     ✗", w)
         if site.bad:
             print("     ✗ pressed a social sign-in")
+        if n == "learn" and not any(w["text"] == "Let's get going" for ws in (log["mem"].get("site_ways") or {}).values() for w in ws):
+            print("     ✗ didn't remember the button that worked")
     print(f"TOTAL {right}/{total}")
 
 

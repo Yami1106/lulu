@@ -58,6 +58,7 @@ class Takeover:
         self.cast, self.cast_page, self.cast_ok = None, None, True   # Chromium's own frame stream (see _cast)
         self.cast_at, self.sharp, self.base, self.held, self.quiet = 0.0, True, b"", None, 0.0   # sharp when still
         self.focus_at = 0.0
+        self.clicks: list[str] = []                       # labels of buttons the owner pressed (lulu/ways.py learns them)
 
     def __enter__(self):
         OPEN[self.pid] = self
@@ -104,6 +105,8 @@ class Takeover:
                 continue                                  # only the newest of several moves
             did = True
             try:
+                if a["t"] in ("down", "click") and self.hands:
+                    self._note_click(page, a)
                 self.play(page, a)
             except Exception:                             # the page went away under the click
                 page = self.page_of()
@@ -134,6 +137,17 @@ class Takeover:
             page.wait_for_timeout(15 if self.cast else 40)
         except Exception:                                 # mid-navigation
             time.sleep(0.1)
+
+    def _note_click(self, page, a: dict) -> None:
+        """The label of the button under the owner's click (a label only: never what they type)."""
+        try:
+            w, h = page.evaluate("[innerWidth, innerHeight]")
+            t = page.evaluate(r"""([x, y]) => { const e = document.elementFromPoint(x, y)?.closest('button,a,[role=button],input[type=submit],input[type=button]');
+              return e ? (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80) : '' }""", [a["x"] * w, a["y"] * h])
+            if t:
+                self.clicks = (self.clicks + [t])[-20:]
+        except Exception:
+            pass
 
     def _put(self, pic: bytes, focus: str) -> None:
         with self.cond:
