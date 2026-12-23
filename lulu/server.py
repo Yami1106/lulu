@@ -18,6 +18,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -36,6 +37,18 @@ from .config import DATA, DIGESTS, EDGE
 
 PORT = 8765
 WEB = Path(__file__).with_name("webdist")      # built React app (npm run build in /web)
+
+
+def _app_version() -> str:
+    """The name of the app's built script: a window showing another one reloads itself."""
+    try:
+        m = re.search(r"assets/(index-[\w-]+)\.js", (WEB / "index.html").read_text(encoding="utf-8"))
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+APP = _app_version()                            # fixed at start: the updater builds first, then restarts
 LOG = DATA / "lulu_window.log"
 DEVICES = DATA / "devices.json"
 TOKEN_FILE = DATA / ".runtime_token"   # lets `lulu pair` talk to this server; owner-only file
@@ -555,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                 ctx = c.lulu.context()
             except Exception:
                 ctx = None
-            return self.send(200, {"events": evs, "busy": c.busy, "epoch": c.epoch, "working": SESSION.working(),
+            return self.send(200, {"events": evs, "busy": c.busy, "epoch": c.epoch, "app": APP, "working": SESSION.working(),
                                    "stopping": c.busy and c.stop.is_set(), "context": ctx})
         if url.path == "/api/devices" and self.is_local():
             return self.send(200, {"devices": [{k: v for k, v in d.items() if k != "hash"}

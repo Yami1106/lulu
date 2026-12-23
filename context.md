@@ -56,6 +56,9 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **Live preview (`web/src/ApplyPreview.tsx`):** one card in the chat shows the page as it looks now, with the field
   just filled outlined, what Lulu is doing, and every answer with where it came from (`Application.show` →
   `ui.preview`). Answers are kept with the chat; pictures only in memory (`server.PREVIEWS`). Stop works mid-form.
+- **The desktop icon and the phone show the server's app**, so an update appears there once the server has rebuilt and
+  restarted. A plain `git pull` on the server does neither; the updater notices (`data/.built_version`) and finishes
+  the job within 5 minutes, or at once with `sudo systemctl start lulu-update`. Open windows reload by themselves.
 - **Steps only a person may do** (security check, CAPTCHA, "robots only" sign-in, email code; NVIDIA's Workday,
   2026-12-22): Lulu's browser appears live in the chat (`web/src/LiveBrowser.tsx`), the owner clicks and types in it,
   presses "Done, Lulu can go on", and she continues. `lulu/takeover.py` plays the owner's clicks and keys on the page
@@ -464,7 +467,8 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 Changes are made on the main laptop (or anywhere), committed, and pushed to `main`. The server
 picks them up by itself: `lulu-update.timer` runs `server/update.sh` every 5 minutes, which
 
-1. fetches `origin/main` and does nothing if there's no new commit;
+1. fetches `origin/main` and does nothing if that version is already built and running (`data/.built_version`; a manual
+   `git pull` alone doesn't count);
 2. waits if Lulu is busy with a task (tries again 5 minutes later), but for at most 30 minutes
    (`MAX_BUSY_WAIT`): after that it updates anyway and sends a low-priority phone note;
 3. fast-forwards, reinstalls Python packages if `requirements.txt` changed, rebuilds the app if

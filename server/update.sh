@@ -30,9 +30,14 @@ ensure_private() {
 ensure_private
 
 git fetch -q origin main || { log "Couldn't reach GitHub; will try again later."; exit 0; }
-OLD="$(git rev-parse HEAD)"
+HERE="$(git rev-parse HEAD)"
 NEW="$(git rev-parse origin/main)"
-[ "$OLD" = "$NEW" ] && exit 0
+# What Lulu was last built from and restarted with. A `git pull` by hand moves the code, not this.
+BUILT_FILE="data/.built_version"
+BUILT="$(cat "$BUILT_FILE" 2>/dev/null || true)"
+git cat-file -e "${BUILT:-none}^{commit}" 2>/dev/null || BUILT=""
+[ "$HERE" = "$NEW" ] && [ "$BUILT" = "$NEW" ] && exit 0
+OLD="${BUILT:-$HERE}"
 
 # Remember problem versions so a broken commit is tried, and reported, only once.
 STATE="data/.update_state"; mkdir -p data
@@ -45,7 +50,7 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   seen_before skipped || { notify "Lulu update skipped: the server's copy has uncommitted edits." low; remember skipped; }
   exit 0
 fi
-if ! git merge-base --is-ancestor "$OLD" "$NEW"; then
+if ! git merge-base --is-ancestor "$HERE" "$NEW"; then
   log "GitHub's main isn't a fast-forward of this copy; not updating."
   seen_before diverged || { notify "Lulu update skipped: the server's copy and GitHub have diverged." high; remember diverged; }
   exit 0
@@ -79,6 +84,8 @@ if ! node_ok; then
 fi
 
 CHANGED="$(git diff --name-only "$OLD" "$NEW")"
+[ -n "$BUILT" ] || CHANGED="$CHANGED
+$(git ls-files requirements.txt web)"     # not known what is running: build it all once
 changed() { grep -qE "$1" <<<"$CHANGED"; }
 
 build() {   # rebuild whatever the change touched; returns non-zero on failure
@@ -95,7 +102,7 @@ rollback() {
   log "Rolling back to ${OLD:0:7}: $1"
   git reset -q --hard "$OLD"
   remember bad
-  build >/dev/null 2>&1 || true
+  build >/dev/null 2>&1 && echo "$OLD" > "$BUILT_FILE"
   sudo -n systemctl restart lulu.service || true
   notify "Lulu update ${NEW:0:7} failed ($1). Kept the previous version ${OLD:0:7}." high
   exit 1
@@ -107,6 +114,7 @@ build || rollback "build or checks failed"
 sudo -n systemctl restart lulu.service || rollback "couldn't restart the service"
 sleep 6
 systemctl is-active --quiet lulu.service || rollback "Lulu didn't come back up"
+echo "$NEW" > "$BUILT_FILE"
 
 if changed '^server/(lulu.*\.(service|timer)|setup_ubuntu\.sh)$'; then
   notify "Lulu updated to ${NEW:0:7}. Server setup files changed: run 'bash server/setup_ubuntu.sh' on the server once." high

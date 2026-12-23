@@ -17,6 +17,15 @@ export type Context = { used: number; limit: number; model: string; local: boole
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+/** After an update the server runs a newer app than this window: load it, unless something is typed here. */
+function reloadIfUpdated(app?: string) {
+  const mine = document.querySelector<HTMLScriptElement>('script[type=module][src*="/assets/index-"]')?.src.match(/assets\/(index-[\w-]+)\.js/)?.[1]
+  if (!app || !mine || app === mine || sessionStorage.getItem('lulu-reloaded') === app) return
+  if ([...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input')].some(e => e.value && !['checkbox', 'radio', 'file'].includes(e.type))) return
+  sessionStorage.setItem('lulu-reloaded', app)         // once per version, never in a loop
+  location.reload()
+}
+
 /** Live connection to Lulu: long-polls the event stream and derives chat, tasks and approvals. */
 export function useLulu(onUnpaired: () => void) {
   const [events, setEvents] = useState<LuluEvent[]>([])
@@ -35,7 +44,7 @@ export function useLulu(onUnpaired: () => void) {
     ;(async () => {
       while (alive) {
         try {
-          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; stopping: boolean; context?: Context | null; working?: Record<string, 'working' | 'waiting'> }>(
+          const r = await api<{ events: LuluEvent[]; busy: boolean; epoch: string; app?: string; stopping: boolean; context?: Context | null; working?: Record<string, 'working' | 'waiting'> }>(
             `/api/events?since=${seq.current}&epoch=${epoch.current ?? ''}`, undefined, ctrl.signal)
           if (!alive) break
           if (epoch.current !== null && r.epoch !== epoch.current) {   // another chat is on screen: r holds all of it
@@ -47,6 +56,7 @@ export function useLulu(onUnpaired: () => void) {
             seq.current = r.events[r.events.length - 1].seq + 1
             setEvents(prev => [...prev, ...r.events])
           }
+          if (!r.busy) reloadIfUpdated(r.app)
           setBusy(r.busy); setStopping(r.stopping); setOnline(true); setLoaded(true); setContext(r.context ?? null)
         } catch (e) {
           if (!alive) break
