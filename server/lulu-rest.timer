@@ -1,0 +1,10 @@
+# Starts lulu-rest.service each night; it waits for the training to finish before doing anything.
+[Unit]
+Description=Lulu nightly rest
+
+[Timer]
+OnCalendar=*-*-* 01:05:00
+
+[Install]
+WantedBy=timers.target
+# Cups_Y1106

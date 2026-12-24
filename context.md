@@ -92,6 +92,14 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   "Home Cellular" = Mobile, same (+1), same phone digits) is left alone. `ways.usable` never picks dropdowns,
   policy/menu links or links to another site, nothing is learned that left the site, and a page that comes back
   only because required answers are missing goes to the owner, not to the fallback.
+- **Nightly rest** (2026-12-24, opt-in with `bash server/setup_rest.sh`): `lulu-rest.timer` starts
+  `server/lulu-rest.sh` at 01:05 as the owner. It waits while `ml/style/retrain.py` runs, and until 05:00
+  if no retrain happened yet tonight, then warns (phone push + desktop), waits 10 minutes and calls
+  `sudo -n /usr/local/sbin/lulu-poweroff 10800` (root-owned copy of `server/lulu-poweroff.sh`, the only
+  sudoers entry; it sets the RTC alarm with `rtcwake -m no` and powers off). It skips the night if Lulu is
+  busy, if `data/.stay_on` exists, or if it's past 10:00. GNOME's idle-delay is 0 here, so session idleness
+  can't tell whether someone is using the laptop; the warning is the safeguard. Waking from off needs the
+  BIOS to honour RTC alarms (on AC power). `lulu-daily.timer` is Persistent, so a missed 07:30 run catches up.
 - **One docked browser**: several views can be open (Show browser, a hand-over card); only the newest is drawn on
   the right, the others show "Show it on the right" (`docked`/`docks` in `LiveBrowser.tsx`).
 - **Workday My Experience** (checked on NVIDIA's real page, 2026-12-23): "Search" boxes (`data-uxi-widget-type=selectinput`:
@@ -558,6 +566,8 @@ The always-on server (Ubuntu 24.04, ASUS Vivobook, RTX 4050 Laptop GPU, NVIDIA d
 | `systemctl list-timers lulu-daily.timer` | When the next daily run is |
 | `journalctl -u lulu-update -n 30` | What auto-update did recently |
 | `systemctl list-timers lulu-update.timer` | When it next checks GitHub |
+| `bash server/setup_rest.sh` / `--off` | Nightly rest on/off: power off after the night's training, back on 3 h later |
+| `touch ~/lulu/data/.stay_on` | Keep the laptop on tonight (rest skips once) |
 | `cd ~/lulu && git pull && bash server/setup_ubuntu.sh` | Manual update (also needed after setup/systemd files change) |
 | `lulu notify "test"` | Send a test alert to your phone |
 | `lulu vault push` | Lock this machine's latest memory into the vault (then commit + push `vault/`) |

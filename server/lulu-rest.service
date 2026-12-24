@@ -1,0 +1,15 @@
+# Switch the laptop off once tonight's training is done, and back on 3 hours later (lulu-rest.sh).
+[Unit]
+Description=Lulu nightly rest (power off after training, wake 3 hours later)
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+Environment=VENV=__VENV__
+Environment=HOME=__HOME__
+ExecStart=/bin/bash __DIR__/server/lulu-rest.sh
+# The vault passphrase lets it send the phone warning (push keys live in the vault).
+LoadCredential=vault_passphrase:/etc/lulu/vault_passphrase
+TimeoutStartSec=10h
+# Cups_Y1106
