@@ -320,6 +320,15 @@ def learn_crew(data: list, test: list, log=print) -> dict:
 
 
 # ---------------------------------------------------------------- new wordings from the local model
+FILES_SAY = {"cover_letter": r"cover|letter|motivation", "resume": r"resume|résumé|\bcv\b|curriculum"}
+
+
+def sensible(k: str, w: str) -> bool:
+    """An upload box has to say which file it wants. The local model offered "Why me?" and "Your story"
+    for the cover letter (2026-12-25): learning those would send letters to the wrong boxes."""
+    return k not in FILES_SAY or bool(re.search(FILES_SAY[k], w, re.I))
+
+
 def new_wordings(minutes: float, log=print) -> dict:
     """Ask the local model for other ways forms ask each thing; keep the ones no rule reads as
     something else (a wording the rules give another meaning is likely a wrong paraphrase)."""
@@ -348,9 +357,9 @@ def new_wordings(minutes: float, log=print) -> dict:
         for w in out.labels:
             w = " ".join(str(w).split())[:120]
             rule = answers.key_of({"label": w, "kind": "text", "options": [], "name": "", "placeholder": "", "auto": ""})
-            if 2 < len(w) and (rule in ("", k)) and w not in formgen.WORDS[k]:
+            if 2 < len(w) and (rule in ("", k)) and w not in formgen.WORDS[k] and sensible(k, w):
                 keep.append(w)
-        have[k] = list(dict.fromkeys(have.get(k, []) + keep))[-KEEP_WORDINGS:]
+        have[k] = list(dict.fromkeys([w for w in have.get(k, []) if sensible(k, w)] + keep))[-KEEP_WORDINGS:]
         added += len(keep)
     _save_json(WORDINGS, have)
     log(f"wordings: {added} new from the local model")
@@ -610,7 +619,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
     report: dict = {"night": datetime.now().strftime("%Y-%m-%d %H:%M"), "quick": quick}
     try:
         from . import formgen
-        extra = _load_json(WORDINGS, {})
+        extra = {k: [w for w in v if sensible(k, w)] for k, v in _load_json(WORDINGS, {}).items()}
         if not quick:
             extra = new_wordings(min(8, budget_min * 0.15), log)
         formgen.EXTRA.update(extra)

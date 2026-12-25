@@ -108,7 +108,7 @@ RULES: list[tuple[str, str]] = [
     ("country", r"^country\b"), ("state", r"\b(state|province|region)\b(?!ment)"), ("county", r"\bcounty\b"),
     ("country", r"\bcountry\b"), ("city", r"^(city|town)\b|\bcity\b(?!.*(state|country))"), ("location", r"\b(location|where are you (based|located)|current(ly)? (reside|live|based|located)|city)\b"),
     # files and letters
-    ("cover_letter", r"cover(ing)? letter|motivation letter|letter of (interest|motivation)"),
+    ("cover_letter", r"(cover(ing)?|motivation|application|introduction|introductory) letter|letter of (interest|motivation|introduction|application)"),
     ("resume", r"\bresume\b|\brésumé\b|\bcv\b|curriculum"), ("statement", r"statement of purpose|personal statement|research statement|\bsop\b"),
     ("lor", r"(letters?|statement)s? of recommendation|recommendation letter|reference letter"),
     ("degree_file", r"(diploma|degree|provisional) (certificate|scan|copy)|certificates?\b"),
