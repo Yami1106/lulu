@@ -74,7 +74,7 @@ ONCE: dict[str, list[dict]] = {
     "Hispanic or Latino": [_q("Are you Hispanic or Latino?", "select", [*YN, "Decline to self-identify"])],
     "disability": [_q("Disability status", "select", ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"])],
 }
-YOURS = "salary, start date, legal and conduct questions, and promises about yourself"     # always asked, by design
+YOURS = "legal and conduct questions, and promises about yourself"     # always asked, by design
 
 
 def _dated(when: str) -> bool:
@@ -128,7 +128,10 @@ def report(r: dict[str, list[str]]) -> str:
         lines.append("In your profile, but not in a form Lulu can use everywhere: " + ", ".join(r["unclear"]))
     if r["once"]:
         lines.append("She'll ask the first time a form needs it, then remember: " + ", ".join(r["once"]))
-    return "\n".join(lines + [f"Always your call on each application: {YOURS}."])
+    from . import store
+    jobs = store.profile().get("job_search") or {}
+    ask = [w for w, ok in (("salary", jobs.get("pay")), ("start date", jobs.get("start_date_ok"))) if not ok]
+    return "\n".join(lines + [f"Always your call on each application: {', '.join(ask + [YOURS])}."])
 
 
 def _news(r: dict[str, list[str]]) -> str:

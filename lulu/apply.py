@@ -359,7 +359,7 @@ class Application:
 
     # -- filling one page
     def context(self) -> dict:
-        return {"company": self.plan.company, "country": "", "cover_letter": self.plan.cover_letter,
+        return {"company": self.plan.company, "country": "", "role": f"{self.plan.role} {self.plan.kind}", "posting": self.posting, "cover_letter": self.plan.cover_letter,
                 "files": {"resume": [str(self.resume)], "cover_letter": [str(self.cover)] if self.cover else []}}
 
     def put(self, f: dict, value, why: str) -> str:

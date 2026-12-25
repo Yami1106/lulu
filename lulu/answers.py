@@ -226,7 +226,7 @@ def facts() -> dict:
             "visa_type": wa.get("us_visa"), "citizenship": me.get("citizenship"), "citizen": "No" if me.get("citizenship") and "United States" not in str(me["citizenship"]) else "",
             "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
-            "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "age18": "Yes" if edu else "",
+            "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "latino": eeo.get("hispanic_latino"), "age18": "Yes" if edu else "",
             "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
             "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "referred": "No", "marketing": "No", "sms": None}
 
@@ -268,6 +268,73 @@ def _availability(f: dict, role: str) -> str:
     if re.match(r"(now|immediately|any ?time)", when, re.I):
         return "Immediately" if not dated else store.today()[:7] if f.get("kind") == "month" else as_day(store.today(), {"kind": "", **f})
     return as_date(when, {"kind": "text", **f})
+
+
+_INTERN = re.compile(r"\bintern(ship)?s?\b|\bco-?op\b", re.I)
+_ACADEMIC = re.compile(r"\bph\.?\s?d\b(?!.{0,20}intern)|\bdoctoral\b|\bRA\b|research assistant|postdoc|fellowship", re.I)
+_YES_NO = re.compile(r"^(are|can|could|do|does|will|would|is|have) ", re.I)
+
+
+def _start(f: dict, role: str) -> str:
+    """The start date, sent without asking once the owner has said so (job_search.start_date_ok). "" = ask."""
+    jobs, lab = store.profile().get("job_search") or {}, norm(f["label"])
+    if not jobs.get("start_date_ok") or not role or len(lab.split()) > 14 or _YES_NO.match(lab):
+        return ""
+    if _ACADEMIC.search(role) and not _INTERN.search(role):
+        return ""
+    v = _availability(f, role)
+    s = re.search(r"\b(spring|summer|fall|autumn|winter)\s+(20\d\d)", role, re.I)
+    if s and _INTERN.search(role) and v and v != "Immediately":            # a date box for a "Summer 2027" internship: that season, not today
+        mo = {"spring": 1, "summer": 6, "winter": 1}.get(s.group(1).lower(), 9)
+        if f"{s.group(2)}-{mo:02d}" > store.today()[:7]:
+            v = as_date(f"{FULL[mo - 1]} {s.group(2)}", {"kind": "text", **f})
+    return v
+
+
+def _amounts(text: str) -> list[float]:
+    return [float(n.replace(",", "")) * (1000 if k else 1) for n, k in re.findall(r"(\d[\d,]*(?:\.\d+)?)\s*(k\b)?", text or "", re.I) if n.strip(",")]
+
+
+def posted_pay(posting: str, hourly: bool) -> tuple[float, float] | None:
+    """The pay range the posting itself gives, for this kind of pay."""
+    lo, hi = (12, 200) if hourly else (30_000, 600_000)
+    found = []
+    for m in re.finditer(r"\$\s?\d[\d,.]*\s?k?|\b\d[\d,.]*\s?k?\s?(?:USD\b|(?=(?:-|–|—|to)\s?\$?\d[\d,.]*\s?k?\s?USD\b))|\bUSD\s?\d[\d,.]*\s?k?", posting or "", re.I):
+        around = posting[m.end():m.end() + 45].lower()
+        if re.match(r"\s*(m|b|million|billion)\b", around):              # "we raised $150 million"
+            continue
+        if hourly and not re.search(r"hour|/ ?hr|\bhr\b", around) and not re.search(r"hourly|per hour", posting[max(0, m.start() - 60):m.start()], re.I):
+            continue
+        found += [a for a in _amounts(m.group(0)) if lo <= a <= hi]
+    return (min(found), max(found)) if found else None
+
+
+def _pay(f: dict, role: str, posting: str) -> str:
+    """The pay to ask for: the owner's figure (job_search.pay), kept inside the range the posting gives. "" = ask."""
+    pay, lab = (store.profile().get("job_search") or {}).get("pay") or {}, norm(f["label"])
+    said = f"{lab} {f.get('placeholder', '')} {f.get('help', '')}"
+    if not isinstance(pay, dict) or not role or len(lab.split()) > 14 or _YES_NO.match(lab) or f["kind"] in ("check", "checks") \
+            or re.search(r"\b(current(ly)?|previous|past|history|last|present|bonus|equity|stock|minimum|lowest)\b", lab, re.I):
+        return ""
+    if re.search(r"[€£₹]|\b(CAD|EUR|GBP|INR|CHF|SGD|AUD)\b", said + " " + (posting or "")):
+        return ""                                                          # the figures are US dollars
+    intern = bool(_INTERN.search(role))
+    if not intern and (_ACADEMIC.search(role) or not re.search(r"full.?time", role, re.I)):
+        return ""                                                          # a PhD's stipend is set by the school; part-time or contract: the owner's call
+    if re.search(r"\b(year|annual|yearly|annum|month)", said, re.I) if intern else re.search(r"\b(hour|month)", said, re.I):
+        return ""
+    want = pay.get("internship_hourly" if intern else "full_time_yearly")
+    if not isinstance(want, (int, float)) or isinstance(want, bool):
+        return ""
+    if r := posted_pay(posting, intern):
+        want = min(max(want, r[0]), r[1])
+    n = f"{want:g}" if intern else f"{want:.0f}"
+    if f.get("options"):                                                   # "$50 - $60": the one it falls in
+        hits = [o for o in f["options"] if len(a := _amounts(o)) == 2 and a[0] <= want <= a[1]]
+        return hits[-1] if hits and len(hits) <= 2 else ""
+    if f["kind"] != "text" and f["kind"] != "textarea" or re.search(r"numbers? only|numeric|digits|\bUSD\b|\$", said, re.I):
+        return n
+    return f"${n} per hour, flexible" if intern else f"${want:,.0f} per year, flexible"
 
 
 def suggestion(f: dict, role: str = "") -> str:
@@ -351,7 +418,7 @@ def _repeated(f: dict, F: dict) -> object | None:
 
 def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
     """Answer | ASK (the owner must) | SKIP (leave empty) | None (no rule: the model may try).
-    ctx: company, country, files {key: [paths]}, cover_letter."""
+    ctx: company, country, files {key: [paths]}, cover_letter, role (title and kind), posting (its text)."""
     ctx, k, lab, kind = ctx or {}, key_of(f), norm(f["label"]), f["kind"]
     opts, req = f.get("options") or [], f.get("required")
     mem = _mem()
@@ -381,6 +448,9 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
             i = [n for n, o in enumerate(opts) if re.search(r"\bnot an? .{0,3}u\.?s\.? person", o, re.I)]
             if len(i) == 1:
                 return Answer(opts[i[0]], "profile", k)
+        mine = _start(f, ctx.get("role", "")) if k == "start_date" else _pay(f, ctx.get("role", ""), ctx.get("posting", "")) if k == "salary" else ""
+        if mine and req and (not opts or choose(mine, opts) is not None):       # only where the form insists
+            return Answer(mine, "your standing answer", k)
         return ASK if req else SKIP
     if (v := _repeated(f, F)) is not None:
         return give(v)

@@ -126,6 +126,11 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   still never sees the owner's details. Findings are fixed texts from that file: never put an answer, a school or
   company name, or an exception's message in them. Phone alert only when the list changes; kept in
   `data/profile_check.json`. By hand: `lulu check`. Test (includes the leak check): `python -m tests.test_profilecheck`.
+- **Pay and start date without asking** (2026-12-24, the owner's decision; `_pay`, `_start`, `posted_pay` in
+  `answers.py`): only where a form insists, and only with `job_search.pay` / `job_search.start_date_ok` in the
+  profile (the figures live there, never here). Pay is kept inside the range the posting gives. Still asked: PhD/RA,
+  contract, other currencies, an hourly job asking for a yearly figure, current/previous/minimum pay, yes/no
+  questions. The owner sees both in the review before anything is submitted. Test: `python -m tests.test_pay`.
 - **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
   system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
   masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested
@@ -209,7 +214,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   `as_date` never makes up a month, she asks.
 - **Date of birth** is given only where a form requires it. **Relatives at the company:** the owner's standing answer is
   `personal.relatives_at_employer`, used for plain questions only (friends, relationships, "I confirm..." are asked).
-- **Still empty:** TOEFL/IELTS and the B.Tech start month. Non-compete and legal declarations: she asks each time.
+- **Still empty:** the B.Tech start month (TOEFL/IELTS: the owner says not needed). Non-compete and legal declarations: she asks each time.
 - **Protected keywords travel too** (`vault.take_keywords`): the filter missed one spelling. The server adds the
   laptop's new keywords to its own `private.yaml` (nothing else there changes), uses them at once, and
   drops matching pieces from its writing data. Check: `vault: 1 new protected keyword(s)`.
