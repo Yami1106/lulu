@@ -366,7 +366,7 @@ def _entry(f: dict, items: list[dict]) -> dict | None:
     """Which job/school a repeated block is about ("Education 2" -> the second)."""
     named = re.search(r"edu|school|degree|experience|employ|job|work|history", f"{f.get('section')} {f.get('name')}", re.I)      # "cf[1]" alone is only a box's number
     m = _WHICH.search(f.get("section") or "") if named else None
-    m = m or (re.search(r"[-_\[](\d)[-_\]]", f.get("name") or "") if named else None)
+    m = m or (re.search(r"[-_\[](\d)(?:[-_\]]|$)", f.get("name") or "") if named else None)     # title-1, employer_0, jobs[2][title]
     i = (int(m.group(1)) - (1 if _WHICH.search(f.get("section") or "") else 0)) if m else 0
     return items[i] if 0 <= i < len(items) else None
 
@@ -399,6 +399,21 @@ def as_date(when: str, f: dict) -> str:
     return f"{FULL[mo - 1]} {yr}"
 
 
+LEGAL = {"authorized", "sponsor", "no_sponsor", "citizen", "clearance", "export", "noncompete", "relatives", "consent", "signature", "never", "birth"}
+
+
+def still_there(f: dict, F: dict) -> bool:
+    """An end date in the block of a job the applicant still holds: empty is right, nothing to ask."""
+    lab, sec = norm(f["label"]).lower(), (f.get("section") or "").lower()
+    if not re.search(r"\b(end|to|until)\b", lab) or re.search(r"\?", lab):
+        return False
+    job = _entry(f, F["history"]) if re.search(r"experience|employment|work history", sec) else None
+    b = f.get("block")
+    if not job and b and b[0] == "history" and 0 <= b[1] < len(F["history"]):
+        job = F["history"][b[1]]
+    return bool(job) and job["end"] == "Present"
+
+
 def _repeated(f: dict, F: dict) -> object | None:
     """Fields inside a "Work experience" or "Education" block."""
     sec, lab = (f.get("section") or "").lower(), norm(f["label"]).lower()
@@ -412,6 +427,8 @@ def _repeated(f: dict, F: dict) -> object | None:
     e = job or edu
     if not e:
         return None
+    if lab.rstrip().endswith("?") or len(lab.split()) > 7:      # a question, not part of the block ("authorized to work?" is no "To" date)
+        return None
     rng = f.get("range") if re.fullmatch(r"(month|year)", lab) else ""
     if rng == "start" or re.search(r"\b(from|start|begin)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"from|start", sec)):
         return as_date(e["start"], f) if e["start"] else SKIP
@@ -420,7 +437,8 @@ def _repeated(f: dict, F: dict) -> object | None:
     if job:
         if re.search(r"currently work|present|current(ly)? (job|role|employ)", lab):
             return "yes" if job["end"] == "Present" else SKIP
-        for rx, k in ((r"description|responsib|duties|summary", "text"), (r"company|employer|organi[sz]ation", "company"), (r"title|position|role", "title"), (r"location|city", "place")):
+        for rx, k in ((r"description|responsib|duties|summary|achievement|accomplishment|what you did", "text"), (r"company|employer|organi[sz]ation", "company"),
+                      (r"title|position|role|job function|^function$", "title"), (r"location|city", "place")):
             if re.search(rx, lab):
                 return job[k] or SKIP
     return None
@@ -456,6 +474,8 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
             return Answer(put, "your standing answer", k)
     if k == "blank_box":                                 # it says to leave it empty: a person would
         return SKIP
+    if k in ("start_date", "grad_date", "end_date", "") and (v := _repeated(f, F)) is not None:
+        return give(v)                                   # "Start date month" inside a job block is that job's, not "when can you start"
     if k in ("never", "code"):
         return ASK if req or k == "code" else SKIP
     if k == "relatives":
@@ -473,7 +493,7 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         if mine and req and (not opts or choose(mine, opts) is not None):       # only where the form insists
             return Answer(mine, "your standing answer", k)
         return ASK if req else SKIP
-    if (v := _repeated(f, F)) is not None:
+    if k not in LEGAL and (v := _repeated(f, F)) is not None:
         return give(v)
     if k == "followup":
         return None if req else SKIP

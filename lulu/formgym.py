@@ -416,6 +416,71 @@ def walk(seeds: list[int], minutes: float, log=print) -> dict:
     return r
 
 
+def apply_site(site) -> tuple[dict | None, str]:
+    """Lulu applies once to this copy (sitegen.Site) as the made-up applicant: (what arrived, error)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from tests import practice
+    from . import answers, apply
+    got: list = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def do_GET(self):
+            body = (practice.posting("Acme", "/form") if self.path == "/job" else site.page).encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+
+        def do_POST(self):
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+            if self.path == "/submit":
+                got.append(d)
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    err = ""
+    try:
+        with practice.applicant(), mock.patch.object(answers, "_history", lambda: site.jobs):
+            apply.run(f"http://127.0.0.1:{srv.server_address[1]}/job")
+    except Exception as e:
+        err = f"{type(e).__name__}: {str(e)[:120]}"
+    finally:
+        srv.shutdown()
+    return (got[0] if got else None), err
+
+
+def site_walk(seeds: list[int], minutes: float, log=print) -> dict:
+    """Apply end to end on copies of today's career sites (lulu/sitegen.py): steps, Add buttons and
+    pop-ups, one block per job, dates in each site's style, descriptions within the box's limit."""
+    from . import sitegen
+    end = time.time() + minutes * 60
+    marks: dict = {}                                            # what -> [right, tries]
+    by_site: dict = {}
+    misses: list[str] = []
+    for seed in seeds:
+        if time.time() > end:
+            break
+        site = sitegen.Site(seed)
+        sent, err = apply_site(site)
+        if err:
+            misses.append(f"{site.family} {seed}: {err}")
+        s = by_site.setdefault(site.family, {"forms": 0, "sent": 0, "right": 0, "boxes": 0})
+        s["forms"] += 1
+        s["sent"] += sent is not None
+        for what, ok, have in site.check(sent or {}):
+            kind = re.sub(r"^job \d+ ", "", what)
+            m = marks.setdefault(kind, [0, 0]); m[0] += ok; m[1] += 1
+            s["right"] += ok; s["boxes"] += 1
+            if not ok and sent and len(misses) < 40:
+                misses.append(f"{site.family} {seed} ({len(site.jobs)} jobs): {what}: sent {have!r}")
+    r = {"sites": {k: {**v, "right": round(100 * v["right"] / max(1, v["boxes"]), 1)} for k, v in by_site.items()},
+         "parts": {k: round(100 * a / max(1, b), 1) for k, (a, b) in sorted(marks.items(), key=lambda kv: kv[1][0] / max(1, kv[1][1]))},
+         "misses": misses[:40]}
+    r["forms"], r["sent"] = sum(v["forms"] for v in by_site.values()), sum(v["sent"] for v in by_site.values())
+    log(f"real-site copies: {r['sent']}/{r['forms']} sent; " + ", ".join(f"{k} {v['right']}%" for k, v in r["sites"].items()))
+    return r
+
+
 # ---------------------------------------------------------------- the night
 def _read_jsonl(p: Path) -> list[dict]:
     try:
@@ -478,7 +543,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
         report["before_rules_only"] = tally(drill(list(range(base, base + min(n, 1500))), use_net=False, workers=workers, extra=extra))
         log(f"drill: {n} forms ({speed:.0f}/s): {report['before']['right']}% of boxes right")
         if not quick:                                       # more forms while there's time, leaving room to learn and walk
-            room = (end - time.time()) - 60 * 14
+            room = (end - time.time()) - 60 * 24
             more = max(0, min(40000, int(room * speed * 0.6)))
             if more:
                 before += drill(list(range(base + n, base + n + more)), use_net=True, workers=workers, extra=extra, part="train", split=split)
@@ -492,14 +557,16 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             miss = [{"key": r["key"], "field": r["field"]} for r in before + after if r["mark"] in ("asked", "wrong") and r.get("field") and r["role"] == "fact"]
             random.shuffle(miss)
             _keep_last(MISSES, miss[:1500], KEEP_MISSES)
-            filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 4000)), workers, extra, minutes=min(10, max(2, (end - time.time()) / 60 / 2)))
+            filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 4000)), workers, extra, minutes=min(8, max(2, (end - time.time()) / 60 / 3)))
             report["fill"] = {"forms": len({r["seed"] for r in filled}), "kinds": by_kind(filled)}
             log("filled for real: " + ", ".join(f"{k} {v[0]}%" for k, v in report["fill"]["kinds"].items()))
+            report["sites"] = site_walk(list(range(base + 5 * 10**5, base + 5 * 10**5 + 400)), min(15, max(3, (end - time.time()) / 60 / 2)), log)
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 500)), max(3, (end - time.time()) / 60 - 1), log)
         else:
             report["drilled_forms"] = n
             filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 12)), 2, extra)
             report["fill"] = {"forms": len({r["seed"] for r in filled}), "kinds": by_kind(filled)}
+            report["sites"] = site_walk(list(range(base + 5 * 10**5, base + 5 * 10**5 + 2)), 3, log)
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 3)), 3, log)
         report["examples"] = [f"{r['key']}: {r['label'][:70]!r} → {r['mark']} ({r['said']!r})" for r in before if r["mark"] in ("wrong", "robot")][:12]
         report["minutes"] = round((time.time() - start) / 60, 1)
@@ -521,6 +588,10 @@ def summary(r: dict) -> str:
     if (fk := (r.get("fill") or {}).get("kinds")):
         worst = [f"{k} {v[0]:.0f}%" for k, v in list(fk.items())[:3]]
         s += f" Filled {r['fill']['forms']} forms for real; hardest kinds of box: {', '.join(worst)}."
+    if (st := r.get("sites") or {}).get("forms"):
+        worst = [f"{k} {v}%" for k, v in list(st.get("parts", {}).items())[:3]]
+        s += (f" Copies of real career sites: {st['sent']}/{st['forms']} sent; "
+              + ", ".join(f"{k} {v['right']:.0f}%" for k, v in st["sites"].items()) + (f"; hardest: {', '.join(worst)}." if worst else "."))
     if (six := (r.get("learn") or {}).get("crew") or {}).get("wordings"):
         s += f" Her six specialists: {six['together']:.0%} right together on wordings they'd never seen, {max(six['alone'].values()):.0%} for the best one alone."
     return s

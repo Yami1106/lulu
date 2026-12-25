@@ -77,10 +77,12 @@ SCAN_JS = r"""
     for (let p = el; p; p = p.parentElement) {
       for (let s = p.previousElementSibling; s; s = s.previousElementSibling) {
         const h = s.matches('h1,h2,h3,h4,h5,[role=heading]') ? s : [...s.querySelectorAll('h1,h2,h3,h4,h5,[role=heading]')].pop();
+        if (h && h !== s && s.querySelector('input:not([type=hidden]),select,textarea,[role=combobox]')) continue;   // that heading's section has its own boxes, and it ended before this one
         if (h && shown(h)) return clean(h.innerText).slice(0, 120);
       }
       const g = p.matches?.('fieldset,[role=group]') && (clean(p.querySelector('legend')?.innerText) || byId(p, p.getAttribute('aria-labelledby')) || clean(p.getAttribute('aria-label')));
-      if (g && p !== el && !el.closest('label')?.contains(p)) return g.slice(0, 120);
+      const part = /^\s*(from|to|start|end|start date|end date|from date|to date|dates?|date range|period|month|year|(start|end|from|to)\s*(month|year))\s*[*✱:]?\s*$/i;   // a date pair's own group: the job block is further up
+      if (g && p !== el && !el.closest('label')?.contains(p) && !part.test(g)) return g.slice(0, 120);
     }
     return '';
   };
@@ -199,7 +201,8 @@ SCAN_JS = r"""
     if (!shown(el) || el.readOnly && !el.hasAttribute('aria-haspopup') && el.getAttribute('role') !== 'combobox') continue;
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
     if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form
-    let label = own(el) || around(el) || el.getAttribute('placeholder') || el.name || '';
+    const hint = el.tagName === 'SELECT' && el.options.length && /^\W*(month|year|day|mm|yyyy|dd)\W*$/i.test(clean(el.options[0].text)) ? clean(el.options[0].text).replace(/[^a-z]/gi, '') : '';
+    let label = own(el) || around(el) || el.getAttribute('placeholder') || clean(el.getAttribute('title')) || hint || el.name || '';
     if (/^\s*(month|year|day|mm|yyyy|yy|dd)\s*\*?\s*$/i.test(label)) {         // "Month" alone: the question is the group's
       const g = el.closest('fieldset,[role=group]'), q = g && (clean(g.querySelector('legend')?.innerText) || byId(g, g.getAttribute('aria-labelledby')));
       if (q) label = q + ' - ' + label;
@@ -326,6 +329,17 @@ def buttons(page) -> list[dict]:
         except Exception:
             continue
     return out
+
+
+def shorten(text: str, most: int) -> str:
+    """Fit a box's limit the way a person would: whole sentences or bullets, else whole words."""
+    if len(text) <= most:
+        return text
+    cut = text[:most]
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s)|\n", cut + " ")]
+    if ends and ends[-1] > most * 0.5:
+        return cut[:ends[-1]].rstrip()
+    return cut[:cut.rstrip().rfind(" ")].rstrip(" ,;:-") if " " in cut else cut
 
 
 def press(page, button: dict) -> None:
@@ -501,7 +515,7 @@ def fill(page, f: dict, value, choose) -> str:
         if kind in ("date", "month"):
             loc.fill(val[:7] if kind == "month" else val, timeout=4000)
         else:
-            text = val[:f["max"]] if f.get("max") else val
+            text = shorten(val, f["max"]) if f.get("max") else val
             loc.fill(text, timeout=4000)
             got = loc.evaluate("e => e.value ?? e.innerText")
             if kind != "password" and _bare(got) != _bare(text):       # input masks (phones, dates) want real keys

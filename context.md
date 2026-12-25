@@ -131,6 +131,21 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   switches and colour-only buttons weren't read, a lone "Month"/"Year" took the group's question,
   search lists didn't try MA for Massachusetts or MS for Master's, her own typing left in a search
   box was taken for a choice, "Company website" didn't match "Our careers page". All kinds 98–100%.
+  **Real-site copies** (2026-12-25, `lulu/sitegen.py`, `formgym.site_walk`, `tests/test_sites.py`): six
+  copies built the way today's career sites are (Workday, Greenhouse — checked against live public
+  forms —, SmartRecruiters pop-ups, SuccessFactors, iCIMS, Taleo; no names or logos), with 1–4
+  made-up jobs a night, one maybe current, descriptions in sentences or bullets, limits of 255–2000.
+  Up to 15 min of the midnight session; the phone report gives each site's score and the hardest part.
+  First run: most jobs wrong. Fixed: a date pair's own "To" group was taken for the section (dates
+  lost their job); at most 3 blocks were ever added; Greenhouse's blocks, all called "Employment",
+  were numbered from the box name (title-1) and counted by their company boxes; "Start date month" in
+  a block went to the owner's "earliest start date" rule; a question after the Education block
+  ("authorized to work?") was read as part of it and **answered with a date** — now a block never
+  answers a question or a legal key (answers.LEGAL), and a heading whose section has its own boxes
+  ends there; pop-up entries are filled and saved one job at a time (Applier.fill_popup);
+  unlabelled month/year lists read their hover text or "(Month)" first option; "Job Function" and
+  "Achievements" are the title and description; a current job's empty end date isn't asked about;
+  long descriptions are cut at a sentence or whole word (forms.shorten). After: 48/48 sent, 100%.
   Kept on disk, capped: `data/formgym/` (fieldnet.json ~ a few MB, misses.jsonl 5,000 rows,
   wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
   /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read

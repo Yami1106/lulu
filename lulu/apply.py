@@ -430,8 +430,9 @@ class Application:
                 self.ask_owner(fresh)
         self.page.wait_for_timeout(200)
         self.recheck()                                           # last look: is anything required still empty?
+        F = facts.facts()
         empty = [f for f in forms.read(self.page) if f["required"] and not f["value"] and f["kind"] not in ("password",) and not f.get("unseen")
-                 and not any(facts.norm(f["label"])[:100] in x for x in self.left)]
+                 and not any(facts.norm(f["label"])[:100] in x for x in self.left) and not facts.still_there(f, F)]
         if empty:
             self.ask_owner([(f, f"still empty on the page{': ' + f['error'] if f['error'] else ''}") for f in empty])
 
@@ -458,7 +459,7 @@ class Application:
             asks.append((f, f"Lac stopped an answer: {no}"))
             return
         if a is facts.SKIP:
-            if f["required"] and not f["value"]:
+            if f["required"] and not f["value"] and not facts.still_there(f, F):
                 asks.append((f, "the form requires it"))
             return
         if isinstance(a, facts.Answer):
@@ -502,14 +503,57 @@ class Application:
     def add_blocks(self, F: dict) -> None:
         """Workday-style "Work Experience [Add]": open a block for each job and degree."""
         for word, items in (("experience|employment", F["history"]), ("education", F["education"])):
-            for _ in range(min(3, len(items))):
-                secs = {f["section"] for f in forms.read(self.page) if re.search(word, f["section"], re.I)}
+            for _ in range(min(8, len(items))):
+                here = [f for f in forms.read(self.page) if re.search(word, f["section"], re.I)]
+                first = r"company|employer|organi[sz]ation" if word.startswith("exp") else r"school|university|institution|college"
+                secs = {f["section"] for f in here}
+                if len(secs) <= 1:                               # blocks all called "Employment": count their first boxes instead
+                    secs = {f["id"] for f in here if re.search(first, f["label"], re.I) and f["kind"] in ("text", "combo")
+                            and not re.search(r"present|current|contact|may we|\?", f["label"], re.I)} or secs
                 b = next((b for b in forms.buttons(self.page) if b["does"] == "add" and re.search(word, b["section"] + b["text"], re.I)), None)
                 if not b or len(secs) >= len(items) or self.added.get(self.page.url + word, 0) >= len(items):
                     break
-                self.added[self.page.url + word] = self.added.get(self.page.url + word, 0) + 1
+                n = self.added.get(self.page.url + word, 0)
+                self.added[self.page.url + word] = n + 1
                 forms.press(self.page, b)
                 self.page.wait_for_timeout(400)
+                if self.in_popup():                              # SmartRecruiters: each job is typed into a pop-up and saved
+                    if not self.fill_popup(F, "Work Experience" if word.startswith("exp") else "Education", n):
+                        break
+
+    DIALOG = "[role=dialog][aria-modal=true],[role=dialog]:not([aria-hidden=true]),dialog[open]"
+
+    def in_popup(self) -> bool:
+        try:
+            return bool(self.page.evaluate(f"""() => [...document.querySelectorAll('{self.DIALOG}')].some(d => d.getClientRects().length)"""))
+        except Exception:
+            return False
+
+    def fill_popup(self, F: dict, what: str, n: int) -> bool:
+        """Fill the pop-up for entry n (0 = newest job), press its Save, and check it closed. False if it
+        wouldn't close: then Cancel, and the owner is told what was left."""
+        page = forms.read(self.page)                             # reading tags the boxes, so first
+        inside = set(self.page.evaluate(f"""() => [...document.querySelectorAll('{self.DIALOG}')].flatMap(d => [...d.querySelectorAll('[data-lulu]')]).map(e => e.getAttribute('data-lulu'))"""))
+        asks: list = []
+        for f in page:
+            if f["id"] in inside or f["id"].rsplit("-", 1)[0] in inside:
+                self.one({**f, "section": f"{what} {n + 1}", "block": None}, F, asks)
+                self.page.wait_for_timeout(60)
+        if asks:
+            self.ask_owner([(f, why) for f, why in asks])
+        save = [b for b in forms.buttons(self.page) if self.page.evaluate(
+            f"""() => !!document.querySelector('[data-lulu-btn="{"{id}"}"]')?.closest('{self.DIALOG}')""".replace("{id}", "%s") % b["id"])
+            and re.fullmatch(r"\s*(save|done|ok|add|apply|confirm|save (and|&) close)\s*", b["text"], re.I)]
+        if save:
+            forms.press(self.page, save[-1])
+            self.page.wait_for_timeout(400)
+        if not self.in_popup():
+            return True
+        left = [b for b in forms.buttons(self.page) if re.fullmatch(r"\s*(cancel|close|discard)\s*", b["text"] or "", re.I)]
+        if left:
+            forms.press(self.page, left[0])
+        self.left.append(f"{what} {n + 1}: the pop-up wouldn't save")
+        return False
 
     def where(self, f: dict, page: list[dict]) -> str:
         """Where a question sits, so "Month" reads as "Work Experience 1 (Robotics Intern, Kodacy) · start
