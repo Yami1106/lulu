@@ -419,7 +419,11 @@ def status() -> str:
 
 def run_tonight(log=print) -> None:
     """Called in its own process by the server at night (see start())."""
-    from . import vault
+    from . import profilecheck, vault
+    try:
+        profilecheck.in_own_process()                       # first: does the real profile answer the common questions?
+    except Exception as e:
+        log(f"profile check didn't run ({type(e).__name__})")
     r = night(log=log)
     log(summary(r))
     try:

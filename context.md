@@ -120,6 +120,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   ("best Ignorephone"); stale button tags made clicks fail on changing pages; "Name - last",
   "Country / region", "Type of phone" misread. Open: hidden robot boxes (question in Instructions.md);
   a single School/Degree box sometimes gets the bachelor's.
+- **Private profile check** (2026-12-24, asked for by the owner; `lulu/profilecheck.py`): the gym's counterpart with
+  the owner's real profile. Asks the common form questions through `answers.answer` (no browser, site or model) and
+  lists what has no usable answer. `run_tonight` starts it before the gym, **in its own process**, so the practice
+  still never sees the owner's details. Findings are fixed texts from that file: never put an answer, a school or
+  company name, or an exception's message in them. Phone alert only when the list changes; kept in
+  `data/profile_check.json`. By hand: `lulu check`. Test (includes the leak check): `python -m tests.test_profilecheck`.
 - **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
   system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
   masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested

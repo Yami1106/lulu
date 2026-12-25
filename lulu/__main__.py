@@ -12,6 +12,7 @@
   lulu cal "text"           add events you describe to your calendar (Outlook once connected)
   lulu outlook connect      sign in to Outlook once (Microsoft's page), so Lulu can manage the calendar
   lulu outlook status | disconnect
+  lulu check                which common job form questions your profile can't answer yet
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
@@ -114,6 +115,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "gym":
         from . import formgym
         formgym.main(rest)
+    elif cmd == "check":
+        from . import profilecheck
+        profilecheck.main(rest)
     elif cmd == "notify" and rest[:1] == ["setup"]:
         print("Phone alerts are Lulu's own notifications. On your phone, open Lulu from the home screen,\n"
               "tap 'Turn on notifications', then Allow. Test it:  lulu notify")
