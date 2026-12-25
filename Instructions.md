@@ -59,7 +59,10 @@ it is removed if the test fails.
 **Never:** copy data/, the writing-style corpus, the vault or the trained models to the laptop for this; upload
 anything; disable sleep or change power settings.
 
-**Result:** (not run yet)
+**Result:** Part 1 run 2026-12-25 on the Windows laptop, 100% on the graphics card: **worth it** (all four limits met).
+`qwen3.5:9b: boxes 31/36; bad answers caught 8/8; good answers wrongly doubted 2/10; 0.4s a box, 0.3s an answer`
+Part 2 is waiting for the owner's yes. The model is kept on the laptop until then. For Part 2: Ollama's own desktop app
+may already hold port 11434 there (it did in the test), so the helper needs its own port or that app closed.
 
 ## Questions from the server
 <!-- The server adds questions here. Answer under each one: "Answer: ..." -->
