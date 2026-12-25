@@ -258,9 +258,9 @@ BUTTONS_JS = r"""
 
 DOES = [   # first match wins
     ("social", r"\b(google|linkedin|facebook|apple|microsoft|indeed|github|seek)\b"),
-    ("back", r"^(back|previous|cancel|close|save (for|and finish) later|delete|remove|withdraw|discard)\b"),
-    ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b|^finish$"),
-    ("create", r"^(create|register|sign ?up)\b.*|\bcreate (an |your )?account\b|^join\b"),
+    ("back", r"^(back|previous|cancel|close|save (for|and finish) later|start over|exit|delete|remove|withdraw|discard)\b"),
+    ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b|^finish$|\b(and|&) (submit|send)( (my |your |the )?application)?$"),
+    ("create", r"^(create|register|sign ?up)\b.*|\bcreate (an |your )?account\b|^join\b|^(start|open|set up|make) (an?|my|your) ((new|free|candidate|applicant) )*(account|profile)\b"),
     ("sign_in", r"^(sign|log) ?in\b"),
     ("apply", r"^(continue|resume|finish) (my |your |the )?(job )?application$"),   # Workday's draft: "Continue Application"
     ("next", r"^(next|continue|proceed|save (and|&) (continue|next)|save & continue|review( (my |your )?application)?|go to next.*|start( (my |your )?application)?|begin|confirm and continue|verify( (code|email))?)\b"),

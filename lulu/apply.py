@@ -24,7 +24,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import accounts, answers as facts, confidential, crew, display, forms, llm, printing, store, takeover, ui, ways
+from . import accounts, answers as facts, confidential, crew, display, doors, forms, llm, printing, store, takeover, ui, ways
 from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
@@ -184,6 +184,9 @@ class Application:
         self.cover: Path | None = None
         self.answered: dict[str, object] = {}          # this form's owner answers, by question
         self.placed: dict[str, tuple] = {}              # this page's answers, for Lac's re-read
+        self.kept: dict[tuple, tuple] = {}              # box -> (answer, why, what the page showed right after), for Lac
+        self.lac = {"read": {}, "fixed": [], "doubt": {}}
+        self.asked_lulu: dict[tuple, str] = {}          # answers already gone over with Lulu
         self.login_tried: set[str] = set()
         self.logged_in: set[str] = set()
         self.added: dict[str, int] = {}
@@ -377,6 +380,8 @@ class Application:
         self.watch()                                              # the value appearing
         if not bad:
             self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
+            if f["kind"] != "file":
+                self.kept[self.box(f)] = (value, why, self.shown(f))
             label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
             self.show(f"{'Uploading' if f['kind'] == 'file' else 'Filling'}: {label[:80]}", f,
                       {"key": f"{f['section']}|{label}", "label": label, "value": ("ticked" if value else "left empty") if f["kind"] == "check" else shown[:1500],
@@ -388,15 +393,66 @@ class Application:
         """Whose job this box is."""
         return "Mel" if f["kind"] == "textarea" else "Haba" if f["options"] or f["kind"] in ("combo", "check") else "Cupsy"
 
-    def recheck(self) -> None:
-        """Lac's last read: sites that parse the resume rewrite boxes after they were filled. Put back what changed, once."""
-        now = {self.name(f): f for f in forms.read(self.page)}
-        for n, (value, why) in list(self.placed.items()):
-            f = now.get(n)
-            if f and not f["error"] and not f.get("unseen") and not facts.same_answer(value, f["value"]) and forms._bare(f["value"]) != forms._bare(value):
-                self.show(f"Lac: '{facts.norm(f['label'])[:40]}' changed on the page, putting it back")
-                self.put(f, value, why)
+    @staticmethod
+    def box(f: dict) -> tuple:
+        """The same box on a later look (its id may have changed)."""
+        return (f.get("section") or "", f["label"], f["name"], f["kind"], tuple(f.get("block") or ()))
+
+    def shown(self, f: dict):
+        """What the page shows in this box now, or None when it can't be told which box it is."""
+        try:
+            same = [g for g in forms.read(self.page) if self.box(g) == self.box(f)]
+        except Exception:
+            return None
+        return same[0]["value"] if len(same) == 1 else None
+
+    def recheck(self) -> int:
+        """Lac reads every box back: sites that parse the resume, or reload a list, rewrite boxes after they
+        were filled. Puts back what changed (twice at most) and notes what looks wrong. Returns how many it put back."""
+        put = 0
+        for _ in range(2):
+            now, again = forms.read(self.page), 0
+            count: dict[tuple, int] = {}
+            for f in now:
+                count[self.box(f)] = count.get(self.box(f), 0) + 1
+            for f in now:
+                k = self.box(f)
+                if f.get("unseen") or f["kind"] in ("password", "search", "file") or count[k] > 1:
+                    continue
+                label = facts.norm(f["label"])[:100] or f["name"]
+                if k in self.kept and not f["error"]:
+                    value, why, was = self.kept[k]
+                    ticked = f["kind"] == "check"
+                    if was is not None and (ticked or was) and f["value"] != was and (ticked or not facts.same_answer(value, f["value"]) and forms._bare(f["value"]) != forms._bare(was)):
+                        self.show(f"Lac: '{label[:40]}' changed on the page, putting it back")
+                        if not self.put(f, value, why):
+                            again += 1
+                            self.lac["fixed"].append(label)
+                        continue
+                if f["value"] and isinstance(f["value"], str):
+                    self.lac["read"][k] = (label, f["value"], self.kept[k][1] if k in self.kept else "already on the page")
+                no = f["error"] or (crew.misfit(f, f["value"]) if f["value"] else "")
+                self.lac["doubt"].pop(k, None)
+                if no:
+                    self.lac["doubt"][k] = f"{label}: {no}"
+            put += again
+            if not again:
+                break
+            self.page.wait_for_timeout(350)                      # does it stay put?
         self.placed.clear()
+        return put
+
+    def go_over(self) -> list[str]:
+        """Lac and Lulu go over the answers together before the owner is asked. Your own words, plain facts
+        from the profile and declarations aren't questioned; what is odd is shown to the owner, never changed."""
+        rows = [(k, q, v) for k, (q, v, why) in self.lac["read"].items() if why not in ("you", "consent", "profile", "your standing answer", "your documents")
+                and k[3] != "check" and (k, v) not in self.asked_lulu][:40]
+        if rows:
+            self.show("Lac and Lulu are going over the answers", picture=False)
+            odd = dict(crew.second_look([(q, v) for _, q, v in rows], f"{self.plan.role} at {self.plan.company}"))
+            for i, (k, q, v) in enumerate(rows):
+                self.asked_lulu[(k, v)] = f"{q}: {odd[i]}" if i in odd else ""
+        return list(dict.fromkeys([*self.lac["doubt"].values(), *(x for (k, v), x in self.asked_lulu.items() if x and (self.lac["read"].get(k) or ("", ""))[1] == v)]))
 
     def fill_page(self) -> None:
         F, asks, tried = facts.facts(), [], set()
@@ -645,12 +701,21 @@ class Application:
     def login_page(self, fields: list[dict]) -> bool:
         return any(f["kind"] == "password" for f in fields)
 
-    def account(self, fields: list[dict]) -> None:
+    def account(self, fields: list[dict], kind: str = "password") -> None:
+        """Spirit gets her in: signs in with the owner's saved job-site login, or makes the account with it.
+        Each way is tried once per site, so a refused password is never tried again (that locks accounts)."""
         url, h = self.page.url, accounts.host(self.page.url)
         if (no := accounts.refuse(url)):
             return self.person(f"this page needs you to sign in ({no})")
-        login = accounts.load()
+        try:
+            login = accounts.load()
+        except Exception:
+            return self.person(f"{h} needs you to sign in: the saved job-site login can't be opened. Save it again in Settings → Job-site login")
+        btns = [{**b, "does": doors.meaning(b)} for b in forms.buttons(self.page) if not b["disabled"]]
         if not login:
+            if kind == "choice" and (b := next((b for b in btns if doors.GUEST.search(b["text"])), None)):
+                self.show("Spirit: applying as a guest")
+                return self.go(b)
             return self.person(f"{h} needs an account, and no job-site login is saved (Settings → Job-site login)")
         if not accounts.allowed(url):
             if not ui.confirm(f"Use your job-site login on {h}?", yes="Use it here", no="Don't",
@@ -658,49 +723,82 @@ class Application:
                                      "or create an account with that email and your saved job-site password. She asks once per site."):
                 raise Stop(f"{h} needs an account and you chose not to use your login there")
             accounts.allow(url)
-        pw, btns = [f for f in fields if f["kind"] == "password"], forms.buttons(self.page)
-        making = len(pw) > 1 or any(b["does"] == "create" and b["submit"] for b in btns) and not any(b["does"] == "sign_in" and b["submit"] for b in btns)
-        step = f"{h}:{'create' if making else 'sign in'}"
-        if not making and not accounts.has_account(url) and f"{h}:create" not in self.login_tried:
-            b = next((b for b in btns if b["does"] == "create"), None)
-            if b:
+        link = lambda does: next((b for b in sorted(btns, key=lambda b: b["submit"]) if b["does"] == does), None)
+        if kind == "choice":                                      # only buttons: sign in, create an account, Google...
+            order = ("sign_in", "create") if accounts.has_account(url) else ("create", "sign_in")
+            b = next((b for d in order if f"{h}:{d}-door" not in self.login_tried and (b := link(d))), None)
+            if not b:
+                return self.person(f"{h} keeps asking how to sign in")
+            self.login_tried.add(f"{h}:{b['does']}-door")
+            self.show(f"Spirit: {b['text'][:40]}", picture=False)
+            return self.go(b)
+        making = kind == "password" and doors.creating(fields, btns)
+        step = f"{h}:{'email' if kind == 'email' else 'create' if making else 'sign in'}"
+        if kind == "password" and not making and not accounts.has_account(url) and not {f"{h}:create", f"{h}:create-link", f"{h}:exists", f"{h}:email"} & self.login_tried:
+            if (b := link("create")):
                 self.login_tried.add(f"{h}:create-link")
                 return self.go(b)
         if step in self.login_tried:
             return self.person(f"{h} didn't accept the login: " + ("; ".join(forms.problems(self.page))[:200] or "it asked for it again"))
         self.login_tried.add(step)
-        self.show(f"{'Creating your account' if making else 'Signing in'} on {h}")
-        F = facts.facts()
+        self.show(f"Spirit: {'creating your account' if making else 'signing in'} on {h}")
+        F, asks = facts.facts(), []
         for f in fields:
+            if f.get("unseen"):
+                continue
             if f["kind"] == "password":
                 bad = forms.fill(self.page, f, login["password"], facts.choose)
-            elif facts.key_of(f) == "email" or re.search(r"user ?name|user id", f["label"], re.I):
+            elif facts.key_of(f) == "email" or re.search(r"e-?mail|user ?(name|id)\b", f["label"], re.I) and f["kind"] in ("text", "email"):
                 bad = forms.fill(self.page, f, login["email"], facts.choose)
             elif making:
-                a = facts.answer(f, F, self.context())
-                bad = self.put(f, a.value, a.why) if isinstance(a, facts.Answer) else ""
+                a, bad = facts.answer(f, F, self.context()), ""
+                if isinstance(a, facts.Answer):
+                    bad = self.put(f, a.value, a.why)
+                elif f["required"] and not f["value"]:            # a security question, say: the owner's
+                    asks.append((f, "the site asks this for the new account"))
             else:
                 bad = ""
             if bad and f["required"]:
                 return self.person(f"Lulu couldn't fill '{f['label'][:60]}' on the sign-in page")
+        if asks:
+            self.ask_owner(asks)
         want = ("create", "next", "submit") if making else ("sign_in", "next", "submit")
-        b = next((b for w in want for b in sorted(forms.buttons(self.page), key=lambda b: not b["submit"]) if b["does"] == w and not b["disabled"] and not b["link"]), None)
+        now = [{**b, "does": doors.meaning(b)} for b in forms.buttons(self.page)]
+        now = [b for b in now if not b["disabled"] and not b["link"] and b["does"] != "social"]
+        b = next((b for w in want for b in sorted(now, key=lambda b: not b["submit"]) if b["does"] == w), None)
+        b = b or (one[0] if len(one := [b for b in now if b["submit"] and not b["does"]]) == 1 else None)      # the form's only button, worded like nothing known
         if not b:
             return self.person(f"Lulu couldn't find the button to {'create the account' if making else 'sign in'}")
         self.go(b)
         errs = " ".join(forms.problems(self.page))
         still = self.login_page(forms.read(self.page))
+        there = lambda does: next((x for x in forms.buttons(self.page) if not x["disabled"] and doors.meaning(x) == does), None)
+        if kind == "email":
+            return                                                # the password is on the next page
         if making and EXISTS.search(errs):
             accounts.created(url)
-            if (b := next((b for b in forms.buttons(self.page) if b["does"] == "sign_in"), None)):
+            self.login_tried.add(f"{h}:exists")
+            if (b := there("sign_in")):
                 self.go(b)
+        elif not making and still and doors.NOT_FOUND.search(errs) and f"{h}:create" not in self.login_tried and (b := there("create")):
+            self.show("Spirit: no account here yet, making one", picture=False)
+            self.go(b)
         elif making and still and errs:
             self.person(f"{h} didn't accept the new account: {errs[:200]}")
         elif not still or making:
             accounts.created(url)
             self.logged_in.add(h)
+            doors.learned(b["text"], "create" if making else "sign_in")
             if making:
                 ui.say(f"Created your account on {h}.")
+
+    def mail_check(self, fields: list[dict]) -> None:
+        """The site mailed a link or code: only the owner reads their mail."""
+        h = accounts.host(self.page.url)
+        if any(k.startswith(f"{h}:") for k in self.login_tried) and doors.MAIL_CHECK.search(self.text()[:3000]) and not any(f["kind"] == "file" for f in fields) \
+                and len([f for f in fields if f["required"]]) <= 1 and f"{h}:mail" not in self.login_tried:
+            self.login_tried.add(f"{h}:mail")
+            self.person(f"{h} sent you an email to sign in or verify your account. Open its link, or type its code here")
 
     # -- moving on
     def watching(self) -> bool:
@@ -743,8 +841,9 @@ class Application:
             ways.learn(url, w["text"], "Lulu")
 
     def next_button(self, fields: list[dict]) -> dict | None:
-        bs = [b for b in forms.buttons(self.page) if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
         real = [f for f in fields if f["kind"] != "search"]
+        bs = [{**b, "does": b["does"] or (doors.meaning(b) if self.filled else "")} for b in forms.buttons(self.page)]     # learned wordings: only once in the form
+        bs = [b for b in bs if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
         for w in ("next", "submit"):
             hit = [b for b in bs if b["does"] == w and (not b["link"] or not b["href"] or w == "next" and not real)]
             if hit:
@@ -765,10 +864,27 @@ class Application:
             return b                                              # "Sign in with Google / LinkedIn / email": email opens the form
         return next((b for b in bs if b["does"] == "sign_in" and len(real) == 1), None)       # email first, password next
 
+    def wake_submit(self) -> dict | None:
+        """A grey last button: some sites light it up once the end of the page has been seen. Lac reads down to it."""
+        grey = lambda: next((b for b in forms.buttons(self.page) if (doors.meaning(b) or ("submit" if doors.FINAL.search(b["text"]) else "")) in ("submit", "next") and b["disabled"]), None)
+        b = grey()
+        if not b:
+            return None
+        for _, fr in forms._frames(self.page):
+            try:
+                fr.evaluate("""async () => { for (const e of [document.scrollingElement, ...document.querySelectorAll('*')]) if (e && e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY + (e === document.scrollingElement ? 'auto' : ''))) { e.scrollTop = 0; await new Promise(r => setTimeout(r, 120)); e.scrollTop = e.scrollHeight; } }""")
+            except Exception:
+                pass
+        self.page.wait_for_timeout(500)
+        return next((x for x in forms.buttons(self.page) if x["text"] == b["text"] and not x["disabled"]), None)
+
     def report(self) -> str:
         rows = [f"  {'✎' if why == 'you' else '✓'} {label}: {v[:300]}" for label, v, why in self.filled.values()]
+        n, fixed, odd = len(self.lac["read"]), len(self.lac["fixed"]), self.go_over()
+        lac = (f"Lac read {n} box{'es' if n != 1 else ''} back from the page" + (f" and put {fixed} right that the site had changed" if fixed else "") + "."
+               + ("\n\nPlease look at:\n" + "\n".join(f"  ⚠ {x}" for x in odd) if odd else ""))
         consent = [label for label, _, why in self.filled.values() if why == "consent"]
-        return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n\n" + "\n".join(rows)
+        return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n{lac}\n\n" + "\n".join(rows)
                 + ("\n\nYou agree to: " + "; ".join(consent) if consent else "")
                 + ("\n\nLeft empty: " + "; ".join(dict.fromkeys(self.left)) if self.left else ""))
 
@@ -778,6 +894,7 @@ class Application:
         had = self.captcha()
         if had and not ui.can_show_browser():
             self.person("the form has a CAPTCHA, which only you can do")
+        self.recheck()
         self.show("Ready to submit: check it, then decide")
         if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit",
                           image=_screenshot(self.page), browser=self.pid, tick=self.live.tick):
@@ -790,24 +907,54 @@ class Application:
             if any(f["required"] and not f["value"] for f in forms.read(self.page)):
                 return None                                       # reloaded meanwhile: fill it again and ask again
             b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"]), b)
-        self.show("Submitting…", picture=False)
+        if self.recheck():                                        # what goes out is what the owner said yes to
+            self.page.wait_for_timeout(300)
+            if self.recheck():
+                raise Stop("the page keeps changing answers you approved, so Lac didn't press Submit")
+        b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"] and not x["disabled"]), b)
+        before, sure = {self.name(f) for f in forms.read(self.page)}, False
+        self.show("Lac is pressing Submit", picture=False)
         self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
         forms.press(self.page, b)
-        for _ in range(60):                                       # up to 15 s for the site to answer
+        for n in range(60):                                       # up to 15 s for the site to answer
             self.page.wait_for_timeout(250)
             try:
                 if DONE.search(self.text()[:8000]) and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                    doors.learned(b["text"], "submit")
                     return self.sent()
+                if not sure and (yes := self.sure_box(b)):        # "Submit your application? Yes / No": the owner has said yes
+                    sure = True
+                    forms.press(self.page, yes)
+                    continue
                 if self.captcha() and not had:
                     had = True
                     self.person("the site asked for a CAPTCHA after Submit, which only you can do")
                 if forms.problems(self.page) or b["text"] in [x["text"] for x in forms.buttons(self.page)] and any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                    return None
+                now = forms.read(self.page)
+                if n > 5 and now and not {self.name(f) for f in now} & before and any(x["does"] in ("next", "submit") for x in forms.buttons(self.page)):
+                    doors.learned(b["text"], "next")              # it was one more page, not the end: go on, and ask again there
                     return None
             except Stop:
                 raise
             except Exception:                                     # mid-navigation
                 continue
         raise Stop("Submit was pressed but the site didn't confirm it. Check your email or the site before trying again")
+
+    def sure_box(self, b: dict) -> dict | None:
+        """The Yes in a pop-up that only asks "submit?" again. A pop-up with boxes to fill, or that asks to
+        declare or accept something, is not a formality: that goes to the owner."""
+        if not self.in_popup():
+            return None
+        forms.buttons(self.page)                                  # tags them
+        text, ids, boxes = self.page.evaluate(f"""() => {{ const d = [...document.querySelectorAll('{self.DIALOG}')].filter(d => d.getClientRects().length).pop();
+            return d ? [d.innerText.slice(0, 1500), [...d.querySelectorAll('[data-lulu-btn]')].map(e => e.getAttribute('data-lulu-btn')), d.querySelectorAll('input:not([type=hidden]),select,textarea').length] : ['', [], 0]; }}""")
+        if boxes or re.search(r"\b(certif|declar|agree|consent|accept|terms|acknowledg|perjury|authori[sz]e)", text, re.I):
+            self.person("the site asks one more thing before it sends the application. Read it, and press its button if it's right")
+            return None
+        if not re.search(r"\b(submit|send|sure|ready|finish|complete)\b", text, re.I):
+            return None
+        return next((x for x in forms.buttons(self.page) if x["id"] in ids and (x["does"] == "submit" or re.fullmatch(r"\s*(yes\b.{0,30}|ok|confirm|i'm sure)\s*", x["text"], re.I))), None)
 
     def sent(self) -> str:
         p = self.plan
@@ -860,8 +1007,9 @@ class Application:
                 self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
                             + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue
-            if self.login_page(fields):
-                self.account(fields)
+            self.mail_check(fields)
+            if (door := doors.gate(fields, forms.buttons(self.page), self.text())):      # Spirit's part
+                self.account(fields, door)
                 continue
             if DONE.search(self.text()[:4000]) and not fields and self.helped:
                 return self.sent()                                # the owner pressed Submit while they had the browser
@@ -871,7 +1019,7 @@ class Application:
             seen[here] = seen.get(here, 0) + 1
             if seen[here] > 6 or seen[here] > 3 and not self.phone_ways:
                 stuck_on_answers = forms.problems(self.page) or any(f["required"] and not f["value"] for f in fields)
-                if not stuck_on_answers and (w := self.find_way(fields, here)):   # answers missing isn't a way problem           # learned or worked out, before asking the owner
+                if not stuck_on_answers and (w := self.find_way(fields, here)) and not (self.filled and doors.might_send(w)):   # answers missing isn't a way problem           # learned or worked out, before asking the owner
                     self.go_learning(w)
                     continue
                 self.person("this page keeps coming back: " + ("; ".join(forms.problems(self.page))[:300] or "Lulu can't get past it"))
@@ -880,13 +1028,18 @@ class Application:
                 self.show(f"Filling page {len(seen)}…", page=fields[0]["section"] or "")
                 self.fill_page()
                 b = self.next_button(forms.read(self.page))
+            b = b or self.wake_submit() or (doors.likely_last(forms.buttons(self.page)) if self.filled else None)      # Lac's part
+            if b and not b["does"]:
+                b = {**b, "does": doors.meaning(b) or "submit"}
             if not b and here not in waited:                     # still drawing? give it time once per page
                 waited.add(here)                                 # (Workday keeps one address for every page)
                 self.arrive(12)
                 continue
             if not b and (w := self.find_way(fields, here)):    # no rule fits this site's wording: learn it
-                self.go_learning(w)
-                continue
+                if not self.filled or not doors.might_send(w):
+                    self.go_learning(w)
+                    continue
+                b = {**w, "does": "submit"}                      # it may be the last button: the owner is asked first
             if not b:
                 self.person("Lulu couldn't find the application form or the button to go on")
                 continue

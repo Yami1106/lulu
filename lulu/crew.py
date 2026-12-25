@@ -4,9 +4,11 @@ Each has one job on a real form, and one way of looking at a box nobody has a ru
   Doomking  reads:    finds every box and what its wording asks           (looks at: the words)
   Cupsy     facts:    fetches the owner's true answer                     (the box's type and technical name)
   Haba      choices:  matches an answer to the options on offer           (the options)
-  Spirit    the way:  finds the button that moves the form on             (where the box sits, its hints)
+  Spirit    the way:  signs in or makes the account with the owner's saved login, finds the button that
+                      moves the form on                                   (where the box sits, its hints)
   Mel       writing:  drafts open questions in the owner's words          (pieces of words, so odd spellings too)
-  Lac       checking: hidden boxes, answers that don't fit, final re-read (the most similar wording ever seen)
+  Lac       the end:  reads every filled box back, puts right what changed, goes over the answers with Lulu,
+                      and presses Submit once the owner has said yes      (the most similar wording ever seen)
 Lulu decides: she hears all six, acts when they agree, and asks the owner when they don't.
 
 Why it is built this way (server: 6 GB of graphics memory). Six language models don't fit and would only
@@ -43,7 +45,7 @@ from .config import DATA
 FILE = DATA / "formgym" / "crew.json"          # what practice taught them (made-up applicant, and wordings from real forms: never an answer)
 BOARD = DATA / "crew" / "board.json"           # what real forms taught them: private, stays on this machine
 
-JOBS = {"Doomking": "reading", "Cupsy": "facts", "Haba": "choices", "Spirit": "finding the way", "Mel": "writing", "Lac": "checking"}
+JOBS = {"Doomking": "reading", "Cupsy": "facts", "Haba": "choices", "Spirit": "signing in, the way", "Mel": "writing", "Lac": "check and Submit"}
 VIEWS = {"Doomking": ("w:", "b:", "w0", "wn"), "Cupsy": ("n:", "a:", "k:", "w:"), "Haba": ("o:", "k:", "w:"), "Spirit": ("s:", "h:", "p:", "w:", "b:"), "Mel": ("c:",)}
 BANNED = {"never", "blank_box", "noncompete", "export", "relatives", "code", "birth", "consent", "signature", "authorized", "sponsor", "no_sponsor", "citizen", "clearance",
           "marketing", "decoy", "open", "none", "", "file", "followup"}
@@ -389,7 +391,41 @@ def misfit(f: dict, value) -> str:
         return "that isn't a phone number"
     if "@" in v and kind == "text" and re.search(r"\b(name|city|school|phone|address line|zip)\b", lab) and "mail" not in lab:
         return "an email address in the wrong box"
+    if LEFTOVER.search(v) and not re.search(r"\b(suffix|middle|gpa|gre)\b", lab):
+        return "unfinished text"
     return ""
+
+
+LEFTOVER = re.compile(r"\[(your|insert|company|name|role|position)\b[^\]]*\]|\{\{|\bundefined\b|\blorem ipsum\b|^(null|none|nan|n/a|select( one)?|choose)$", re.I)
+
+
+def second_look(rows: list[tuple[str, str]], job: str) -> list[tuple[int, str]]:
+    """Lac takes the finished answers to Lulu: does each one answer its question? Returns (row, what is
+    odd) for the owner to look at. Nothing is changed on her word. Local model only; [] if it's away."""
+    if not rows:
+        return []
+    from pydantic import BaseModel
+    from . import llm
+
+    class Odd(BaseModel):
+        number: int
+
+    class Look(BaseModel):
+        odd: list[Odd]
+
+    listing = "\n".join(f"{i}. {q[:160]} -> {a[:400]}" for i, (q, a) in enumerate(rows, 1))
+    try:
+        r = llm.ask_json("apply", f"""This is a filled-in job application for: {job[:120]}.
+Each line is a question and the answer given:
+{listing}
+
+List only the lines where the answer plainly does not answer its question: the wrong kind of thing (a name where a
+city is asked), an answer to another question, another company's name, or unfinished text. Do not judge
+whether an answer is true, wise or well written, and do not list anything you are merely unsure about.
+Most applications have none: then return an empty list.""", Look, effort="low", max_tokens=600, private=True)
+    except Exception:
+        return []
+    return [(o.number - 1, f"“{rows[o.number - 1][1][:70]}” may not answer this") for o in r.odd if 0 < o.number <= len(rows)][:6]
 
 
 # ---------------------------------------------------------------- learning from the owner

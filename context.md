@@ -160,6 +160,20 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   after hearing the others, together 81.6% -> 82.9%, same precision. With few wordings talking made
   them worse, so every night's exam is sat both ways and the better one is used. What the owner
   teaches on real forms (the box's label, never the answer) joins all six's next training (`lessons`).
+- **The two ends of an application** (2026-12-25, the owner's roles; `lulu/doors.py`, `Application.account`,
+  `recheck`, `go_over`, `submit`). **Spirit gets in**: sign-in, create-account, email-first and "choose how"
+  pages, with the login from Settings only (never from the chat, a file or a model). It makes an account
+  when the site has none, signs in when it says one exists, and tries each way once per site, so a refused
+  password can't lock an account. Social sign-ins are never pressed; mailed codes, security questions,
+  CAPTCHAs and "people only" forms go to the owner. **Lac ends it**: reads every filled box back on each
+  page, puts back what the site changed, then goes over the answers with Lulu (`crew.second_look`, local
+  model; oddities are shown on the approval card, never changed). After the owner's yes it reads the page
+  once more, so what goes out is what was approved, and presses Submit, plus a plain "Submit? Yes/No"
+  pop-up. A pop-up that asks to certify or agree is the owner's.
+  **On a filled form a button nobody is sure of counts as Submit** (`might_send`): the owner is asked first.
+  What buttons did on real sites is remembered (labels only) and joins the nightly training.
+  Practice: `lulu/gategen.py` draws new portals nightly (`portal_walk`), with last buttons worded in ways
+  the learner never trained on; the report counts "sent without a yes" (must stay 0). Tests: tests.test_doors.
 - **After the nightly rest** the laptop is up with Lulu running before anyone logs in (checked
   2026-12-25: on at 08:40:40, Lulu at 08:40:52, login at 09:47). `bash server/setup_autologin.sh`
   (optional, owner runs it) logs the desktop in by itself and locks it; `--open`, `--off`.

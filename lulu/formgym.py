@@ -488,6 +488,59 @@ def site_walk(seeds: list[int], minutes: float, log=print) -> dict:
     return r
 
 
+def apply_portal(portal) -> dict:
+    """Lulu applies once at this made-up portal (gategen.Portal): Spirit gets in, Lac checks and submits."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from tests import practice
+    from . import apply
+    me = practice.LOGIN
+    if portal.registered:
+        portal.accounts[me["email"]] = me["password"]
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def out(self, body: bytes, kind: str):
+            self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            self.out((practice.posting("Acme", "/form") if self.path == "/job" else portal.page).encode(), "text/html; charset=utf-8")
+
+        def do_POST(self):
+            self.out(json.dumps(portal.answer(self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}"))).encode(), "application/json")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    asked, shown = 0, False
+    try:
+        with practice.applicant() as log:
+            out = apply.run(f"http://127.0.0.1:{srv.server_address[1]}/job")
+            asked = sum(c["q"].startswith("Submit") for c in log["confirm"])
+            shown = me["password"] in repr({k: v for k, v in log.items() if k != "mem"})
+    except Exception as e:
+        out = f"{type(e).__name__}: {str(e)[:200]}"
+    finally:
+        srv.shutdown()
+    got = portal.sent[0] if portal.sent else {}
+    return {"seed": portal.seed, "way": portal.way, "out": out, "in": portal.accounts == {me["email"]: me["password"]} and bool(asked or got),
+            "sent": len(portal.sent) == 1 and asked >= 1, "wrong": [f"{k}: {got.get(k)!r}" for k, v in portal.key.items() if got and got.get(k) != v],
+            "bad": portal.bad, "password_shown": shown, "asked": asked, "sent_n": len(portal.sent), "last": portal.last, "rewrite": portal.rewrite}
+
+
+def portal_walk(seeds: list[int], minutes: float, split: int, log=print) -> dict:
+    """Spirit's and Lac's own practice, end to end, on last buttons worded in ways they never trained on."""
+    from . import gategen
+    end, rows = time.time() + minutes * 60, []
+    for seed in seeds:
+        if time.time() > end:
+            break
+        rows.append(apply_portal(gategen.Portal(seed, split, exam=True)))
+    r = {"portals": len(rows), "got_in": sum(x["in"] for x in rows), "sent": sum(x["sent"] for x in rows), "all_right": sum(x["sent"] and not x["wrong"] for x in rows),
+         "sent_without_yes": sum(bool(x["sent_n"]) and not x["asked"] for x in rows), "wrong_buttons": sum(len(x["bad"]) for x in rows), "password_shown": sum(x["password_shown"] for x in rows),
+         "misses": [f"{x['seed']} ({x['way']}, '{x['last']}'): {'; '.join(x['wrong'] + x['bad']) or x['out'][:160]}" for x in rows if not x["sent"] or x["wrong"] or x["bad"]][:20]}
+    log(f"portals: Spirit got in at {r['got_in']}/{len(rows)}; Lac submitted {r['sent']}, every box right in {r['all_right']}")
+    return r
+
+
 # ---------------------------------------------------------------- the night
 def _read_jsonl(p: Path) -> list[dict]:
     try:
@@ -577,6 +630,9 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             hold = drill(list(range(base + 10**5, base + 10**5 + 3000)), use_net=False, workers=workers, extra=extra, part="exam", split=split)
             report["exam_rules_only"] = tally(hold)
             report["learn"] = learn(before, hold, log)
+            from . import doors, gategen
+            report["doors"] = d = doors.train(gategen.buttons(base + 6 * 10**5, 12000, split, False), gategen.buttons(base + 7 * 10**5, 3000, split, True))
+            log(f"buttons: {d['right']:.0%} of unseen wordings right, sure of {d['sure_of']:.0%} at {d['right_when_sure']:.1%} right ({'kept' if d['kept'] else 'not kept'})")
             after = drill(list(range(base + 2 * 10**5, base + 2 * 10**5 + 3000)), use_net=True, workers=workers, extra=extra, part="exam", split=split)
             report["after"] = tally(after)
             log(f"on new forms in wordings she never trained on: {report['exam_rules_only']['right']}% by rules alone, {report['after']['right']}% with what she learned")
@@ -586,6 +642,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 4000)), workers, extra, minutes=min(8, max(2, (end - time.time()) / 60 / 3)))
             report["fill"] = {"forms": len({r["seed"] for r in filled}), "kinds": by_kind(filled)}
             log("filled for real: " + ", ".join(f"{k} {v[0]}%" for k, v in report["fill"]["kinds"].items()))
+            report["portals"] = portal_walk(list(range(base + 8 * 10**5, base + 8 * 10**5 + 300)), min(6, max(2, (end - time.time()) / 60 / 4)), split, log)
             report["sites"] = site_walk(list(range(base + 5 * 10**5, base + 5 * 10**5 + 400)), min(15, max(3, (end - time.time()) / 60 / 2)), log)
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 500)), max(3, (end - time.time()) / 60 - 1), log)
         else:
@@ -618,6 +675,9 @@ def summary(r: dict) -> str:
         worst = [f"{k} {v}%" for k, v in list(st.get("parts", {}).items())[:3]]
         s += (f" Copies of real career sites: {st['sent']}/{st['forms']} sent; "
               + ", ".join(f"{k} {v['right']:.0f}%" for k, v in st["sites"].items()) + (f"; hardest: {', '.join(worst)}." if worst else "."))
+    if (p := r.get("portals") or {}).get("portals"):
+        s += (f" Spirit signed in or made the account at {p['got_in']}/{p['portals']} made-up portals; Lac checked and submitted {p['sent']}, every box right in {p['all_right']}."
+              + (f" Wrong buttons pressed: {p['wrong_buttons']}." if p["wrong_buttons"] else "") + (f" SENT WITHOUT A YES: {p['sent_without_yes']}." if p["sent_without_yes"] else ""))
     if (six := (r.get("learn") or {}).get("crew") or {}).get("wordings"):
         s += f" Her six specialists: {six['together']:.0%} right together on wordings they'd never seen, {max(six['alone'].values()):.0%} for the best one alone."
     return s

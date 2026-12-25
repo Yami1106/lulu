@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lulu import accounts, answers, apply, library, resume, store, ui, vault, ways
+from lulu import accounts, answers, apply, crew, library, resume, store, ui, vault, ways
 
 LOGIN = {"email": "alex.chen@example.test", "password": "Practice-Only-1!"}
 PROFILE = {
@@ -244,7 +244,7 @@ def applicant(approve=True, login=True, answer=True):
     pdf = tmp / "Resume.pdf"; pdf.write_bytes(b"%PDF-1.4 practice")
     mem = {"documents": [{"id": "a" * 16, "title": "Masters transcript", "name": "Masters transcript.pdf", "kind": "masters"}]}
     (tmp / ("a" * 16)).write_bytes(b"%PDF-1.4 transcript")
-    log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "pictures": 0}
+    log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "looked": [], "pictures": 0}
 
     def preview(update, picture=b""):
         log["preview"].append(update)
@@ -272,7 +272,7 @@ def applicant(approve=True, login=True, answer=True):
                 (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "passphrase", lambda ask=False: "practice passphrase"),
-                (ui, "confirm", confirm), (ui, "form", form), (ui, "say", log["said"].append), (ui, "preview", preview),
+                (ui, "confirm", confirm), (ui, "form", form), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
                 (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))
         if login:

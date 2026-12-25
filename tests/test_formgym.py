@@ -19,7 +19,7 @@ def main():
         from datetime import datetime, timedelta
         nights = [formgym.first_seed(datetime(2026, 12, 31) + timedelta(days=d)) for d in range(4)]
         pages = [formgen.Form(s + i).page() for s in nights for i in range(60)]
-        assert all(b - a > 600_000 for a, b in zip(nights, nights[1:])) and len(set(pages)) == len(pages), "no form comes back on another night"
+        assert all(b - a > 900_000 for a, b in zip(nights, nights[1:])) and len(set(pages)) == len(pages), "no form comes back on another night"
         # a session cut short starts again the same night, but not for ever; a finished one doesn't
         with mock.patch.object(formgym, "NIGHTS", tmp / "n.jsonl"), mock.patch.object(formgym, "TRIES", tmp / "t.json"), mock.patch.object(formgym, "LOCK", tmp / ".running"):
             at = lambda h, m: formgym.due(datetime(2026, 12, 26, h, m))
