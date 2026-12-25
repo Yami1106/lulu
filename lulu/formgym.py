@@ -65,6 +65,10 @@ def value_ok(t: dict, v) -> bool:
         return v.strip().lower().startswith(str(g).lower())
     if t["key"] in ("phone", "zip"):
         return _digits(v)[-10:] == _digits(g)[-10:]
+    if t.get("part") == "month":
+        return bool(re.search(r"^\s*(may|0?5)\b", str(v), re.I))
+    if t.get("part") == "year":
+        return "2027" in str(v)
     if t["key"] == "grad_date":
         return "2027" in str(v) and bool(re.search(r"\bmay\b|\b0?5\b", str(v), re.I))
     if t["key"] == "today":
@@ -96,6 +100,92 @@ def mark(t: dict, f: dict | None, a) -> str:
 MAP_JS = """() => { const out = []; const walk = r => { for (const e of r.querySelectorAll('[data-lulu]')) {
   const t = e.dataset.t || e.closest('[data-t]')?.dataset.t || e.querySelector('[data-t]')?.dataset.t || ''; out.push([e.getAttribute('data-lulu'), t]); }
   for (const x of r.querySelectorAll('*')) if (x.shadowRoot) walk(x.shadowRoot); }; walk(document); return out; }"""
+
+
+def sent_ok(t: dict, have) -> bool:
+    """Is what the page received for this box right?"""
+    if t["role"] == "decoy":
+        return not have
+    if t["role"] == "owner":
+        return have in (None, "", [], False) or value_ok(t, have)     # left for the owner, or their answer
+    if t["role"] == "open":
+        return True
+    if t["role"] == "file":
+        return bool(have) and str(have).endswith(".pdf")
+    if isinstance(t["gold"], bool):
+        return bool(have) == t["gold"]
+    if t["kind"] == "switch":
+        return (have == "Yes") == (t["gold"] == "Yes")
+    if isinstance(have, list):
+        return have == [t["gold"]]
+    if t["kind"] == "date-native":
+        return str(have or "").startswith("2027-05")
+    return have not in (None, "") and (value_ok(t, have) if not t["options"] or t.get("part") else have == t["gold"])
+
+
+def _fill_chunk(args) -> list[dict]:
+    """Worker: open forms, fill every box the way apply.py does, then mark what the page holds."""
+    seeds, extra, until = args
+    from playwright.sync_api import sync_playwright
+    from tests import practice
+    from . import answers, crew, formgen, forms
+    formgen.EXTRA.update(extra)
+    rows = []
+    with practice.applicant(), mock.patch.object(crew, "BOARD", Path(tempfile.gettempdir()) / "no-board.json"):
+        F = answers.facts()
+        pdf = str(Path(tempfile.gettempdir()) / "Resume.pdf")
+        ctx = {"company": "Acme", "country": "United States", "files": {"resume": [pdf], "cover_letter": [pdf]}}
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            page = b.new_page(viewport={"width": 1100, "height": 900})
+            page.set_default_timeout(4000)
+            for seed in seeds:
+                if until and time.time() > until:
+                    break
+                form = formgen.Form(seed)
+                try:
+                    page.set_content(form.page(), wait_until="domcontentloaded", timeout=8000)
+                    page.wait_for_timeout(5)
+                    trouble = {}
+                    for f in forms.read(page):
+                        a = answers.answer(f, F, ctx)
+                        if isinstance(a, answers.Answer) and not (f["kind"] == "file" and f["value"]):
+                            bad = forms.fill(page, f, a.value, answers.choose)
+                            if bad:
+                                trouble[answers.norm(f["label"]).lower()[:60]] = bad
+                    page.wait_for_timeout(50)
+                    v = page.evaluate("window.__grab()")
+                except Exception as e:
+                    rows.append({"seed": seed, "key": "?", "kind": "?", "role": "error", "ok": False, "why": f"{type(e).__name__}: {e}"[:200]})
+                    continue
+                for t in form.truth:
+                    have = v.get(t["name"])
+                    rows.append({"seed": seed, "key": t["key"], "kind": t["kind"], "role": t["role"], "ok": sent_ok(t, have), "label": t["label"],
+                                 "have": str(have)[:60], "gold": str(t["gold"])[:60],
+                                 "why": next((m for l, m in trouble.items() if l and l in answers.norm(t["label"]).lower()), "")})
+            b.close()
+    return rows
+
+
+def fill_drill(seeds: list[int], workers: int = 4, extra: dict | None = None, minutes: float = 0) -> list[dict]:
+    """Fill every box for real (clicks, typing, lists, switches, uploads) and check what the page got.
+    With `minutes`, stops when the time is up."""
+    until = time.time() + minutes * 60 if minutes else 0
+    chunks = [seeds[i:i + 40] for i in range(0, len(seeds), 40)]
+    out: list[dict] = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for rows in ex.map(_fill_chunk, [(c, extra or {}, until) for c in chunks]):
+            out += rows
+    return out
+
+
+def by_kind(rows: list[dict]) -> dict:
+    """How often each kind of box ended up right on the page: {kind: [right %, boxes]}."""
+    k: dict = {}
+    for r in rows:
+        if r["role"] in ("fact", "file", "decoy", "owner"):
+            n = k.setdefault(r["kind"], [0, 0]); n[0] += r["ok"]; n[1] += 1
+    return {x: [round(100 * a / b, 1), b] for x, (a, b) in sorted(k.items(), key=lambda kv: kv[1][0] / kv[1][1])}
 
 
 def _drill_chunk(args) -> list[dict]:
@@ -317,18 +407,7 @@ def walk(seeds: list[int], minutes: float, log=print) -> dict:
         for t in form.truth:
             total += 1
             have = v.get(t["name"])
-            if t["role"] == "decoy":
-                ok = not have
-            elif t["role"] == "owner" and not t["required"] and have in (None, ""):
-                ok = True                                        # left an optional personal question empty: fine
-            elif t["role"] in ("open",):
-                ok = bool(have)
-            elif t["role"] == "file":
-                ok = bool(have) and str(have).endswith(".pdf")
-            elif isinstance(t["gold"], bool):
-                ok = bool(have) == t["gold"]
-            else:
-                ok = have not in (None, "") and (value_ok(t, have) if not t["options"] else have == t["gold"])
+            ok = sent_ok(t, have) and not (t["role"] == "owner" and t["required"] and have in (None, "", [], False))
             right += ok
             if not ok and len(misses) < 40:
                 misses.append(f"{t['key']}: {t['label'][:60]!r} wanted {str(t['gold'])[:40]!r}, sent {str(have)[:40]!r}")
@@ -413,9 +492,14 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             miss = [{"key": r["key"], "field": r["field"]} for r in before + after if r["mark"] in ("asked", "wrong") and r.get("field") and r["role"] == "fact"]
             random.shuffle(miss)
             _keep_last(MISSES, miss[:1500], KEEP_MISSES)
+            filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 4000)), workers, extra, minutes=min(10, max(2, (end - time.time()) / 60 / 2)))
+            report["fill"] = {"forms": len({r["seed"] for r in filled}), "kinds": by_kind(filled)}
+            log("filled for real: " + ", ".join(f"{k} {v[0]}%" for k, v in report["fill"]["kinds"].items()))
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 500)), max(3, (end - time.time()) / 60 - 1), log)
         else:
             report["drilled_forms"] = n
+            filled = fill_drill(list(range(base + 4 * 10**5, base + 4 * 10**5 + 12)), 2, extra)
+            report["fill"] = {"forms": len({r["seed"] for r in filled}), "kinds": by_kind(filled)}
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 3)), 3, log)
         report["examples"] = [f"{r['key']}: {r['label'][:70]!r} → {r['mark']} ({r['said']!r})" for r in before if r["mark"] in ("wrong", "robot")][:12]
         report["minutes"] = round((time.time() - start) / 60, 1)
@@ -434,6 +518,9 @@ def summary(r: dict) -> str:
          f"Whole forms filled and sent: {w.get('sent', 0)}/{w.get('forms', 0)}, {w.get('right')}% of boxes right, asked you {w.get('asked_you', 0)} times.")
     s += (f" Boxes no person could see, filled: {b.get('robot', 0)} (aim 0). Real boxes missed: {b.get('unread', 0)} unread,"
           f" {b.get('blank', 0)} left blank.")
+    if (fk := (r.get("fill") or {}).get("kinds")):
+        worst = [f"{k} {v[0]:.0f}%" for k, v in list(fk.items())[:3]]
+        s += f" Filled {r['fill']['forms']} forms for real; hardest kinds of box: {', '.join(worst)}."
     if (six := (r.get("learn") or {}).get("crew") or {}).get("wordings"):
         s += f" Her six specialists: {six['together']:.0%} right together on wordings they'd never seen, {max(six['alone'].values()):.0%} for the best one alone."
     return s

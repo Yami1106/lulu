@@ -122,6 +122,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   rule fails and only above a margin calibrated on a quarter of the wordings kept back each night
   (99% right there); owner-only keys still go to the owner. Then whole forms are filled end to end
   against a local page and marked on what arrives. Phone report; `python -m lulu gym --status`.
+  Widgets (2026-12-24, later): also on/off switches (role=switch), native and split month/year dates,
+  selects with coded values in optgroups, tick-several lists, Workday search (type, Enter, a chip),
+  slow typeaheads that load after 700 ms, buttons that only change colour, and odd Next buttons
+  (icon only, div role=button, a link, disabled until required boxes are filled, sticky footer).
+  A **fill drill** (`formgym.fill_drill`, up to 10 min a night) fills every box for real and checks
+  `window.__grab()`; the phone report names the three hardest kinds. Found and fixed with it:
+  switches and colour-only buttons weren't read, a lone "Month"/"Year" took the group's question,
+  search lists didn't try MA for Massachusetts or MS for Master's, her own typing left in a search
+  box was taken for a choice, "Company website" didn't match "Our careers page". All kinds 98–100%.
   Kept on disk, capped: `data/formgym/` (fieldnet.json ~ a few MB, misses.jsonl 5,000 rows,
   wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
   /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read

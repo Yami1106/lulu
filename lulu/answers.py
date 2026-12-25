@@ -63,7 +63,7 @@ RULES: list[tuple[str, str]] = [
     ("scholar", r"google scholar|orcid|researchgate"),
     ("portfolio", r"\b(portfolio|personal (web)?site|website|web ?page|blog|other (url|link)|url\b)"),
     # permission to work
-    ("citizen", r"\b(are you (currently )?an? (u\.?s\.?|united states|american) (citizen|national)|u\.?s\.? citizen(ship)?\b.{0,30}\?|citizen or (lawful |legal )?permanent resident)"),
+    ("citizen", r"\b(are you (currently )?an? (u\.?s\.?|united states|american) (citizen|national)|u\.?s\.? citizen(ship)?\b.{0,30}\?|citizen or (lawful |legal )?permanent resident|are you a citizen of the (united states|u\.?s\.?a?\b))"),
     ("clearance", r"clearance"),
     ("visa_type", r"^(what|which) (kind|type)( of)? (visa|sponsorship|work auth)|^which visa"),
     ("no_sponsor", r"authori[sz]ed to work.{0,60}without|not eligible for .{0,30}sponsorship|do you require work authorization"),
@@ -595,7 +595,8 @@ def as_day(today: str, f: dict) -> str:
 # ---------------------------------------------------------------- matching a fact to the options offered
 _SAME = [("united states", "united states of america", "usa", "us", "u.s.", "united states (+1)", "+1", "us +1"), ("master's", "masters", "master", "master of science", "ms", "m.s.", "master's degree", "graduate", "masters degree"),
          ("bachelor's", "bachelors", "bachelor", "bachelor of science", "bs", "b.s.", "b.tech", "bachelor's degree", "bachelors degree", "undergraduate"), ("phd", "ph.d.", "doctorate", "doctoral degree", "doctor of philosophy (ph.d.)"),
-         ("mobile", "cell", "mobile phone", "cell phone", "personal cell", "home cellular", "cellular", "mobile/cell"), ("male", "man", "m"), ("female", "woman", "f")]
+         ("mobile", "cell", "mobile phone", "cell phone", "personal cell", "home cellular", "cellular", "mobile/cell"), ("male", "man", "m"), ("female", "woman", "f"),
+         ("company website", "company's website", "careers page", "our careers page", "company careers page", "careers site", "career site", "our website", "company careers site", "careers website")]
 
 
 def _n(s: str) -> str:

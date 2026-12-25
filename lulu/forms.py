@@ -30,7 +30,7 @@ SCAN_JS = r"""
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; };
   const byId = (el, ids) => (ids || '').split(/\s+/).map(i => i && el.getRootNode().getElementById?.(i))
     .filter(Boolean).map(e => clean(e.innerText || e.textContent)).join(' ');
-  const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=listbox],[role=option]';
+  const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=switch],[role=listbox],[role=option]';
   const textOf = el => {                                       // the text a person sees: not controls, nor text hidden with display:none
     const seen = !el.checkVisibility || el.checkVisibility(), parts = []; let block = null;
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -155,6 +155,17 @@ SCAN_JS = r"""
     const on = mates.find(m => m.getAttribute('aria-pressed') === 'true');
     push(mates, 'choice', q, { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
   }
+  // Buttons that only change colour when chosen (no pressed state): a few short buttons side by side under a question
+  const NAV = /^(next|continue|back|previous|submit|save|cancel|apply|upload|attach|browse|add|remove|delete|edit|sign|log ?in|close|done|finish|search|clear|reset|skip|proceed|review)\b/i;
+  for (const p of new Set(all(document, 'button').map(b => b.parentElement))) {
+    if (!p || p.hasAttribute('role') || p.hasAttribute('aria-label') || p.closest('[role=toolbar],[role=menubar],[role=tablist],nav,header,footer')) continue;   // a named toolbar is not a question
+    const mates = [...p.children].filter(b => b.matches('button') && shown(b) && usable(b) && clean(b.innerText));
+    if (mates.length < 2 || mates.length > 8 || p.querySelector('input:not([type=hidden]),select,textarea')) continue;
+    if (mates.some(b => seen.has(b) || b.type === 'submit' || b.hasAttribute('aria-haspopup') || NAV.test(clean(b.innerText)) || clean(b.innerText).length > 40)) continue;
+    const q = groupLabel(mates); if (!q) continue;
+    const on = mates.find(m => /\b(active|selected|is-selected|checked|chosen)\b/i.test(m.className) || m.getAttribute('aria-selected') === 'true');
+    push(mates, 'choice', q, { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
+  }
   const radios = all(document, 'input[type=radio],[role=radio]').filter(e => usable(e) && labelShown(e));
   const groups = new Map();
   for (const r of radios) { const g = r.closest('[role=radiogroup]'); const k = r.name || g || r.closest('fieldset') || r.parentElement; groups.set(k, [...(groups.get(k) || []), r]); }
@@ -162,7 +173,7 @@ SCAN_JS = r"""
     const opts = els.map(e => own(e) || clean(e.innerText) || e.value), on = els.findIndex(e => e.checked || e.getAttribute('aria-checked') === 'true');
     push(els, 'radio', groupLabel(els), { options: opts, value: on < 0 ? '' : opts[on], multi: true });
   }
-  const boxes = all(document, 'input[type=checkbox],[role=checkbox]').filter(e => usable(e) && labelShown(e)), sets = new Map();
+  const boxes = all(document, 'input[type=checkbox],[role=checkbox],[role=switch]').filter(e => usable(e) && labelShown(e)), sets = new Map();
   for (const c of boxes) {
     const g = c.closest('fieldset,[role=group]'); let k = c;
     if (g && boxes.filter(b => g.contains(b)).length > 1 && !g.querySelector('input:not([type=checkbox]):not([type=hidden]),select,textarea')) k = g;
@@ -189,6 +200,10 @@ SCAN_JS = r"""
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
     if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form
     let label = own(el) || around(el) || el.getAttribute('placeholder') || el.name || '';
+    if (/^\s*(month|year|day|mm|yyyy|yy|dd)\s*\*?\s*$/i.test(label)) {         // "Month" alone: the question is the group's
+      const g = el.closest('fieldset,[role=group]'), q = g && (clean(g.querySelector('legend')?.innerText) || byId(g, g.getAttribute('aria-labelledby')));
+      if (q) label = q + ' - ' + label;
+    }
     if (/^\s*(select one|choose one|select|please select|choose)\b/i.test(label)) {     // "Select One Required": the question is the box's legend
       const lg = el.closest('fieldset')?.querySelector('legend'), q = clean(lg?.innerText || '');
       if (q) label = q + (/\brequired\b/i.test(label) && !/\*\s*$/.test(q) ? '*' : '');
@@ -506,6 +521,16 @@ def _bare(s: str) -> str:
     return re.sub(r"\W+", "", str(s or "")).lower()
 
 
+def _short(val: str) -> list[str]:
+    """Other ways a list may spell it, for searching: MA for Massachusetts, MS for Master's."""
+    from .answers import STATES, _SAME, _n
+    out = [k for k, v in STATES.items() if v.lower() == val.lower()]
+    for g in _SAME:
+        if _n(val) in {_n(x) for x in g}:
+            out += [x for x in g if _n(x) != _n(val)][:4]
+    return out[:5]
+
+
 def _fill_combo(page, f: dict, val: str, choose) -> str:
     loc = _loc(page, f)
     stale = [t for t, _ in _options_open(page, f)]          # another field's list left open: not this one's
@@ -514,7 +539,7 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
     i = choose(val, [t for t, _ in opts]) if opts else None
     offered = bool(opts)                                    # it has a list of its own: free text won't stick
     if i is None and f.get("typing"):                       # search as you type: full, then shorter
-        for q in dict.fromkeys([val, val.replace("&", "and"), val.split(",")[0], val.split(" (")[0].split()[0] if val.split() else val]):
+        for q in dict.fromkeys([val, val.replace("&", "and"), val.split(",")[0], *_short(val), val.split(" (")[0].split()[0] if val.split() else val]):
             loc.fill("", timeout=2000)
             before = [t for t, _ in opts]                       # the list that was open before typing
             loc.press_sequentially(q, delay=20)
@@ -524,11 +549,14 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
                 loc.press("Enter")
                 opts = _wait_options(page, f, 0.6 if offered else 5.0, unlike=before)
                 now = next((x for x in read(page) if x["id"] == f["id"]), None) if not opts else None
-                if now and now["value"] and choose(val, [now["value"]]) is not None:
-                    return ""                                   # one result: Workday chose it on Enter
+                if now and now["value"] and choose(val, [now["value"]]) is not None and _bare(loc.input_value()) != _bare(q):
+                    return ""                                   # one result: Workday chose it on Enter (not just our own typing still in the box)
             i = choose(val, [t for t, _ in opts]) if opts else None
             if i is None and opts and len(opts) == 1 and _bare(q) in _bare(opts[0][0]):
                 i = 0
+            if i is None and opts and q != val:                 # typed "Springfield" for "Springfield, MA, US": the option that is exactly that
+                same = [n for n, (t, _) in enumerate(opts) if _bare(t) == _bare(q)]
+                i = same[0] if len(same) == 1 else None
             if i is not None:
                 break
     if i is None:

@@ -27,6 +27,12 @@ def main():
         assert fieldnet.key({"label": "Given name(s)", "kind": "text"}) in ("first_name", "")
         assert fieldnet.key({"label": "Fax", "kind": "text"}) != "fax"
     person()
+    filled = formgym._fill_chunk((list(range(1, 25)), {}, 0))
+    kinds = formgym.by_kind(filled)
+    assert not any(r["role"] == "error" for r in filled), [r["why"] for r in filled if r["role"] == "error"][:2]
+    ok = sum(r["ok"] for r in filled if r["role"] in ("fact", "file", "decoy")) / max(1, sum(r["role"] in ("fact", "file", "decoy") for r in filled))
+    assert ok > 0.9 and len(kinds) >= 12, (ok, kinds)
+    print("filled for real:", ", ".join(f"{k} {v[0]:.0f}%" for k, v in kinds.items()))
     print(f"formgym ok: {t['boxes']} boxes from 80 new forms, {t['right']}% right by rules; learned part sure on {share:.0%} of unseen wordings at {prec:.0%}")
 
 

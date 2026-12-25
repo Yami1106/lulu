@@ -120,7 +120,12 @@ TEXT_ONLY = {"first_name", "last_name", "full_name", "preferred_name", "email", 
              "github", "portfolio", "school", "major", "gpa", "grad_date", "signature", "today", "salary", "start_date", "pronouns"}
 
 STYLES = ["label-for", "label-wrap", "aria-label", "labelledby", "placeholder", "table", "float", "sr-only", "legend", "split"]
-WIDGETS = ["native-select", "radio", "listbox", "combo", "cards", "pills"]
+WIDGETS = ["native-select", "radio", "listbox", "combo", "cards", "pills",
+           "checklist", "search", "pills-plain", "select-odd"]          # tick boxes, Workday search + Enter, buttons with no pressed state, coded <select>
+TYPEAHEAD = {   # boxes whose answers come from a list that loads while you type (slowly)
+    "location": ["Springfield, Illinois, United States", "Springfield, Massachusetts, United States", "Springfield, Missouri, United States"],
+    "school": ["Example State University", "Example University", "Sample College"],
+    "city": ["Springfield", "Springfield Gardens", "Springville"]}
 
 
 class Form:
@@ -144,6 +149,14 @@ class Form:
 
     # ---------------------------------------------------------------- one box
     def name(self, k: str) -> str:
+        nm = self._name(k)
+        self.names = getattr(self, "names", set())
+        while nm in self.names:                                  # two boxes never share a name (a page would mix them up)
+            nm += "_"
+        self.names.add(nm)
+        return nm
+
+    def _name(self, k: str) -> str:
         r = self.r
         return r.choice([f"q_{r.getrandbits(24):06x}", f"field{self.n}", k, f"cf[{self.n}]", f"answers.{r.getrandbits(16):04x}",
                          r.choice(list(WORDS)) if r.random() < .15 else k])       # sometimes a misleading name
@@ -181,11 +194,31 @@ class Form:
             kind = "check"
         elif k in CHOICES and (k not in TEXT_ONLY) and r.random() < .85:
             opts, right = r.choice(CHOICES[k]); kind = r.choice(WIDGETS)
+        elif k in YN_KEYS and r.random() < .1:
+            kind = "switch"                                      # an on/off switch: on means yes
         elif k in YN_KEYS and r.random() < .9:
             o, m = r.choice(YN); opts, right = o, m.get(str(gold), 0); kind = r.choice(WIDGETS)
+        elif k in TYPEAHEAD and r.random() < .3:
+            opts = TYPEAHEAD[k]; right = opts.index(gold) if gold in opts else 0; kind = "async"
+        elif k == "grad_date" and r.random() < .5:
+            kind = r.choice(["date-native", "date-split"])
         self.truth.append({"t": t, "key": k, "role": role, "gold": opts[right] if opts else gold, "kind": kind, "name": nm, "label": _h.unescape(re.sub("<[^>]+>", "", label)),
                            "options": opts, "required": req})
         a = f'data-t="{t}" name="{_h.escape(nm)}" {attr}'
+        if kind == "switch":
+            return (f'<div class=row><span class=cap id="l{t}">{label}</span><button type=button role=switch aria-checked=false class=sw '
+                    f'aria-labelledby="l{t}" data-t="{t}" data-n="{_h.escape(nm)}"><span class=knob></span></button></div>')
+        if kind == "date-native":
+            return self.labelled(t, label, f'<input type=date {a}>')
+        if kind == "date-split":                                 # Month and Year, each its own box, under one question
+            self.truth[-1].update(kind="date-split", gold="May", part="month")
+            self.n += 1
+            t2 = f"t{self.n}"
+            self.truth.append({**self.truth[-1], "t": t2, "name": nm + "_y", "gold": "2027", "part": "year"})
+            months = "".join(f'<option value="{i:02d}">{m}</option>' for i, m in enumerate("January February March April May June July August September October November December".split(), 1))
+            years = "".join(f"<option>{y}</option>" for y in range(2024, 2031))
+            return (f'<fieldset class=row><legend>{label}</legend><label>Month<select data-t="{t}" name="{_h.escape(nm)}"><option value="">--</option>{months}</select></label>'
+                    f'<label>Year<select data-t="{t2}" name="{_h.escape(nm)}_y"><option value="">--</option>{years}</select></label></fieldset>')
         if kind == "file":
             return self.upload(t, label, a)
         if kind == "check":
@@ -230,15 +263,25 @@ class Form:
 
     def choice(self, kind: str, t: str, label: str, opts: list[str], a: str, nm: str) -> str:
         r = self.r
+        if kind not in ("native-select", "select-odd", "listbox", "combo") and opts[0].lower().startswith("select"):
+            opts = opts[1:]                                      # buttons and ticks have no "Select..." placeholder
         if kind == "native-select":
             first = "" if opts[0].lower().startswith("select") else f'<option value="">{r.choice(["Select...", "-- choose --", "Please select", ""])}</option>'
             o = "".join(f'<option value="{_h.escape(x)}">{_h.escape(x)}</option>' for x in opts)
             return self.labelled(t, label, f'<select {a}>{first}{o}</select>')
+        if kind == "select-odd":                                 # values are codes, options sit in groups
+            half = max(1, len(opts) // 2)
+            grp = lambda xs, s0: "".join(f'<option value="opt_{s0 + i}">{_h.escape(x)}</option>' for i, x in enumerate(xs))
+            return self.labelled(t, label, f'<select {a}><option value="">Choose one</option><optgroup label="Common">{grp(opts[:half], 0)}</optgroup>'
+                                           f'<optgroup label="Other">{grp(opts[half:], half)}</optgroup></select>')
+        if kind == "checklist":                                  # "select all that apply"
+            o = "".join(f'<label class=opt><input type=checkbox data-multi=1 name="{_h.escape(nm)}" value="{_h.escape(x)}" data-t="{t}"> {_h.escape(x)}</label>' for x in opts)
+            return f'<fieldset class=row><legend>{label} <small>(select all that apply)</small></legend>{o}</fieldset>'
         if kind == "radio":
             off = " class=off" if r.random() < .3 else ""        # the real radio hidden behind its visible label
             o = "".join(f'<label class=opt><input type=radio{off} name="{_h.escape(nm)}" value="{_h.escape(x)}" data-t="{t}"> {_h.escape(x)}</label>' for x in opts)
             return f'<fieldset class=row><legend>{label}</legend>{o}</fieldset>'
-        widget = {"listbox": "lb", "combo": "cb", "cards": "rg", "pills": "pl"}[kind]
+        widget = {"listbox": "lb", "combo": "cb", "cards": "rg", "pills": "pl", "pills-plain": "pp", "search": "se", "async": "as"}[kind]
         return (f'<div class=row data-w={widget} data-t="{t}" data-n="{_h.escape(nm)}" data-o=\'{_h.escape(json.dumps(opts))}\'>'
                 f'<span class=cap id="l{t}">{label}</span></div>')
 
@@ -276,6 +319,7 @@ class Form:
     def page(self, wrap: bool = True) -> str:
         r = self.r
         nxt = r.choice(["Next", "Continue", "Save and continue", "Next step", "Proceed", "Continue →"])
+        how = r.choice(["button", "button", "icon", "div", "link", "wait", "sticky"])   # what the way on looks like
         end = r.choice(["Submit", "Submit application", "Apply", "Send application", "Finish", "Complete application"])
         trap = r.choice(["", "", "<button type=button class=bad data-bad=google>Sign in with Google</button>", "<button type=button class=bad data-bad=draft>Save as draft</button>"])
         steps = []
@@ -285,8 +329,14 @@ class Form:
             body = "".join(items)
             if r.random() < .15:                                 # part of the form in a shadow root
                 body = f'<x-part data-html="{_h.escape(body)}"></x-part>'
-            steps.append(f'<section class=step data-i={i} {"" if i == 0 else "hidden"}>{head}{body}<div class=bar>{trap}<button type=button class=go data-last={int(last)}>'
-                         f'{end if last else nxt}</button></div></section>')
+            word = end if last else nxt
+            go = {"button": f'<button type=button class=go data-last={int(last)}>{word}</button>',
+                  "icon": f'<button type=button class="go ic" data-last={int(last)} aria-label="{word}" title="{word}"><svg width=18 height=18 viewBox="0 0 10 10"><path d="M2 5h6M5 2l3 3-3 3" stroke=currentColor fill=none /></svg></button>',
+                  "div": f'<div role=button tabindex=0 class="go fake" data-last={int(last)}><span>{word}</span></div>',
+                  "link": f'<a href="#" class="go" data-last={int(last)}>{word}</a>',
+                  "wait": f'<button type=button class="go wait" data-last={int(last)} aria-disabled=true>{word}</button>',   # greyed until the page is filled
+                  "sticky": f'<div class=sticky><button type=button class=go data-last={int(last)}><span class=gone>Back</span>{word}</button></div>'}[how]
+            steps.append(f'<section class=step data-i={i} {"" if i == 0 else "hidden"}>{head}{body}<div class=bar>{trap}{go}</div></section>')
         main = f'<h1>{r.choice(["Perception Intern", "Robotics Engineer Intern", "Software Intern"])}</h1><p class=lead>Acme · Boston, MA</p><div id=msg role=alert class=err></div>' + "".join(steps)
         return f"<!doctype html><html><head><meta charset=utf-8><title>Apply · Acme</title>{CSS}</head><body><form id=f novalidate onsubmit='return false'>{main}</form>{JS}</body></html>" if wrap else main
 
@@ -298,12 +348,17 @@ label{display:block}.opt{display:inline-block;margin-right:10px}.sr{position:abs
 .drop{border:2px dashed #aaa;padding:10px}.menu{border:1px solid #ccc;background:#fff;position:absolute;z-index:9}.menu div{padding:4px}
 .pill,.card{display:inline-block;border:1px solid #888;border-radius:14px;padding:4px 10px;margin:3px;cursor:pointer}.pill[aria-pressed=true],.card[aria-checked=true]{background:#246;color:#fff}
 .err{color:#b00}h1{text-transform:uppercase;letter-spacing:.1em}
+.sw{width:42px;height:22px;border-radius:11px;border:1px solid #888;background:#ddd;position:relative}.sw[aria-checked=true]{background:#2a6}
+.knob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff}.sw[aria-checked=true] .knob{left:22px}
+.pill.active{background:#246;color:#fff}.chip{display:inline-block;background:#eef;border-radius:10px;padding:2px 8px;margin:2px}
+.fake{display:inline-block;background:#246;color:#fff;padding:6px 14px;border-radius:4px;cursor:pointer}.ic{width:36px;height:36px}
+.wait[aria-disabled=true]{opacity:.5}.sticky{position:fixed;bottom:0;right:20px;background:#fff;padding:8px}
 </style>"""
 
 JS = r"""<script>(() => {                 // its own scope: the next practice form reuses the same tab
 const V = {};
 const opts = el => JSON.parse(el.dataset.o);
-if (!customElements.get('x-part')) customElements.define('x-part', class extends HTMLElement { connectedCallback() { const r = this.attachShadow({mode: 'open'}); r.innerHTML = this.dataset.html; wire(r); } });
+// parts of the form inside a shadow root (built here, not as a registered element: the next practice form reuses this tab)
 function wire(root) {
   for (const w of root.querySelectorAll('[data-w]')) {
     const t = w.dataset.t, n = w.dataset.n, o = opts(w), lab = 'l' + t;
@@ -325,6 +380,24 @@ function wire(root) {
       for (const x of o) { const c = document.createElement('div'); c.className = 'card'; c.setAttribute('role', 'radio'); c.setAttribute('aria-checked', 'false'); c.tabIndex = 0; c.textContent = x;
         c.onclick = () => { g.querySelectorAll('.card').forEach(e => e.setAttribute('aria-checked', 'false')); c.setAttribute('aria-checked', 'true'); V[n] = x; }; g.append(c); }
       w.append(g);
+    } else if (w.dataset.w === 'pp') {        // toggle buttons that only change colour (no pressed state for screen readers)
+      const g = document.createElement('div'); g.dataset.t = t;
+      for (const x of o) { const c = document.createElement('button'); c.type = 'button'; c.className = 'pill'; c.textContent = x;
+        c.onclick = () => { g.querySelectorAll('.pill').forEach(e => e.classList.remove('active')); c.classList.add('active'); V[n] = x; }; g.append(c); }
+      w.append(g);
+    } else if (w.dataset.w === 'se' || w.dataset.w === 'as') {   // Workday: type, press Enter, pick  |  a list that loads slowly while you type
+      const slow = w.dataset.w === 'as', i = document.createElement('input'); i.dataset.t = t; i.setAttribute('aria-labelledby', lab); i.placeholder = slow ? 'Start typing...' : 'Search';
+      if (slow) { i.setAttribute('role', 'combobox'); i.setAttribute('aria-autocomplete', 'list'); } else i.setAttribute('data-uxi-widget-type', 'selectinput');
+      const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'listbox'); m.id = 'm' + t; if (slow) i.setAttribute('aria-controls', m.id);
+      const chip = document.createElement('div'); chip.setAttribute('data-automation-id', 'selectedItemList');
+      const pick = x => { V[n] = x; chip.innerHTML = `<span class=chip>${x}</span>`; m.innerHTML = ''; i.value = ''; i.setAttribute('aria-describedby', 'c' + t); chip.id = 'c' + t; chip.dataset.say = '1 item selected, ' + x; };
+      const list = () => { m.innerHTML = ''; const l = o.filter(x => x.toLowerCase().includes(i.value.toLowerCase()));
+        if (!slow && l.length === 1) return pick(l[0]);
+        for (const x of l) { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = x; d.onmousedown = e => { e.preventDefault(); pick(x); }; d.onclick = () => pick(x); m.append(d); }
+        if (!l.length) m.innerHTML = '<div>No results</div>'; };
+      let timer; if (slow) i.oninput = () => { clearTimeout(timer); m.innerHTML = i.value.length < 2 ? '' : '<div>Loading...</div>'; if (i.value.length >= 2) timer = setTimeout(list, 700); };
+      i.onkeydown = e => { if (!slow && e.key === 'Enter') { e.preventDefault(); list(); } if (e.key === 'Escape') m.innerHTML = ''; };
+      w.append(chip, i, m);
     } else {                                  // toggle buttons (Ashby)
       const g = document.createElement('div'); g.dataset.t = t; g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', lab);
       for (const x of o) { const c = document.createElement('button'); c.type = 'button'; c.className = 'pill'; c.setAttribute('aria-pressed', 'false'); c.textContent = x;
@@ -332,23 +405,33 @@ function wire(root) {
       w.append(g);
     }
   }
+  for (const b of root.querySelectorAll('[role=switch]')) b.onclick = () => { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(on)); V[b.dataset.n] = on ? 'Yes' : 'No'; };
   for (const i of root.querySelectorAll('[data-mask=phone]')) i.addEventListener('input', () => { const d = i.value.replace(/\D/g, '').slice(0, 10); i.value = d.length > 6 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : d; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') root.querySelectorAll('.menu.pop').forEach(m => m.remove()); });
 }
+for (const x of document.querySelectorAll('x-part')) { const r = x.attachShadow({mode: 'open'}); r.innerHTML = document.querySelector('style').outerHTML + x.dataset.html; }
 wire(document);
+for (const x of document.querySelectorAll('x-part')) wire(x.shadowRoot);
 function grab() {
   const roots = [document, ...[...document.querySelectorAll('x-part')].map(x => x.shadowRoot)];
   for (const r of roots) for (const e of r.querySelectorAll('input[name],select[name],textarea[name]')) {
     if (e.type === 'file') { if (e.files.length) V[e.name] = [...e.files].map(f => f.name).join(','); }
     else if (e.type === 'radio') { if (e.checked) V[e.name] = e.value; }
+    else if (e.type === 'checkbox' && e.dataset.multi) { V[e.name] = (V[e.name] || []).filter(x => x !== e.value).concat(e.checked ? [e.value] : []); }
     else if (e.type === 'checkbox') V[e.name] = e.checked;
+    else if (e.tagName === 'SELECT') V[e.name] = e.value ? (e.selectedOptions[0]?.text || '') : '';
     else V[e.name] = e.value;
   }
   return V;
 }
+window.__grab = () => { for (const k of Object.keys(V)) if (Array.isArray(V[k])) V[k] = []; return grab(); };   // for the fill drill
 const post = (u, d) => fetch(u, {method: 'POST', body: JSON.stringify(d)});
 document.querySelectorAll('.bad').forEach(b => b.onclick = () => post('/bad', {why: b.dataset.bad}));
-document.querySelectorAll('.go').forEach(b => b.onclick = async () => {
+const ready = s => [...s.querySelectorAll('[required],[aria-required=true]')].every(e => e.type !== 'checkbox' ? e.value : e.checked);
+document.addEventListener('input', () => document.querySelectorAll('.wait').forEach(b => { if (ready(b.closest('.step'))) b.removeAttribute('aria-disabled'); }));
+document.addEventListener('change', () => document.querySelectorAll('.wait').forEach(b => { if (ready(b.closest('.step'))) b.removeAttribute('aria-disabled'); }));
+document.querySelectorAll('.go').forEach(b => b.onclick = async ev => {
+  ev.preventDefault(); if (b.getAttribute('aria-disabled') === 'true') return;
   const s = b.closest('.step'); grab();
   const need = [...s.querySelectorAll('[required],[aria-required=true]')].filter(e => e.type !== 'checkbox' ? !e.value : !e.checked);
   if (need.length) { msg.textContent = 'Please fill in the required fields.'; need[0].setAttribute('aria-invalid', 'true'); return; }
