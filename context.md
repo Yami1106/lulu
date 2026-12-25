@@ -52,7 +52,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - `forms.py` reads every field on a page (iframes, shadow DOM, custom dropdowns, uploads) and fills it, then
   checks the value stuck. `answers.py` maps a question to a fact by rule, never by guess: what no rule knows is
   drafted or asked in one card (`ui.form`), remembered in `data/memory/answers.json` and offered next time.
-  Declarations, signatures and codes are always asked. Add a rule there when a question is asked too often.
+  Declarations are asked unless the owner gave a standing answer (`declare.py`); codes always. Add a rule there when a question is asked too often.
 - `apply.run` walks the pages, creates an account or signs in, uploads the documents asked for, and stops at the
   review: **nothing is submitted before the owner approves** the screenshot and every answer. CAPTCHAs, email
   codes and unknown dead ends are handed over, never bypassed. One application at a time (`apply._ONE`).
@@ -131,6 +131,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   profile (the figures live there, never here). Pay is kept inside the range the posting gives. Still asked: PhD/RA,
   contract, other currencies, an hourly job asking for a yearly figure, current/previous/minimum pay, yes/no
   questions. The owner sees both in the review before anything is submitted. Test: `python -m tests.test_pay`.
+- **Standing answers to legal questions** (2026-12-24, the owner's decision; `lulu/declare.py`, profile
+  `declarations`): the owner answered them once, so Lulu no longer stops for each one. The answers are in the
+  encrypted profile only: never write them here. She answers only when every subject in the question is covered
+  and it's plain which way it is asked; else the owner is asked. **She never states that no AI was used**: the
+  generic "I certify..." rule used to agree to that, fixed the same day. The owner still sees every answer before
+  submitting. New wordings go into `tests/test_declare.py` first, with the unclear ones in its ASK list.
 - **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
   system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
   masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested
@@ -214,7 +220,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   `as_date` never makes up a month, she asks.
 - **Date of birth** is given only where a form requires it. **Relatives at the company:** the owner's standing answer is
   `personal.relatives_at_employer`, used for plain questions only (friends, relationships, "I confirm..." are asked).
-- **Still empty:** the B.Tech start month (TOEFL/IELTS: the owner says not needed). Non-compete and legal declarations: she asks each time.
+- **Still empty:** the B.Tech start month (TOEFL/IELTS: the owner says not needed). Legal declarations: see *Standing answers* above.
 - **Protected keywords travel too** (`vault.take_keywords`): the filter missed one spelling. The server adds the
   laptop's new keywords to its own `private.yaml` (nothing else there changes), uses them at once, and
   drops matching pieces from its writing data. Check: `vault: 1 new protected keyword(s)`.

@@ -34,6 +34,10 @@ RULES: list[tuple[str, str]] = [
     ("relatives", r"^(?!.*\b(friends?|acquaintances?|relationships?|conflicts?|government|officials?|vendors?|suppliers?|customers?|clients?|competitors?|confirm|certify|no|not|none|without)\b).*\b(relatives?|family members?|related to (any|an|a|someone|anyone|current))\b"),
     # declarations only the owner can make
     ("never", r"\b(ai|artificial intelligence|chatgpt|llms?)\b.{0,80}\b(usage|use|used|using|tools?|attest|assist|generated)|attestation|without (the )?(use|help) of (ai|unauthorized)|unauthorized (resources|aids|tools)"),
+    # the same the other way round ("I did not use AI to ..."): never a routine "I certify". Questions about experience aren't declarations
+    ("never", r"^(?!.*\b(describe|tell us|experience|projects?|familiar\w*|proficien\w*|skills?)\b).*\b(use[ds]?|using|without|help of|assist\w*|relied|generated|written|created)\b.{0,60}\b(ai|artificial intelligence|chatgpt|llms?)\b"),
+    # "I certify that I have never ..." is a statement about the owner, not a routine consent
+    ("never", r"\bi (hereby )?(certify|confirm|attest|declare|affirm|acknowledge|represent)( that)? i (have never|have not|haven't|have no|am not|am an?|did not|didn't|do not|don't|was not|was never|will not|won't)\b"),
     ("never", r"\b(relative|family member|familial|related to|personal relationship|close relation|conflicts? of interest)"),
     ("never", r"\b(convicted|felony|criminal|misdemeanor|arrested|terminated|dismissed|disciplin|debarred|government official|bribery|sanction(ed|s))\b"),
     ("never", r"\barbitration\b|record (and|or) transcribe|post-?government|government employment|government (entity|employee|agency)|employee of the (united states|u\.?s\.?) government|background check|drug (test|screen)|essential functions|declared ineligible"),
@@ -227,7 +231,7 @@ def facts() -> dict:
             "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
             "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "latino": eeo.get("hispanic_latino"), "age18": "Yes" if edu else "",
-            "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
+            "declarations": p.get("declarations") or {}, "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
             "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "referred": "No", "marketing": "No", "sms": None}
 
 
@@ -435,6 +439,10 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
     if kind == "file":
         files = (ctx.get("files") or {}).get(k) if k in ("resume", "cover_letter") else None    # anything else: the owner picks
         return Answer(files, "your documents", k) if files else (ASK if req else SKIP)
+    if req and (D := F.get("declarations")):    # legal questions the owner answered once for all
+        from . import declare
+        if (v := declare.say(f, F, D)) and (put := declare.pick(v, f)):
+            return Answer(put, "your standing answer", k)
     if k in ("never", "code"):
         return ASK if req or k == "code" else SKIP
     if k == "relatives":

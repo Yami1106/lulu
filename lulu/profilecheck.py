@@ -131,7 +131,8 @@ def report(r: dict[str, list[str]]) -> str:
     from . import store
     jobs = store.profile().get("job_search") or {}
     ask = [w for w, ok in (("salary", jobs.get("pay")), ("start date", jobs.get("start_date_ok"))) if not ok]
-    return "\n".join(lines + [f"Always your call on each application: {', '.join(ask + [YOURS])}."])
+    legal = "legal questions in unusual wordings" if store.profile().get("declarations") else YOURS
+    return "\n".join(lines + [f"Always your call on each application: {', '.join(ask + [legal])}."])
 
 
 def _news(r: dict[str, list[str]]) -> str:
