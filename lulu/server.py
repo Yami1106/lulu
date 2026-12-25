@@ -893,6 +893,8 @@ def main():
     threading.Thread(target=resume.ready, args=(_log_line,), daemon=True).start()
     from . import style_retrain               # nightly: retrain the writing-style model when due
     style_retrain.start(_log_line)
+    from . import formgym                     # nightly: thousands of practice forms, then learn (00:05)
+    formgym.start(_log_line)
     if "--no-window" not in sys.argv:
         open_window()
     server.serve_forever()

@@ -17,7 +17,7 @@ DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
 STATE="$LULU_DIR/data/style/models/retrain_state.json"
 log() { echo "lulu-rest: $*"; }
 
-training() { pgrep -f "ml/style/retrain.py" >/dev/null; }
+training() { pgrep -f "ml/style/retrain.py" >/dev/null || pgrep -f "lulu gym" >/dev/null; }   # style training or form practice
 since_midnight() {            # did a retrain finish (or fail) tonight?
   python3 - "$STATE" <<'PY' 2>/dev/null
 import json, sys, time

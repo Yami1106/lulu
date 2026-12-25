@@ -46,10 +46,10 @@ RULES: list[tuple[str, str]] = [
     ("name_pronounce", r"pronounc|pronunc|phonetic|legal name \(if different"), ("pronouns", r"\bpronouns?\b"),
     ("preferred_name", r"\bpreferred (first )?name|\bnickname|goes by|name you (prefer|go by)|like to be called"),
     ("preferred_last", r"preferred last"),
-    ("first_name", r"\b(legal )?(first|given)\b.{0,6}\bname|\bforename|^first$"), ("middle_name", r"\bmiddle\b.{0,10}(name|initial)"),
-    ("last_name", r"\b(last|family)\b.{0,6}\bname|\bsurname|^last$"), ("suffix", r"^(suffix|prefix|title|salutation)\b"),
+    ("first_name", r"\b(legal )?(first|given)\b.{0,6}\bname|\bname\W{1,4}first\b|\bforename|^first$"), ("middle_name", r"\bmiddle\b.{0,10}(name|initial)"),
+    ("last_name", r"\b(last|family)\b.{0,6}\bname|\bname\W{1,4}last\b|\bsurname|^last$"), ("suffix", r"^(suffix|prefix|title|salutation)\b"),
     ("email", r"\be-?mail\b(?!.*(updates|newsletter|subscribe|receive|opt|future|me about))"),
-    ("phone_type", r"(phone|device).{0,12}type"), ("phone_code", r"(country|phone|dial\w*) (phone )?code|country/region code"), ("phone_ext", r"\bext(ension)?\b"),
+    ("phone_type", r"(phone|device).{0,12}type|type of (phone|device)"), ("phone_code", r"(country|phone|dial\w*) (phone )?code|country/region code"), ("phone_ext", r"\bext(ension)?\b"),
     ("sms", r"\b(sms|text messages?|whatsapp)\b"),
     ("phone", r"\b(phone|mobile|cell|telephone|contact number)\b"),
     # links
@@ -99,7 +99,7 @@ RULES: list[tuple[str, str]] = [
     ("permanent", r"permanent (legal |home |mailing )?address"),
     ("street2", r"(address|street).{0,8}(line )?(2|two)\b|\b(apt|suite|unit)\b"), ("street", r"\b(street|address( line)?( 1| one)?|mailing address|home address)\b(?!.*e-?mail)"),
     ("zip", r"\b(zip|postal)\b|\bpost ?code\b"), ("location", r"\bcity (and|&|,) (state|province)|city, state"),
-    ("state", r"\b(state|province|region)\b(?!ment)"), ("county", r"\bcounty\b"),
+    ("country", r"^country\b"), ("state", r"\b(state|province|region)\b(?!ment)"), ("county", r"\bcounty\b"),
     ("country", r"\bcountry\b"), ("city", r"^(city|town)\b|\bcity\b(?!.*(state|country))"), ("location", r"\b(location|where are you (based|located)|current(ly)? (reside|live|based|located)|city)\b"),
     # files and letters
     ("cover_letter", r"cover(ing)? letter|motivation letter|letter of (interest|motivation)"),
@@ -155,6 +155,9 @@ def key_of(f: dict) -> str:
         return ""
     if not first and len(label) < 4 and f.get("placeholder"):
         first = next((k for k, rx in RULES if rx.search(norm(f["placeholder"]))), "")
+    if not first:                                       # a wording no rule knows: what nightly practice taught (lulu/fieldnet.py)
+        from . import fieldnet
+        first = fieldnet.key(f)
     return first
 
 

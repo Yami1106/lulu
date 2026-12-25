@@ -4,6 +4,16 @@ Read this first when setting Lulu up on a new machine (written for the always-on
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
 
+## Instructions to server
+
+**Every session on the server starts by reading [Instructions.md](Instructions.md).** The owner
+writes instructions and answers there from another computer and pushes them; do what they say
+(within the rules in this file), and put any question for the owner there, under *Questions from
+the server*, instead of waiting for them in a chat. The repository is public: decisions only in
+that file, never personal details.
+
+<!-- Owner's notes to the server: -->
+
 ## Keeping another machine in step (updated 2026-12-22)
 
 There are two machines. The **server** (Ubuntu, ASUS Vivobook, RTX 4050, hostname
@@ -92,6 +102,24 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   "Home Cellular" = Mobile, same (+1), same phone digits) is left alone. `ways.usable` never picks dropdowns,
   policy/menu links or links to another site, nothing is learned that left the site, and a page that comes back
   only because required answers are missing goes to the owner, not to the fallback.
+- **Form gym** (2026-12-24, `lulu/formgen.py`, `lulu/formgym.py`, `lulu/fieldnet.py`): at 00:05 the server
+  starts `python -m lulu gym` (50 min, done before the 01:00 style window; nightly rest waits for it).
+  Thousands of brand-new forms (about 300 a second on 4 workers) with the made-up applicant from
+  `tests/practice.py`, never the owner's details: many wordings, label tricks (aria-labelledby,
+  placeholders, floating, split with hidden words, tables, sr-only), look-alike widgets (listbox
+  buttons, react-select combos, radio cards, toggle pills, native), shadow DOM, masks, uploads behind
+  buttons and drop zones, hidden decoys, essay questions, several steps, decoy buttons. Each box is
+  marked against the key (right / wrong / asked / blank / robot / unread). The boxes train
+  `fieldnet` (averaged perceptron, pure Python), which `answers.key_of` consults only after every
+  rule fails and only above a margin calibrated on a quarter of the wordings kept back each night
+  (99% right there); owner-only keys still go to the owner. Then whole forms are filled end to end
+  against a local page and marked on what arrives. Phone report; `python -m lulu gym --status`.
+  Kept on disk, capped: `data/formgym/` (fieldnet.json ~ a few MB, misses.jsonl 5,000 rows,
+  wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
+  /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read
+  ("best Ignorephone"); stale button tags made clicks fail on changing pages; "Name - last",
+  "Country / region", "Type of phone" misread. Open: hidden robot boxes (question in Instructions.md);
+  a single School/Degree box sometimes gets the bachelor's.
 - **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
   system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
   masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested

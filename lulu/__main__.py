@@ -111,6 +111,9 @@ def main(argv: list[str]) -> None:
         daily()
     elif cmd == "style":
         style_cmd(rest)
+    elif cmd == "gym":
+        from . import formgym
+        formgym.main(rest)
     elif cmd == "notify" and rest[:1] == ["setup"]:
         print("Phone alerts are Lulu's own notifications. On your phone, open Lulu from the home screen,\n"
               "tap 'Turn on notifications', then Allow. Test it:  lulu notify")

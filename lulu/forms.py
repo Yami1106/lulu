@@ -31,7 +31,17 @@ SCAN_JS = r"""
   const byId = (el, ids) => (ids || '').split(/\s+/).map(i => i && el.getRootNode().getElementById?.(i))
     .filter(Boolean).map(e => clean(e.innerText || e.textContent)).join(' ');
   const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=listbox],[role=option]';
-  const textOf = el => { const c = el.cloneNode(true); c.querySelectorAll(CONTROL + ',script,style').forEach(x => x.remove()); return clean(c.textContent); };
+  const textOf = el => {                                       // the text a person sees: not controls, nor text hidden with display:none
+    const seen = !el.checkVisibility || el.checkVisibility(), parts = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const p = n.parentElement; if (!p) continue;
+      const c = p.closest(CONTROL + ',script,style'); if (c && c !== el && el.contains(c)) continue;
+      if (seen && p.checkVisibility && !p.checkVisibility()) continue;
+      parts.push(n.nodeValue);
+    }
+    return clean(parts.join(''));
+  };
   const own = el => {                                          // the control's own label
     let t = byId(el, el.getAttribute('aria-labelledby')); if (t) return t;
     if (el.id) { const l = el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l && textOf(l)) return textOf(l); }
@@ -189,7 +199,8 @@ SCAN_JS = r"""
 BUTTONS_JS = r"""
 (prefix) => { const out = []; let n = 0;
   const all = (root, acc = []) => { for (const el of root.querySelectorAll('*')) { if (el.matches('button,a,[role=button],input[type=submit],input[type=button]')) acc.push(el); if (el.shadowRoot) all(el.shadowRoot, acc); } return acc; };
-  for (const el of all(document)) { if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+  const every = all(document); every.forEach(el => el.removeAttribute('data-lulu-btn'));   // a page that changed keeps no old tags
+  for (const el of every) { if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); if (!text || text.length > 60) continue;
     const id = prefix + (n++); el.setAttribute('data-lulu-btn', id);
     let sec = ''; for (let p = el; p && !sec; p = p.parentElement) for (let s = p.previousElementSibling; s && !sec; s = s.previousElementSibling) { const h = s.matches('h1,h2,h3,h4,[role=heading],legend') ? s : [...s.querySelectorAll('h1,h2,h3,h4,[role=heading]')].pop(); if (h) sec = h.innerText.trim().slice(0, 80); }
