@@ -504,7 +504,8 @@ def apply_portal(portal) -> dict:
     from . import apply
     me = practice.LOGIN
     if portal.registered:
-        portal.accounts[me["email"]] = me["password"]
+        portal.accounts[me["email"]] = "Older-Pass-7" if portal.old else me["password"]
+    want = dict(portal.accounts) or {me["email"]: me["password"]}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -519,18 +520,19 @@ def apply_portal(portal) -> dict:
             self.out(json.dumps(portal.answer(self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}"))).encode(), "application/json")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    asked, shown = 0, False
+    asked, shown, told = 0, False, 0
     try:
-        with practice.applicant() as log:
+        with practice.applicant(older="Older-Pass-7" if portal.old else "") as log:
             out = apply.run(f"http://127.0.0.1:{srv.server_address[1]}/job")
             asked = sum(c["q"].startswith("Submit") for c in log["confirm"])
-            shown = me["password"] in repr({k: v for k, v in log.items() if k != "mem"})
+            told = len(log["notified"])
+            shown = any(p in repr({k: v for k, v in log.items() if k != "mem"}) for p in (me["password"], "Older-Pass-7"))
     except Exception as e:
         out = f"{type(e).__name__}: {str(e)[:200]}"
     finally:
         srv.shutdown()
     got = portal.sent[0] if portal.sent else {}
-    return {"seed": portal.seed, "way": portal.way, "out": out, "in": portal.accounts == {me["email"]: me["password"]} and bool(asked or got),
+    return {"seed": portal.seed, "way": portal.way, "out": out, "in": portal.accounts == want and bool(asked or got) and told == portal.old, "told": told, "old": portal.old, "calls": portal.calls,
             "sent": len(portal.sent) == 1 and asked >= 1, "wrong": [f"{k}: {got.get(k)!r}" for k, v in portal.key.items() if got and got.get(k) != v],
             "bad": portal.bad, "password_shown": shown, "asked": asked, "sent_n": len(portal.sent), "last": portal.last, "rewrite": portal.rewrite}
 

@@ -29,6 +29,8 @@ ASKS_IN = re.compile(r"(sign|log) ?in (or|to) (create|register|continue|apply|st
                      r"returning (user|candidate|applicant)|new (user|candidate|applicant)|before (you|we) (can )?(apply|start|begin|continue)", re.I)
 NOT_FOUND = re.compile(r"(no|not|n't|couldn.?t|unable to)\b.{0,30}\b(account|user|profile|record|email)\b.{0,30}\b(found|exists?|match|recogni[sz]e|registered)|(find|recogni[sz]e) (an? |that |this |your )?(account|user|email|profile)|"
                        r"\b(account|user|email|profile)\b.{0,25}\b(not (found|exist|registered|recogni[sz]ed)|does ?n.?t exist|is ?n.?t registered)", re.I)
+WRONG = re.compile(r"\b(password|credentials?|log ?in|sign ?in)\b.{0,60}\b(wrong|incorrect|invalid|not (valid|correct|match|recogni[sz]ed)|does ?n.?t match|did ?n.?t match|failed)|\b(wrong|incorrect|invalid|bad)\b.{0,60}\b(password|credentials?|log ?in|sign ?in)\b", re.I)
+EITHER = re.compile(r"\b(e-?mail|user ?(name|id)?|account|log ?in)( address)?\b.{0,12}\b(or|and|/|and/or)\b.{0,12}\bpassword|\bpassword\b.{0,12}\b(or|and)\b.{0,12}\b(e-?mail|user)|credentials", re.I)
 MAIL_CHECK = re.compile(r"(verification|confirmation|activation) (link|code|e-?mail).{0,60}(sent|to\b)|(sent|emailed) (you )?an? (verification|confirmation|activation)|check your (e-?mail|inbox) (to|for (a|the|your)) |"
                         r"verify your e-?mail|activate your account", re.I)
 FINAL = re.compile(r"\b(send|submit|finish|finali[sz]e|complete|done|lodge|transmit|turn (it )?in|hand (it )?in|deliver|file (my|your|the|this)|apply)\b", re.I)

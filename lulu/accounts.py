@@ -4,6 +4,8 @@ Rules, all enforced here in code:
   - It is typed in Settings, never in the chat (chat history is kept; scrub() blanks it if tried).
   - Kept only on this machine, encrypted with the vault passphrase (data/job_login.bin). It is not
     put in the GitHub vault, never shown again, never given to a model, never logged.
+  - A site that says the password is wrong is left alone and the owner is told; an older password for just
+    that site is saved the same way, in Settings.
   - Used only on a site the owner has said yes to, over https, and never on an email or social
     sign-in page (Google, Microsoft, LinkedIn...), which would hand over the owner's real account.
 """
@@ -23,29 +25,80 @@ AAD = b"lulu-job-login-v1"
 NEVER_ON = re.compile(r"(^|\.)(google|gmail|microsoft|microsoftonline|live|outlook|office|apple|icloud|yahoo|linkedin|facebook|github|okta|amazon|paypal)\.(com|net|org)$", re.I)
 
 
-def save(email: str, password: str) -> None:
+def _write(d: dict) -> None:
     import json
-    email, password = email.strip(), password.strip("\r\n")
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        raise ValueError("That doesn't look like an email address.")
-    if len(password) < 8:
-        raise ValueError("Use at least 8 characters: job sites refuse shorter passwords.")
     salt, iv = os.urandom(16), os.urandom(12)
     key = vault._derive(vault.passphrase(), salt)
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_bytes(salt + iv + AESGCM(key).encrypt(iv, json.dumps({"email": email, "password": password}).encode(), AAD))
-    try:
-        FILE.chmod(0o600)
-    except OSError:
-        pass
+    tmp = FILE.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.write_bytes(salt + iv + AESGCM(key).encrypt(iv, json.dumps(d).encode(), AAD))
+    tmp.replace(FILE)
 
 
-def load() -> dict | None:
+def _read() -> dict | None:
     import json
     if not FILE.exists():
         return None
     raw = FILE.read_bytes()
     return json.loads(AESGCM(vault._derive(vault.passphrase(), raw[:16])).decrypt(raw[16:28], raw[28:], AAD))
+
+
+def save(email: str, password: str) -> None:
+    email, password = email.strip(), password.strip("\r\n")
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("That doesn't look like an email address.")
+    if len(password) < 8:
+        raise ValueError("Use at least 8 characters: job sites refuse shorter passwords.")
+    try:
+        old = _read() or {}
+    except Exception:                                             # locked with another passphrase: start again
+        old = {}
+    _write({"email": email, "password": password, **({"own": old["own"]} if old.get("own") else {})})
+
+
+def load(url: str = "") -> dict | None:
+    """The login for this site: its own password if the owner saved one for it, else the usual one."""
+    d = _read()
+    if not d:
+        return None
+    return {"email": d["email"], "password": (d.get("own") or {}).get(host(url)) or d["password"]}
+
+
+def save_own(site: str, password: str) -> None:
+    """An older password that belongs to one site (it said the usual one is wrong)."""
+    h, password = host(site if "://" in site else "https://" + site.strip()), password.strip("\r\n")
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)*", h) or "." not in h and h != "localhost":
+        raise ValueError("That doesn't look like a website address, like acme.wd5.myworkdayjobs.com.")
+    if (no := refuse(f"https://{h}")):
+        raise ValueError(f"Not saved: {no}.")
+    if not password:
+        raise ValueError("Type the password for that site.")
+    d = _read()
+    if not d:
+        raise ValueError("Save the usual job-site login first.")
+    d["own"] = {**(d.get("own") or {}), h: password}
+    d["wrong"] = [x for x in d.get("wrong") or [] if x != h]
+    _write(d)
+
+
+def forget_own(site: str) -> None:
+    d = _read()
+    if d and site in (d.get("own") or {}):
+        del d["own"][site]
+        _write(d)
+
+
+def was_wrong(url: str) -> bool:
+    """This site already refused the password saved for it: not typed there again until the owner says so."""
+    return host(url) in ((_read() or {}).get("wrong") or [])
+
+
+def mark_wrong(url: str, wrong: bool = True) -> None:
+    d = _read()
+    if d and (host(url) in (d.get("wrong") or [])) != wrong:
+        d["wrong"] = [x for x in d.get("wrong") or [] if x != host(url)] + ([host(url)] if wrong else [])
+        _write(d)
 
 
 def forget() -> None:
@@ -55,11 +108,12 @@ def forget() -> None:
 def status() -> dict:
     """For Settings: whether one is saved, never what it is."""
     try:
-        d = load()
+        d = _read()
     except Exception:
         return {"saved": False, "error": "The saved login can't be opened any more. Save it again."}
     who = d["email"] if d else ""
-    return {"saved": bool(d), "email": f"{who[:2]}…@{who.split('@')[-1]}" if d else "", "sites": sorted(sites())}
+    return {"saved": bool(d), "email": f"{who[:2]}…@{who.split('@')[-1]}" if d else "", "sites": sorted(sites()),
+            "own": sorted((d or {}).get("own") or {}), "wrong": sorted((d or {}).get("wrong") or [])}
 
 
 # ---------------------------------------------------------------- where it may be used

@@ -162,9 +162,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   teaches on real forms (the box's label, never the answer) joins all six's next training (`lessons`).
 - **The two ends of an application** (2026-12-25, the owner's roles; `lulu/doors.py`, `Application.account`,
   `recheck`, `go_over`, `submit`). **Spirit gets in**: sign-in, create-account, email-first and "choose how"
-  pages, with the login from Settings only (never from the chat, a file or a model). It makes an account
-  when the site has none, signs in when it says one exists, and tries each way once per site, so a refused
-  password can't lock an account. Social sign-ins are never pressed; mailed codes, security questions,
+  pages, with the login from Settings only (never from the chat, a file or a model). The owner's
+  order (2026-12-25): sign in first; make the account only when the site says there is none; when it says the
+  password is wrong, push a notification and wait (`wrong_password`), because there may be an older one. That goes
+  in Settings under the site's name (`accounts.save_own`, same encrypted file), then "Try again". "Invalid email or
+  password" doesn't say which, so making the account settles it: "already exists" means the password was wrong.
+  A refused password is remembered and not typed there again unasked; three tries at most, or sites lock accounts. Social sign-ins are never pressed; mailed codes, security questions,
   CAPTCHAs and "people only" forms go to the owner. **Lac ends it**: reads every filled box back on each
   page, puts back what the site changed, then goes over the answers with Lulu (`crew.second_look`, local
   model; oddities are shown on the approval card, never changed). After the owner's yes it reads the page

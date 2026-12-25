@@ -238,13 +238,13 @@ class Site:
 
 
 @contextmanager
-def applicant(approve=True, login=True, answer=True):
+def applicant(approve=True, login=True, answer=True, older=""):
     """The made-up applicant, with their own empty memory, answering Lulu's questions."""
     tmp = Path(tempfile.mkdtemp())
     pdf = tmp / "Resume.pdf"; pdf.write_bytes(b"%PDF-1.4 practice")
     mem = {"documents": [{"id": "a" * 16, "title": "Masters transcript", "name": "Masters transcript.pdf", "kind": "masters"}]}
     (tmp / ("a" * 16)).write_bytes(b"%PDF-1.4 transcript")
-    log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "looked": [], "pictures": 0}
+    log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "looked": [], "notified": [], "pictures": 0}
 
     def preview(update, picture=b""):
         log["preview"].append(update)
@@ -252,6 +252,10 @@ def applicant(approve=True, login=True, answer=True):
 
     def confirm(q, detail="", yes="Yes", no="No", image="", **_):
         log["confirm"].append({"q": q, "detail": detail, "image": image})
+        if "password is wrong" in q:                    # the applicant saves an older one in Settings, if they have it
+            if older:
+                accounts._write({**accounts._read(), "own": {"127.0.0.1": older}})
+            return bool(older)
         return approve or not q.startswith("Submit")
 
     def form(q, fields, detail="", send="", **_):
@@ -271,7 +275,7 @@ def applicant(approve=True, login=True, answer=True):
                 (store, "today", lambda: "2026-12-22"), (store, "tracker_add", log["rows"].append), (answers, "_history", lambda: JOBS), (library, "FILES", tmp),
                 (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
-                (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "passphrase", lambda ask=False: "practice passphrase"),
+                (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "notify", lambda text, *a: log["notified"].append(text)), (vault, "passphrase", lambda ask=False: "practice passphrase"),
                 (ui, "confirm", confirm), (ui, "form", form), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
                 (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))

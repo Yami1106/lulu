@@ -746,7 +746,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/job-login":                    # write-only: the password never comes back out
             from . import accounts
             try:
-                accounts.forget() if b.get("forget") else accounts.save(str(b.get("email", "")), str(b.get("password", "")))
+                if b.get("site"):                       # one site's own, older password
+                    accounts.forget_own(str(b["site"])) if b.get("forget") else accounts.save_own(str(b["site"]), str(b.get("password", "")))
+                else:
+                    accounts.forget() if b.get("forget") else accounts.save(str(b.get("email", "")), str(b.get("password", "")))
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
             except Exception:

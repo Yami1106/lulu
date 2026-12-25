@@ -702,13 +702,14 @@ class Application:
         return any(f["kind"] == "password" for f in fields)
 
     def account(self, fields: list[dict], kind: str = "password") -> None:
-        """Spirit gets her in: signs in with the owner's saved job-site login, or makes the account with it.
-        Each way is tried once per site, so a refused password is never tried again (that locks accounts)."""
+        """Spirit gets her in, in the owner's order: sign in with the saved job-site login; if the site has no
+        such account, make it; if it says the password is wrong, tell the owner, who may have an older one.
+        A refused password is never typed again unasked (that locks accounts)."""
         url, h = self.page.url, accounts.host(self.page.url)
         if (no := accounts.refuse(url)):
             return self.person(f"this page needs you to sign in ({no})")
         try:
-            login = accounts.load()
+            login = accounts.load(url)
         except Exception:
             return self.person(f"{h} needs you to sign in: the saved job-site login can't be opened. Save it again in Settings → Job-site login")
         btns = [{**b, "does": doors.meaning(b)} for b in forms.buttons(self.page) if not b["disabled"]]
@@ -719,13 +720,14 @@ class Application:
             return self.person(f"{h} needs an account, and no job-site login is saved (Settings → Job-site login)")
         if not accounts.allowed(url):
             if not ui.confirm(f"Use your job-site login on {h}?", yes="Use it here", no="Don't",
-                              detail=f"{self.plan.company} takes applications on this site. Lulu will sign in there as {login['email']}, "
-                                     "or create an account with that email and your saved job-site password. She asks once per site."):
+                              detail=f"{self.plan.company} takes applications on this site. Lulu will sign in there as {login['email']}. "
+                                     "If the site has no such account, she creates it with that email and your saved job-site password. She asks once per site."):
                 raise Stop(f"{h} needs an account and you chose not to use your login there")
             accounts.allow(url)
+        missing = f"{h}:missing" in self.login_tried              # the site says there's no account
         link = lambda does: next((b for b in sorted(btns, key=lambda b: b["submit"]) if b["does"] == does), None)
         if kind == "choice":                                      # only buttons: sign in, create an account, Google...
-            order = ("sign_in", "create") if accounts.has_account(url) else ("create", "sign_in")
+            order = ("create", "sign_in") if missing else ("sign_in", "create")
             b = next((b for d in order if f"{h}:{d}-door" not in self.login_tried and (b := link(d))), None)
             if not b:
                 return self.person(f"{h} keeps asking how to sign in")
@@ -734,10 +736,11 @@ class Application:
             return self.go(b)
         making = kind == "password" and doors.creating(fields, btns)
         step = f"{h}:{'email' if kind == 'email' else 'create' if making else 'sign in'}"
-        if kind == "password" and not making and not accounts.has_account(url) and not {f"{h}:create", f"{h}:create-link", f"{h}:exists", f"{h}:email"} & self.login_tried:
-            if (b := link("create")):
-                self.login_tried.add(f"{h}:create-link")
-                return self.go(b)
+        if making and not missing and not {f"{h}:sign in", f"{h}:email", f"{h}:sign-link"} & self.login_tried and (b := link("sign_in")):
+            self.login_tried.add(f"{h}:sign-link")                # a new-account page, but there may be an account already
+            return self.go(b)
+        if not making and accounts.was_wrong(url) and f"{h}:again" not in self.login_tried:      # it said so last time: not typed again unasked
+            return self.wrong_password(h, url)
         if step in self.login_tried:
             return self.person(f"{h} didn't accept the login: " + ("; ".join(forms.problems(self.page))[:200] or "it asked for it again"))
         self.login_tried.add(step)
@@ -777,20 +780,54 @@ class Application:
             return                                                # the password is on the next page
         if making and EXISTS.search(errs):
             accounts.created(url)
-            self.login_tried.add(f"{h}:exists")
+            if f"{h}:sign in" in self.login_tried:                # it has the account and refused the login: so the password is wrong
+                return self.wrong_password(h, url)
             if (b := there("sign_in")):
                 self.go(b)
-        elif not making and still and doors.NOT_FOUND.search(errs) and f"{h}:create" not in self.login_tried and (b := there("create")):
-            self.show("Spirit: no account here yet, making one", picture=False)
-            self.go(b)
+        elif not making and still and errs:
+            unsure = doors.EITHER.search(errs) and not accounts.has_account(url)      # "invalid email or password": which? making the account tells
+            if (doors.NOT_FOUND.search(errs) or unsure) and f"{h}:create" not in self.login_tried:
+                self.login_tried.add(f"{h}:missing")
+                if not (b := there("create")):
+                    return self.wrong_password(h, url) if unsure else self.person(f"{h} has no account for your job-site email, and Lulu couldn't find where to create one")
+                self.show("Spirit: no account here yet, making one", picture=False)
+                self.go(b)
+            elif doors.WRONG.search(errs) or doors.EITHER.search(errs):
+                self.wrong_password(h, url)
+            else:
+                self.person(f"{h} didn't let Lulu sign in: {errs[:200]}")
         elif making and still and errs:
             self.person(f"{h} didn't accept the new account: {errs[:200]}")
         elif not still or making:
             accounts.created(url)
+            accounts.mark_wrong(url, False)
+            if making:                                            # some sites want the new account signed in to
+                self.login_tried -= {f"{h}:sign in", f"{h}:sign_in-door"}
             self.logged_in.add(h)
             doors.learned(b["text"], "create" if making else "sign_in")
             if making:
                 ui.say(f"Created your account on {h}.")
+
+    def wrong_password(self, h: str, url: str) -> None:
+        """The site has the account but not this password. Tell the owner's phone; an older password goes in
+        Settings (never in the chat), and is tried when they say so. Three tries at most: sites lock accounts."""
+        from . import vault
+        accounts.mark_wrong(url)
+        n = sum(k.startswith(f"{h}:refused") for k in self.login_tried) + 1
+        self.login_tried.add(f"{h}:refused{n}")
+        self.show(f"{h} says the password is wrong")
+        try:
+            vault.notify(f"{h} says your job-site password is wrong. If you have an older one for it, save it in Lulu: Settings → Job-site login.", "Lulu can't sign in", "high")
+        except Exception:                                         # no phone reached: the card below still asks
+            pass
+        if n >= 3 or not ui.confirm(f"{h} says the password is wrong" + (" again" if n > 1 else ""), yes="Try again", no="Stop here", browser=self.pid, tick=self.live.tick,
+                                    detail="You may have an older account there. Save that password in Settings → Job-site login, under “A different password for one site”, "
+                                           "then press Try again. Or reset it on the site to your usual job-site password. Don't type it in the chat."):
+            raise Stop(f"{h} says the password is wrong. Save the right one in Settings → Job-site login, then ask Lulu to apply again")
+        self.login_tried.add(f"{h}:again")
+        self.login_tried -= {f"{h}:sign in", f"{h}:sign_in-door", f"{h}:sign-link", f"{h}:missing"}
+        if (b := next((b for b in forms.buttons(self.page) if doors.meaning(b) == "sign_in" and not b["submit"]), None)) and doors.creating(forms.read(self.page), forms.buttons(self.page)):
+            self.go(b)
 
     def mail_check(self, fields: list[dict]) -> None:
         """The site mailed a link or code: only the owner reads their mail."""

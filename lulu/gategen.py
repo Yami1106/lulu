@@ -81,6 +81,8 @@ MAIL = ["Email", "Email Address*", "E-mail", "Your email", "Username (email)", "
 PASS = ["Password", "Password*", "Your password", "Enter password", "Choose a password"]
 AGAIN = ["Confirm Password*", "Verify New Password*", "Re-enter password", "Repeat your password", "Password again"]
 MISSING = ["We couldn't find an account with that email.", "No account found for this email address.", "This user does not exist.", "That email is not registered."]
+WRONG = ["Wrong password. Please try again.", "Incorrect password.", "The password you entered is incorrect.", "Your password is not correct."]
+VAGUE = ["Invalid email or password.", "ERROR: Invalid email or password.", "The email address or password is incorrect.", "Your username and password do not match our records.", "Invalid credentials."]
 TAKEN = ["An account with this email already exists.", "This email is already registered.", "That email address is already in use."]
 
 
@@ -93,6 +95,8 @@ class Portal:
         say = lambda k: H.escape(r.choice([w for w in ALL[k] if in_exam(w, split) == exam]))
         self.way = r.choice(["sign first", "new first", "choice", "email first"])
         self.registered = r.random() < .5                       # does the applicant have an account here already?
+        self.old = self.registered and r.random() < .35         # ...with an older password than the one she has
+        self.vague = r.random() < .4                            # "invalid email or password", without saying which
         self.last = say("submit")
         self.confirm = r.random() < .35                         # a "Submit? Yes / No" box after the button
         self.rewrite = r.random() < .45                         # the page changes a filled box behind her back
@@ -134,7 +138,7 @@ const S={{
  passnew(){{ put({J(r.choice(NEW_HEAD))},{J(only_new)}); sub('f',()=>S.add(mail,val('p'),val('q'))); }},
  sign(){{ put({J(r.choice(SIGN_HEAD))},{J(sign)}); on('mk',S.make); sub('f',()=>S.enter(val('u'),val('p'))); }},
  make(){{ put({J(r.choice(NEW_HEAD))},{J(new)}); on('si',S.sign); sub('f',()=>S.add(val('u'),val('p'),val('q'))); }},
- async enter(e,p){{ const x=await post('/signin',{{email:e,password:p}}); if(x.ok) S.form(); else say(x.known?'Wrong password. Please try again.':{J(r.choice(MISSING))}); }},
+ async enter(e,p){{ const x=await post('/signin',{{email:e,password:p}}); if(x.ok) S.form(); else say({J(r.choice(VAGUE)) if self.vague else f"x.known?{J(r.choice(WRONG))}:{J(r.choice(MISSING))}"}); }},
  async add(e,p,q){{ if(p!==q) return say('Passwords do not match.'); const x=await post('/create',{{email:e,password:p}}); if(!x.ok) return say({J(r.choice(TAKEN))}); {r.choice(["S.form()", "S.sign()"])}; }},
  form(){{ put('Your details',{J("".join(form) + (f"<button id=nx>{nx}</button>" if self.review else last))});
    {f"let hits=0; const h=document.getElementById({J(hit)}); app.addEventListener('change',e=>{{ if(e.target.name&&e.target.name!=={J(hit)}&&h.value&&!hits++) setTimeout(()=>{{ if(h.isConnected) h.value={J('Maine' if hit == 'state' else 'n/a')}; }},{r.choice([50, 300])}); }});" if self.rewrite else ""}
@@ -150,10 +154,12 @@ const S={{
         self.accounts: dict[str, str] = {}
         self.sent: list[dict] = []
         self.bad: list[str] = []
+        self.calls: list[str] = []                              # what was asked of its server, in order
 
     def answer(self, path: str, d: dict) -> dict:
         """What the portal's server says."""
         e = d.get("email", "")
+        self.calls.append(path)
         if path == "/submit":
             self.sent.append(d)
         elif path == "/known":

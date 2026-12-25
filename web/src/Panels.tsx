@@ -405,18 +405,21 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
   )
 }
 
-type JobLogin = { saved: boolean; email?: string; sites?: string[]; error?: string }
+type JobLogin = { saved: boolean; email?: string; sites?: string[]; own?: string[]; wrong?: string[]; error?: string }
 
 /** The one login Lulu may use on job sites. Write-only: the password never comes back to this page. */
 function JobLoginSettings() {
   const { data, reload } = useData<JobLogin>('/api/job-login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [site, setSite] = useState<string | null>(null)     // null: not typed yet, so the refused site is suggested
+  const [older, setOlder] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const where = site ?? data?.wrong?.[0] ?? ''
   const send = async (body: object, ok: string) => {
     setBusy(true); setNote('')
-    try { await api('/api/job-login', body); setEmail(''); setPassword(''); setNote(ok); reload() }
+    try { await api('/api/job-login', body); setEmail(''); setPassword(''); setSite(null); setOlder(''); setNote(ok); reload() }
     catch (e) { setNote((e as Error).message) }
     setBusy(false)
   }
@@ -436,9 +439,26 @@ function JobLoginSettings() {
         <div className="flex items-center gap-2">
           <Button type="submit" variant="primary" disabled={busy}>{data?.saved ? 'Replace' : 'Save'}</Button>
           {data?.saved && <Button type="button" disabled={busy} onClick={() => void send({ forget: true }, 'Removed.')}>Remove</Button>}
-          {note && <span className="text-[14px] text-mute">{note}</span>}
         </div>
       </form>
+      {data?.saved && (
+        <form className="flex flex-col gap-2 max-w-[380px] pt-5" onSubmit={e => { e.preventDefault(); void send({ site: where, password: older }, `Saved for ${where}.`) }}>
+          <h3 className="text-[14.5px] font-semibold">A different password for one site</h3>
+          <p className="text-mute text-[14px] leading-relaxed">
+            {data.wrong?.length ? `${data.wrong.join(', ')} said the password is wrong. ` : ''}If you already have an account somewhere with an older password, save it here. Lulu uses it on that site only.
+          </p>
+          <input aria-label="Site address" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} required placeholder="acme.wd5.myworkdayjobs.com" className={box} value={where} onChange={e => setSite(e.target.value)} />
+          <input aria-label="Password for that site" type="password" autoComplete="new-password" required placeholder="Password for that site" className={box} value={older} onChange={e => setOlder(e.target.value)} />
+          <div><Button type="submit" disabled={busy}>Save for this site</Button></div>
+          {data.own?.map(h => (
+            <div key={h} className="flex items-center justify-between gap-2 text-[14.5px]">
+              <span className="truncate">{h}</span>
+              <Button type="button" disabled={busy} aria-label={`Remove the password for ${h}`} onClick={() => void send({ site: h, forget: true }, 'Removed.')}>Remove</Button>
+            </div>
+          ))}
+        </form>
+      )}
+      {note && <p role="status" className="text-[14px] text-mute pt-2">{note}</p>}
     </section>
   )
 }
