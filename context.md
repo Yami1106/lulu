@@ -3,7 +3,7 @@
 Read this first when setting Lulu up on a new machine (written for the always-on Ubuntu laptop).
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
-On the Windows laptop, then run `git pull` and do Part 1 of the open item in "For the Windows laptop" in
+On the Windows laptop, then run `git pull` and do any open item in "For the Windows laptop" in
 Instructions.md (CLAUDE.md, which Claude Code reads by itself, says the same).
 
 ## Instructions to server
@@ -42,8 +42,8 @@ applications get submitted (browser logins) and where the vault was created.
 | Ollama models (`qwen3:4b-instruct-2507-q4_K_M`, `lulu-style`), style adapters (`data/style/models/`), the spelling cache, saved chats (`data/chats/`) | **server only**, never synced | Rebuilt on the server by itself. Don't copy them; the laptop doesn't need them. |
 | Claude Code chats (`~/.claude/projects`) | each machine has its own | The server's are imported for style training automatically every night. The laptop's: see below. |
 
-**The laptop's RTX 5060 as a helper (2026-12-25, being tested):** an agent on the laptop does "For the Windows
-laptop" in Instructions.md. Training is not moved there: the crew and form practice don't use a graphics card,
+**The laptop's RTX 5060 as a helper (2026-12-25, laptop side ready, the server doesn't use it yet):** the owner turns it on by
+hand with `scripts/helper_on.ps1`; `qwen3.5:9b` read 31/36 odd boxes, the server's 4B model 25/36. Details: "For the Windows laptop" in Instructions.md. Training is not moved there: the crew and form practice don't use a graphics card,
 and a style model too big for the server's 6 GB couldn't run well where it is needed. `scripts/helper_bench.py` scores a model.
 
 **Using Lulu from the laptop (or any computer) without installing it:** the server's app is

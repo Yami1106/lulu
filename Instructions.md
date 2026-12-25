@@ -17,9 +17,9 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
-**Windows laptop: run `git pull`, then do Part 1 of the open item below.** Once its *Result* is filled in, it's done.
+(none open)
 
-### 2026-12-25: is a bigger model on the RTX 5060 worth it? (open)
+### 2026-12-25: is a bigger model on the RTX 5060 worth it? (done 2026-12-25: yes)
 **Why.** The laptop (Windows, RTX 5060 8 GB, 32 GB RAM) can run a 9B model; the server (6 GB) only runs a 4B
 one well. The nightly training stays on the server: form practice and the crew use the processor, not the
 graphics card, and the writing-style training already finishes there. The laptop could help in one way: as an
@@ -61,8 +61,13 @@ anything; disable sleep or change power settings.
 
 **Result:** Part 1 run 2026-12-25 on the Windows laptop, 100% on the graphics card: **worth it** (all four limits met).
 `qwen3.5:9b: boxes 31/36; bad answers caught 8/8; good answers wrongly doubted 2/10; 0.4s a box, 0.3s an answer`
-Part 2 is waiting for the owner's yes. The model is kept on the laptop until then. For Part 2: Ollama's own desktop app
-may already hold port 11434 there (it did in the test), so the helper needs its own port or that app closed.
+**Part 2 done 2026-12-25, with the owner's yes: helper ready.** `scripts/helper_on.ps1` (2 hours, `-Hours` up to 6) and
+`scripts/helper_off.ps1`, started by hand only. Tested on the laptop: answers on its Tailscale address, stops by itself,
+stops with helper_off or when the window is closed, and frees the graphics card. Not yet tried from the server.
+For the server's half (not started; it waits for the owner under *Owner's instructions*): model `qwen3.5:9b`, port 11434 on
+the laptop's Tailscale address (find it with `tailscale status`, keep it out of git), plain Ollama API, send `"think": false`.
+It is off most of the time: use a short connect timeout and fall back to the server's own model. Tailscale's own firewall
+rule lets all the owner's devices in, so the setup adds a block rule for everyone but the server as well as the allow rule.
 
 ## Questions from the server
 <!-- The server adds questions here. Answer under each one: "Answer: ..." -->
