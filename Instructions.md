@@ -15,6 +15,29 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
+### 2026-12-25: use the laptop's helper for odd form questions (to do)
+The owner said yes to this on 2026-12-25. The laptop's side is ready: see the *Result* in the section below.
+
+1. **What it does.** When the six lean one way about a box but aren't sure (`crew.huddle`), ask the laptop's
+   `qwen3.5:9b` instead of the server's model **if the helper is on**. If it is off, slow or answers badly, ask the
+   server's own model as today. An application must never wait, fail or be asked about because the laptop is off.
+2. **How.** Plain Ollama API on port 11434 of the laptop's Tailscale address, `"think": false`, the same prompt and
+   schema. Check that it's there with a timeout of about 1 second and remember the answer for a minute, so a helper that is off
+   doesn't slow every box. The first question loads the model: allow about 60 seconds for that one, 10 after it.
+   Allow for the helper switching off in the middle of a form.
+3. **Finding it.** Look the laptop up with `tailscale status --json` and keep its name or address in `data/`,
+   which stays out of git. If you can't tell which device it is, write a question below.
+4. **What may be sent:** only what `huddle` sends now: the box's label, its heading and its options. Never the
+   owner's answers, profile, logins, documents, writing data or anything protected. The last look over the
+   finished answers (`crew.second_look`) and all writing stay on the server.
+5. **Unchanged:** legal, consent, identity and work-permission boxes are never decided this way (`BANNED`), and
+   nothing is submitted before the owner approves. Night practice doesn't use the helper: it must give the same
+   result whether the laptop is on or off. Don't try to wake the laptop or turn the helper on, and don't use its API
+   for anything but asking questions (no downloading or deleting models).
+6. **Test** with a stand-in helper on localhost: on, off, too slow, a broken answer, and going off half way. If the
+   real one is on, ask it one made-up question and say in *Done* whether it answered; if it's off, say it is untested.
+   Show in Lulu's Settings or `lulu crew` whether the helper is on and how often it was used.
+
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
 (none open)
