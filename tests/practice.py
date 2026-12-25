@@ -276,7 +276,7 @@ def applicant(approve=True, login=True, answer=True, older=""):
                 (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "notify", lambda text, *a: log["notified"].append(text)), (vault, "passphrase", lambda ask=False: "practice passphrase"),
-                (ui, "confirm", confirm), (ui, "form", form), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
+                (ui, "confirm", confirm), (ui, "form", form), (crew, "BOARD", tmp / "crew" / "board.json"), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
                 (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))
         if login:

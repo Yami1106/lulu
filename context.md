@@ -160,6 +160,9 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   after hearing the others, together 81.6% -> 82.9%, same precision. With few wordings talking made
   them worse, so every night's exam is sat both ways and the better one is used. What the owner
   teaches on real forms (the box's label, never the answer) joins all six's next training (`lessons`).
+- **Practice stays out of the owner's memory**: `practice.applicant` gives the made-up applicant its own board,
+  store, login file and notifications. (2026-12-25: whole-form practice wrote 15 made-up lessons on the real
+  board; cleared.) A plain Yes/No teaches nothing about what a question asks (`crew.heard`).
 - **The two ends of an application** (2026-12-25, the owner's roles; `lulu/doors.py`, `Application.account`,
   `recheck`, `go_over`, `submit`). **Spirit gets in**: sign-in, create-account, email-first and "choose how"
   pages, with the login from Settings only (never from the chat, a file or a model). The owner's

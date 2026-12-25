@@ -23,6 +23,15 @@ def main():
         assert formgym.sensible("cover_letter", "Application letter") and not formgym.sensible("cover_letter", "Why me?") and formgym.sensible("city", "Town") and formgym.sensible("resume", "Your CV")
         up = lambda t: __import__("lulu.answers", fromlist=["x"]).key_of({"label": t, "kind": "file"})
         assert up("Introduction letter") == "cover_letter" and up("Letter of recommendation") == "lor" and up("Resume/CV") == "resume"
+        # practice never writes on the owner's board: its applicant is made up (it did on 2026-12-25)
+        from lulu import crew
+        from tests import practice
+        real = crew.BOARD
+        with practice.applicant():
+            assert crew.BOARD != real
+            crew.heard({"label": "Primary name", "kind": "text"}, "", "Alex Chen", {"full_name": "Alex Chen"})
+            assert crew.board()["means"] == {"primary name": "full_name"}
+        assert "primary name" not in crew.board()["means"]
         # a session cut short starts again the same night, but not for ever; a finished one doesn't
         with mock.patch.object(formgym, "NIGHTS", tmp / "n.jsonl"), mock.patch.object(formgym, "TRIES", tmp / "t.json"), mock.patch.object(formgym, "LOCK", tmp / ".running"):
             at = lambda h, m: formgym.due(datetime(2026, 12, 26, h, m))

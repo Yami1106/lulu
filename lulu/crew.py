@@ -447,6 +447,8 @@ def heard(f: dict, k: str, value, F: dict, essay: bool = False) -> None:
     if k in BANNED - {""} or not lab or len(lab.split()) > 14:
         return
     if not k:
+        if re.match(r"\s*(yes|no|none|n/?a|not applicable|true|false)\b", value, re.I):
+            return                                                # "No" fits a hundred questions: it doesn't tell what this one asks
         same = [x for x in SIMPLE if isinstance(F.get(x), str) and F[x] and answers.same_answer(F[x], value)]
         if len(same) > 1 and (c := load()):                       # first and preferred name can be the same word: ask the six which
             s = [x for x, _, _ in c.weigh(c.says(f)) if x in same]

@@ -81,6 +81,8 @@ def main():
             crew.heard(box, "", "Lex", F)
             assert crew.key(box) == "preferred_name"
             crew.heard({"label": "Fun fact", "kind": "text"}, "", "I juggle", F)
+            for v in ("No", "Yes", "None", "No, never"):          # was learned as the veteran question (2026-12-25)
+                crew.heard({"label": "Family employed by Acme?", "kind": "radio", "options": []}, "", v, F)
             crew.heard({"label": "Have you been convicted?", "kind": "radio", "options": ["Yes", "No"]}, "never", "No", F)
             assert list(crew.board()["means"]) == ["how should we address you"]
             opts = ["Job fair", "Our careers portal", "Friend"]
