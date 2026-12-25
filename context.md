@@ -8,7 +8,10 @@ Instructions.md (CLAUDE.md, which Claude Code reads by itself, says the same).
 
 ## Instructions to server
 
-**Claude checks it by itself every 6 hours** (03:45, 09:45, 15:45, 21:45, the owner's crontab, set up with
+**New instructions start Claude within about 5 minutes of being deployed** (2026-12-25, the owner's wish:
+`server/claude-now.sh`, run by auto-update when it has nothing to deploy; once per version of the file, and only if
+there is an open item or an answer; needs the owner logged in on the server, else the next check does it).
+**Claude also checks it by itself every 6 hours** (03:45, 09:45, 15:45, 21:45, the owner's crontab, set up with
 `bash server/setup_claude_check.sh`). `server/claude-check.sh` waits for auto-update to deploy the
 newest commit. If Instructions.md is unchanged since the last good run, it stops there, so nothing is
 sent and nothing is spent. Otherwise it runs the desktop app's Claude Code headless with the brief in

@@ -7,4 +7,6 @@ leave them alone and tell the owner). Then look at "For the Windows laptop" in I
 marked (open) and its *Result* says "not run yet", tell the owner in a line and do its Part 1, unless they asked
 for something else first. Follow its limits: ask before any download, and do Part 2 only after the owner's yes.
 
-**On the Ubuntu server:** follow "Instructions to server" in context.md, and skip "For the Windows laptop".
+**On the Ubuntu server:** follow "Instructions to server" in context.md, and skip "For the Windows laptop". **Do every
+open item under "Owner's instructions" in Instructions.md now, in this session**: the owner doesn't want them to wait for the
+6-hourly check. (Without a session open, auto-update starts Claude on new instructions by itself: `server/claude-now.sh`.)

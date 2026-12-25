@@ -54,7 +54,10 @@ NEW="$(git rev-parse origin/main)"
 BUILT_FILE="data/.built_version"
 BUILT="$(cat "$BUILT_FILE" 2>/dev/null || true)"
 git cat-file -e "${BUILT:-none}^{commit}" 2>/dev/null || BUILT=""
-[ "$HERE" = "$NEW" ] && [ "$BUILT" = "$NEW" ] && exit 0
+if [ "$HERE" = "$NEW" ] && [ "$BUILT" = "$NEW" ]; then
+  bash server/claude-now.sh || true      # up to date: new instructions from the owner start Claude now
+  exit 0
+fi
 OLD="${BUILT:-$HERE}"
 
 # Remember problem versions so a broken commit is tried, and reported, only once.

@@ -15,8 +15,8 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
-### 2026-12-25: use the laptop's helper for odd form questions (to do)
-The owner said yes to this on 2026-12-25. The laptop's side is ready: see the *Result* in the section below.
+### 2026-12-25: use the laptop's helper for odd form questions (to do, now)
+The owner said yes to this on 2026-12-25 and wants it started now, not at the next 6-hourly check. The laptop's side is ready: see the *Result* in the section below.
 
 1. **What it does.** When the six lean one way about a box but aren't sure (`crew.huddle`), ask the laptop's
    `qwen3.5:9b` instead of the server's model **if the helper is on**. If it is off, slow or answers badly, ask the
