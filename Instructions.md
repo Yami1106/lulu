@@ -15,6 +15,51 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
+## For the Windows laptop (not the server)
+<!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
+
+### 2026-12-25: is a bigger model on the RTX 5060 worth it? (open)
+**Why.** The laptop (Windows, RTX 5060 8 GB, 32 GB RAM) can run a 9B model; the server (6 GB) only runs a 4B
+one well. The nightly training stays on the server: form practice and the crew use the processor, not the
+graphics card, and the writing-style training already finishes there. The laptop could help in one way: as an
+optional helper that reads odd form questions better while it is on. Test that before setting anything up.
+
+**The owner's limits.** Daily-use laptop: nothing starts by itself, nothing runs all day, at most a few hours.
+As little disk as possible: the test needs about 11 GB (Ollama at least 4 GB, the model about 6.6 GB), and all of
+it is removed if the test fails.
+
+**Part 1: the test (under an hour, mostly downloading)**
+1. `git pull` in the Lulu folder. Read "Rules for anyone (or any AI agent) working in this repo" in context.md.
+2. Check free space and `nvidia-smi`. Tell the owner what will be downloaded, how big it is and where it goes, and
+   wait for a yes. If they have an external drive, put the models there: set the user variable `OLLAMA_MODELS`
+   to a folder on it before the first download.
+3. If Ollama isn't installed, install it from https://ollama.com/download/windows. No WSL and no Linux are needed.
+   Turn off "Ollama" under Settings > Apps > Startup.
+4. `ollama pull qwen3.5:9b` (check the size on its page first).
+5. With games and other heavy apps closed: `python scripts/helper_bench.py qwen3.5:9b`. While it runs, `ollama ps`
+   should say 100% GPU. The test uses made-up questions only.
+6. Compare with the server's model (qwen3:4b-instruct-2507-q4_K_M, 2026-12-25): **boxes 25/36; bad answers caught
+   8/8; good answers wrongly doubted 4/10; 0.3 s each.**
+   **Worth it** means all of: boxes 30/36 or more, caught 7/8 or more, doubted 2/10 or fewer, 3 s or less each.
+7. Write the script's last line under *Result* below and push only this file.
+8. Not worth it: `ollama rm qwen3.5:9b`, uninstall Ollama if step 3 installed it, delete the models folder it
+   made, and stop. Worth it: tell the owner the result, and do Part 2 only after they say yes.
+
+**Part 2: the helper, only after a good result and the owner's yes**
+1. Two files in `scripts/`: `helper_on.ps1` starts Ollama for a set time (2 hours unless told otherwise) and then
+   stops it; `helper_off.ps1` stops it now. Started by hand only: no service, no scheduled task.
+2. It listens only on the laptop's own Tailscale address (`OLLAMA_HOST=<tailscale ip -4>:11434`, set inside the
+   script, not for all of Windows). Never 0.0.0.0, never a router port. The Windows firewall rule allows port
+   11434 only from the server's Tailscale address; adding it needs the owner at the administrator prompt.
+3. Don't write addresses or device names in this file or in git: the repository is public.
+4. Write "helper ready" under *Result* and push. The server's half is a separate job for the server, once the
+   owner asks for it under *Owner's instructions*: use the helper when it answers, and its own model when it doesn't.
+
+**Never:** copy data/, the writing-style corpus, the vault or the trained models to the laptop for this; upload
+anything; disable sleep or change power settings.
+
+**Result:** (not run yet)
+
 ## Questions from the server
 <!-- The server adds questions here. Answer under each one: "Answer: ..." -->
 
