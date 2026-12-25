@@ -2,6 +2,7 @@
 # Lulu auto-update (run every 5 minutes by lulu-update.timer).
 # Pulls new commits from GitHub, rebuilds what changed, checks Lulu still works, restarts her.
 # If anything fails it rolls back to the version that was running and sends a phone alert.
+# It also restarts Lulu if she stops answering, and puts aside edits made on the server itself.
 # It never updates while Lulu is in the middle of a task, and never touches data/.
 set -uo pipefail
 
@@ -29,6 +30,23 @@ ensure_private() {
 }
 ensure_private
 
+# Keep Lulu answering: the service restarts itself if it crashes, but not if it hangs. Two runs in a
+# row (5+ minutes) without a reply from the web page and she is restarted; nobody needs to be there.
+HEALTH="data/.health_fails"
+health_ok() { [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:8765/)" = "200" ]; }
+if health_ok; then rm -f "$HEALTH"
+else
+  n=$(( $(cat "$HEALTH" 2>/dev/null || echo 0) + 1 )); mkdir -p data; echo "$n" > "$HEALTH"
+  if [ "$n" -ge 2 ]; then
+    log "Lulu hasn't answered for $n checks; restarting her."
+    sudo -n systemctl restart lulu.service || true
+    sleep 15
+    if health_ok; then rm -f "$HEALTH"; notify "Lulu stopped answering, so she was restarted. She's back." default
+    elif [ "$n" -eq 2 ]; then notify "Lulu stopped answering and a restart didn't help. See 'journalctl -u lulu -n 50' on the server." high
+    fi
+  fi
+fi
+
 git fetch -q origin main || { log "Couldn't reach GitHub; will try again later."; exit 0; }
 HERE="$(git rev-parse HEAD)"
 NEW="$(git rev-parse origin/main)"
@@ -45,15 +63,20 @@ seen_before() { grep -qx "$1:$NEW" "$STATE" 2>/dev/null; }
 remember() { echo "$1:$NEW" >> "$STATE"; }
 if seen_before bad; then exit 0; fi   # waiting for a newer commit that fixes it
 
+# GitHub is the source of truth: the owner pushes from another computer. Edits or commits made
+# only on this copy are put aside, never lost (a git stash / a backup branch), and the update goes on.
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  log "This copy has uncommitted edits; not updating."
-  seen_before skipped || { notify "Lulu update skipped: the server's copy has uncommitted edits." low; remember skipped; }
-  exit 0
+  git stash push -q -m "lulu-update $(date '+%F %H:%M'): edits found on the server" \
+    || { log "Couldn't put the server's edits aside; not updating."; seen_before skipped || { notify "Lulu update stuck: couldn't put aside edits on the server." high; remember skipped; }; exit 0; }
+  log "Put the server's uncommitted edits aside (git stash list)."
+  notify "Lulu update: found edits made on the server and put them aside (git stash list), then updated." default
 fi
 if ! git merge-base --is-ancestor "$HERE" "$NEW"; then
-  log "GitHub's main isn't a fast-forward of this copy; not updating."
-  seen_before diverged || { notify "Lulu update skipped: the server's copy and GitHub have diverged." high; remember diverged; }
-  exit 0
+  KEEP="server-local-$(date +%Y%m%d-%H%M)"
+  git branch -f "$KEEP" "$HERE"
+  git reset -q --hard "$NEW"
+  log "This copy had commits GitHub doesn't; kept them on branch $KEEP and followed GitHub."
+  notify "Lulu update: the server had its own commits; kept them on branch $KEEP and switched to GitHub's version." high
 fi
 
 # Don't restart Lulu in the middle of a task; the next run (5 min) tries again. But never wait
@@ -112,8 +135,9 @@ log "Updating ${OLD:0:7} -> ${NEW:0:7}"
 git merge -q --ff-only "$NEW" || rollback "merge failed"
 build || rollback "build or checks failed"
 sudo -n systemctl restart lulu.service || rollback "couldn't restart the service"
-sleep 6
-systemctl is-active --quiet lulu.service || rollback "Lulu didn't come back up"
+for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 3; health_ok && break; done
+systemctl is-active --quiet lulu.service && health_ok || rollback "Lulu didn't come back up"
+rm -f "$HEALTH"
 echo "$NEW" > "$BUILT_FILE"
 
 if changed '^server/(lulu.*\.(service|timer)|setup_ubuntu\.sh)$'; then

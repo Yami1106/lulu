@@ -92,6 +92,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   "Home Cellular" = Mobile, same (+1), same phone digits) is left alone. `ways.usable` never picks dropdowns,
   policy/menu links or links to another site, nothing is learned that left the site, and a page that comes back
   only because required answers are missing goes to the owner, not to the fallback.
+- **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
+  system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
+  masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested
+  for real (off 08:31, back on by itself 11:32). `server/update.sh` now also: restarts Lulu after two
+  runs in a row without an HTTP 200 (a hang, which Restart=always doesn't catch); puts aside tracked
+  edits made on the server (`git stash`) and server-only commits (branch `server-local-<date>`) and
+  follows GitHub, with a phone alert, instead of stopping; and after an update waits up to 30 s for
+  the page to answer before deciding to roll back. Changed `server/*.service|timer` files still need
+  the owner's `bash server/setup_ubuntu.sh` (root); `server/lulu-rest.sh` changes apply by themselves.
 - **Nightly rest** (2026-12-24, opt-in with `bash server/setup_rest.sh`): `lulu-rest.timer` starts
   `server/lulu-rest.sh` at 01:05 as the owner. It waits while `ml/style/retrain.py` runs, and until 05:00
   if no retrain happened yet tonight, then warns (phone push + desktop), waits 10 minutes and calls
