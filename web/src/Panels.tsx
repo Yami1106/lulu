@@ -386,6 +386,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
             </div>
           </section>
           <JobLoginSettings />
+          <HelperSettings />
           {isDesktop ? <PhonePairing /> : (
             <section>
               <h2 className="text-[15px] font-semibold pb-1">This phone</h2>
@@ -402,6 +403,28 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
         </div>
       </div>
     </div>
+  )
+}
+
+type Helper = { on: boolean; model: string; answered: number; fell_back: number; last: string }
+
+/** The owner's laptop as an optional helper: switched on there by hand, only shown here. */
+function HelperSettings() {
+  const { data } = useData<Helper>('/api/helper')
+  return (
+    <section>
+      <h2 className="text-[15px] font-semibold pb-1">Laptop helper</h2>
+      <p className="text-mute text-[14px] pb-3 leading-relaxed">
+        While you have it switched on, the bigger model on your laptop reads oddly worded form boxes. It only sees the box’s
+        label, heading and options, never your answers. When it’s off, the server’s own model does this.
+      </p>
+      {data && (
+        <p className="text-[14.5px]">
+          {data.on ? 'On' : 'Off'} · answered {data.answered} {data.answered === 1 ? 'question' : 'questions'}
+          {data.last ? `, last on ${data.last}` : ''}{data.fell_back ? ` · server took over ${data.fell_back}×` : ''}
+        </p>
+      )}
+    </section>
   )
 }
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from lulu import answers as A
-from lulu import crew, fieldnet, formgen, llm, store, ways
+from lulu import crew, fieldnet, formgen, helper, llm, store, ways
 from tests import practice
 
 SITE = """<!doctype html><body><h2>About you</h2>
@@ -40,7 +40,7 @@ def main():
     tmp = Path(tempfile.mkdtemp())
     F = {"preferred_name": "Lex", "first_name": "Alex", "city": "Springfield", "phone": "555-010-4477", "source": "Company website", "gender": None}
     with mock.patch.object(crew, "FILE", tmp / "crew.json"), mock.patch.object(crew, "BOARD", tmp / "crew" / "board.json"), mock.patch.object(fieldnet, "FILE", tmp / "none.json"), \
-            mock.patch.object(formgen, "SPLIT", 1):
+            mock.patch.object(formgen, "SPLIT", 1), mock.patch.object(helper, "where", lambda: ""), mock.patch.object(helper, "FILE", tmp / "helper.json"):
         # before any training: quiet, no crash
         q = {"label": "What name do you go by?", "kind": "text", "options": [], "required": True, "section": "", "name": "", "placeholder": ""}
         assert crew.key(q) == "" and crew.huddle(q, F) == ("", []) and "haven't trained" in crew.report()

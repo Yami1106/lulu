@@ -322,13 +322,14 @@ def key(f: dict) -> str:
 
 def huddle(f: dict, F: dict) -> tuple[str, list[str]]:
     """They lean one way but aren't sure: Lulu reads the question herself, without being told what they
-    think. Returns (key, who agreed) only when her reading is theirs. One short question to the shared model."""
+    think. Returns (key, who agreed) only when her reading is theirs. One short question: to the bigger model on
+    the owner's laptop while that is on (lulu/helper.py), else to the shared model."""
     c = load()
     s = c.weigh(c.says(f)) if c else []
     if not s or s[0][0] in BANNED or s[0][1] < c.maybe or len(s[0][2]) < 3:
         return "", []
     from pydantic import BaseModel
-    from . import formgen, llm
+    from . import formgen, helper, llm
 
     class Reading(BaseModel):
         number: int
@@ -338,15 +339,16 @@ def huddle(f: dict, F: dict) -> tuple[str, list[str]]:
         return "", []
     listing = "\n".join(f"{i}. {formgen.WORDS[k][0].replace('{p}', '')} (also asked as: {'; '.join(w.replace('{p}', '') for w in formgen.WORDS[k][1:4])})" for i, k in enumerate(cands, 1))
     opts = f"\nIts options: {', '.join(f['options'][:8])}" if f.get("options") else ""
-    try:
-        r = llm.ask_json("apply", f"""A job application form has a box labelled: "{f.get('label', '')[:300]}"{opts}
+    prompt = f"""A job application form has a box labelled: "{f.get('label', '')[:300]}"{opts}
 It sits under: "{(f.get('section') or 'no heading')[:80]}"
 
 Which of these does the box ask for?
 {listing}
 0. none of these, or it can't be told
 
-Answer with the number.""", Reading, effort="low", max_tokens=200, private=True)
+Answer with the number."""
+    try:
+        r = helper.ask(prompt, Reading, lambda r: 0 <= r.number <= len(cands)) or llm.ask_json("apply", prompt, Reading, effort="low", max_tokens=200, private=True)
     except Exception:
         return "", []
     ok = 0 < r.number <= len(cands) and cands[r.number - 1] == s[0][0]
@@ -476,5 +478,7 @@ def report() -> str:
     else:
         lines.append("The six haven't trained yet: they do at the next form practice (00:05), or now with `lulu gym`.")
     lines.append(f"Learned from you on real forms: {len(b['means'])} wordings, {sum(map(len, b['picks'].values()))} choices, {len(b['essays'])} written answers.")
+    from . import helper
+    lines.append(helper.line())
     return "\n".join(lines)
 # Cups_Y1106

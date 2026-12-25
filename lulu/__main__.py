@@ -13,6 +13,7 @@
   lulu outlook connect      sign in to Outlook once (Microsoft's page), so Lulu can manage the calendar
   lulu outlook status | disconnect
   lulu crew                 how her six specialists are doing, and what they learned
+  lulu helper [test]        is the laptop's bigger model on, and how often it helped with odd form boxes
   lulu check                which common job form questions your profile can't answer yet
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
@@ -119,6 +120,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "crew":
         from . import crew
         print(crew.report())
+    elif cmd == "helper":
+        from . import helper
+        helper.main(rest)
     elif cmd == "check":
         from . import profilecheck
         profilecheck.main(rest)

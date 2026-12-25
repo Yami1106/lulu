@@ -603,6 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
             "/api/applications": lambda: {"rows": store.tracker_rows()},
+            "/api/helper": lambda: __import__("lulu.helper", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
         if url.path == "/api/events":
