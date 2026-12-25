@@ -32,6 +32,8 @@ _C = ("select", "combo", "radio", "choice", "checks", "check", "text", "textarea
 RULES: list[tuple[str, str]] = [
     # a plain "any relatives working here?"; mixed or reversed wordings fall through to "never"
     ("relatives", r"^(?!.*\b(friends?|acquaintances?|relationships?|conflicts?|government|officials?|vendors?|suppliers?|customers?|clients?|competitors?|confirm|certify|no|not|none|without)\b).*\b(relatives?|family members?|related to (any|an|a|someone|anyone|current))\b"),
+    # a box that says to leave it empty (a visible one: hidden boxes aren't read at all, forms.py)
+    ("blank_box", r"\bleave (this|it|the field)?\s*(field |box )?(blank|empty)\b|\bdo not (fill|complete|enter anything)\b(?!.*\bhuman)|\bbots? only\b|^if you are (a )?human\b"),
     # declarations only the owner can make
     ("never", r"\b(ai|artificial intelligence|chatgpt|llms?)\b.{0,80}\b(usage|use|used|using|tools?|attest|assist|generated)|attestation|without (the )?(use|help) of (ai|unauthorized)|unauthorized (resources|aids|tools)"),
     # the same the other way round ("I did not use AI to ..."): never a routine "I certify". Questions about experience aren't declarations
@@ -443,6 +445,8 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         from . import declare
         if (v := declare.say(f, F, D)) and (put := declare.pick(v, f)):
             return Answer(put, "your standing answer", k)
+    if k == "blank_box":                                 # it says to leave it empty: a person would
+        return SKIP
     if k in ("never", "code"):
         return ASK if req or k == "code" else SKIP
     if k == "relatives":

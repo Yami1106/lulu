@@ -115,6 +115,24 @@ SCAN_JS = r"""
       required: req(els, label), value: '', error: els.map(err).find(Boolean) || '', max: el.maxLength > 0 ? el.maxLength : 0,
       range: /^(month|year|mm|yyyy|yy|day|dd|date)\b/i.test(clean(label)) ? range(el) : '', ...extra });
   };
+  // Drawn where a person can see it: on the page, not transparent, not squeezed to nothing by a
+  // clipping box. Only typed boxes are judged this way: uploads, radios and ticks are often an
+  // invisible control behind a visible button, card or label, and a person uses those.
+  const drawn = el => {
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
+    const de = document.documentElement, x = r.left + scrollX, y = r.top + scrollY;
+    if (x + r.width <= 0 || y + r.height <= 0 || x >= Math.max(de.scrollWidth, innerWidth)) return false;
+    if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    for (let p = el; p && p !== document.body; p = p.parentElement || p.getRootNode().host) {
+      const s = getComputedStyle(p);
+      if (parseFloat(s.opacity) < 0.05) return false;
+      if (p !== el && (/hidden|clip/.test(s.overflow) && !/auto|scroll/.test(s.overflow) || /^rect\(0(px)?,? 0(px)?/.test(s.clip))) {   // a scroll box isn't hiding: a person scrolls
+        const q = p.getBoundingClientRect();
+        if (Math.min(r.right, q.right) - Math.max(r.left, q.left) < 2 || Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) < 2) return false;
+      }
+    }
+    return true;
+  };
   const labelShown = e => shown(e) || shown(e.closest('label')) || (e.id && shown(e.getRootNode().querySelector(`label[for="${CSS.escape(e.id)}"]`)));
   const usable = e => !e.disabled && !(e.getAttribute('aria-hidden') === 'true' && e.type !== 'file') && e.getAttribute('aria-disabled') !== 'true' && !e.closest('[data-lulu-skip],nav,header [role=search],[role=search]');
 
@@ -158,6 +176,7 @@ SCAN_JS = r"""
         { value: [...(el.files || [])].map(f => f.name).join(', '), accept: el.accept || '' }); continue;
     }
     const inner = el.querySelector?.('input[role=combobox],input[aria-autocomplete]'); if (inner) continue;
+    if ((el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && !drawn(el)) continue;      // no person can see it: it stays empty
     if (!shown(el) || el.readOnly && !el.hasAttribute('aria-haspopup') && el.getAttribute('role') !== 'combobox') continue;
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
     if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form

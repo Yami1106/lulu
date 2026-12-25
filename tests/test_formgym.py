@@ -26,7 +26,40 @@ def main():
         fieldnet.save(net, {"test": True})
         assert fieldnet.key({"label": "Given name(s)", "kind": "text"}) in ("first_name", "")
         assert fieldnet.key({"label": "Fax", "kind": "text"}) != "fax"
+    person()
     print(f"formgym ok: {t['boxes']} boxes from 80 new forms, {t['right']}% right by rules; learned part sure on {share:.0%} of unseen wordings at {prec:.0%}")
+
+
+def person():
+    """Fill what a person can see: hidden boxes are not read, a visible 'leave blank' stays empty,
+    and real controls hidden behind a visible label or button are still read."""
+    from playwright.sync_api import sync_playwright
+    from tests import practice
+    from lulu import answers, forms
+    page_html = """<form>
+      <label for=a>First name</label><input id=a>
+      <div style="position:absolute;left:-9999px"><label for=h1>Website</label><input id=h1></div>
+      <div style="opacity:0;position:absolute"><label for=h2>Phone</label><input id=h2></div>
+      <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"><label for=h3>Email</label><input id=h3></div>
+      <div style="position:absolute;top:-600px"><label for=h4>City</label><input id=h4></div>
+      <label for=v>Leave this field blank</label><input id=v>
+      <p>Resume</p><button type=button>Upload</button><input type=file name=resume style="position:absolute;left:-9999px">
+      <fieldset><legend>Are you at least 18?</legend><label><input type=radio name=r value=Yes style="opacity:0;position:absolute">Yes</label><label><input type=radio name=r value=No style="opacity:0;position:absolute">No</label></fieldset>
+      <label><input type=checkbox style="position:absolute;left:-9999px">I agree to the privacy policy</label>
+      <div style="height:80px;overflow:auto"><div style="height:300px"></div><label for=s>Last name</label><input id=s></div>
+    </form>"""
+    with sync_playwright() as p, practice.applicant():
+        b = p.chromium.launch(); pg = b.new_page(); pg.set_content(page_html)
+        fs = forms.read(pg); b.close()
+        F = answers.facts()
+        labels = [answers.norm(f["label"]) for f in fs]
+        for hidden in ("Website", "Phone", "Email", "City"):
+            assert hidden not in labels, (hidden, labels)
+        for real in ("First name", "Leave this field blank", "Last name", "I agree to the privacy policy"):
+            assert real in labels, (real, labels)
+        assert any(f["kind"] == "file" for f in fs) and any(f["kind"] == "radio" for f in fs), labels
+        blank = next(f for f in fs if answers.norm(f["label"]) == "Leave this field blank")
+        assert answers.answer(blank, F) is answers.SKIP
 
 
 if __name__ == "__main__":
