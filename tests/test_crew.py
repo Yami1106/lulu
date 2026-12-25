@@ -48,6 +48,7 @@ def main():
         # training side by side, then the exam on wordings none has seen
         c, m = crew.train(rows(500, "train", 1), rows(400, "exam", 90000), workers=3)
         assert m["wordings"] >= 40 and set(m["alone"]) == set(crew.JOBS), m
+        assert set(m["talked"]) == set(crew.JOBS) and m["together"] >= m["without_talking"] and bool(c.talk) == m["talk"], m      # they talk only when it helps
         assert m["precision"] >= 0.9 and m["together"] >= max(m["alone"].values()) - 0.03, m
         crew.save(c, {**m, "rows": 1, "night": "x"})
         again = crew.load()

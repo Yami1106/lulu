@@ -69,8 +69,11 @@ class Net:
 
 def train(rows: list[tuple[dict, str]], epochs: int = 6, seed: int = 0) -> Net:
     """rows: (field as Lulu read it, the key it really asks for). Averaged perceptron."""
-    rnd = random.Random(seed)
-    data = [(features(f), k) for f, k in rows]
+    return train_feats([(features(f), k) for f, k in rows], epochs, seed)
+
+
+def train_feats(data: list[tuple[list[str], str]], epochs: int = 6, seed: int = 0) -> Net:
+    data, rnd = list(data), random.Random(seed)
     classes = sorted({k for _, k in data})
     w: dict = defaultdict(lambda: defaultdict(float))
     tot: dict = defaultdict(lambda: defaultdict(float))

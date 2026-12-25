@@ -35,13 +35,35 @@ POOL = [   # made-up jobs: (title, company, place, what they did)
 ]
 
 
+COMPANIES = ["Robo Labs", "Northwind Tools", "Contoso Devices", "Fabrikam AI", "Tailspin Drones", "Litware Systems", "Proseware", "Wingtip Motors", "Adatum Health",
+             "Example University", "Sample College", "Campus IT", "Fourth Coffee", "Lucerne Imaging", "Trey Research", "Woodgrove Labs", "Alpine Sensors", "Blue Yonder Air"]
+PLACES = ["Boston, MA", "Springfield, MA", "Remote", "Austin, TX", "Seattle, WA", "San Jose, CA", "Pittsburgh, PA", "Ann Arbor, MI", "Denver, CO", "Toronto, ON", "Pune, India"]
+SAY = {   # other ways sites word the same box
+    "Job Title": ["Job Title", "Position Title", "Title", "Your Title"], "Company": ["Company", "Company Name", "Employer", "Organization"], "Company name": ["Company name", "Employer", "Organization name"],
+    "Location": ["Location", "Job Location", "City"], "Office location": ["Office location", "Location", "Where was it based"], "Employer": ["Employer", "Company", "Employer Name"],
+    "I currently work here": ["I currently work here", "I still work here", "This is my current job"], "Current role": ["Current role", "I currently work here", "Current position"],
+    "Role Description": ["Role Description", "Description", "Responsibilities", "Describe your role"], "Description of Duties": ["Description of Duties", "Duties", "Responsibilities"],
+    "Achievements": ["Achievements", "Key Accomplishments", "Responsibilities and Achievements"], "Job Function": ["Job Function", "Job Title", "Position"],
+}
+
+
+def reword(page: str, r: random.Random) -> str:
+    """The same page with some boxes asked another way (whole labels only: >Job Title*<)."""
+    for was, ways in SAY.items():
+        new = r.choice(ways)
+        page = re.sub(rf"(>|data-label=\\?\"| ){re.escape(was)}(?=\s?\*?(?:<span>\*</span>)?</label>)", lambda m: m.group(1) + new, page)
+    return page
+
+
 def jobs_for(seed: int) -> list[dict]:
     """1-4 jobs, newest first, each start before its end, no gaps that go backwards."""
     r = random.Random(seed * 7 + 3)
     picks = r.sample(POOL, r.randint(1, 4))
     y, m = 2026, r.randint(5, 11)
     out = []
-    for n, (title, co, place, bullets) in enumerate(picks):
+    cos = r.sample(COMPANIES, len(picks))
+    for n, (title, _, _, bullets) in enumerate(picks):
+        co, place, bullets = cos[n], r.choice(PLACES), r.sample(bullets, r.randint(1, len(bullets)))
         length = r.randint(2, 14)
         end = None if n == 0 and r.random() < .4 else (y, m)
         sy, sm = (y, m - length) if m - length > 0 else (y - 1 - (length - m) // 12, 12 - (length - m) % 12)
@@ -171,7 +193,7 @@ class Site:
         self.jobs = jobs_for(seed)
         self.most = r.choice([0, 0, 2000, 500, 255])            # the description box's limit
         self.checks: list[tuple[str, str, object]] = []          # (what, name in what's sent, test)
-        self.page = getattr(self, "_" + self.family)()
+        self.page = reword(getattr(self, "_" + self.family)(), random.Random(seed + 1))
 
     # what to expect, block by block
     def expect_jobs(self, names: dict, base: int = 0, current_box=True):

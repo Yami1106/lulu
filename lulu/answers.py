@@ -435,10 +435,10 @@ def _repeated(f: dict, F: dict) -> object | None:
     if rng == "end" or re.search(r"\b(to|end|until|graduat|complet)", lab) or (re.fullmatch(r"(month|year)", lab) and re.search(r"\bto\b|end", sec)):
         return SKIP if e["end"] == "Present" else as_date(e["end"], f)
     if job:
-        if re.search(r"currently work|present|current(ly)? (job|role|employ)", lab):
+        if re.search(r"currently work|still work|present|current(ly)? (job|role|position|employ)", lab):
             return "yes" if job["end"] == "Present" else SKIP
-        for rx, k in ((r"description|responsib|duties|summary|achievement|accomplishment|what you did", "text"), (r"company|employer|organi[sz]ation", "company"),
-                      (r"title|position|role|job function|^function$", "title"), (r"location|city", "place")):
+        for rx, k in ((r"descri(ption|be)|responsib|duties|summary|achievement|accomplishment|what you did", "text"), (r"company|employer|organi[sz]ation", "company"),
+                      (r"title|position|role|job function|^function$", "title"), (r"location|city|\bwhere\b", "place")):
             if re.search(rx, lab):
                 return job[k] or SKIP
     return None

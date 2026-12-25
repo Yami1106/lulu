@@ -41,8 +41,10 @@ from .config import DATA
 
 HOME = DATA / "formgym"
 MISSES, WORDINGS, NIGHTS = HOME / "misses.jsonl", HOME / "wordings.json", HOME / "nights.jsonl"
+MOST_ROWS = 120_000
 KEEP_MISSES, KEEP_WORDINGS, KEEP_NIGHTS = 5000, 150, 30
-LOCK = HOME / ".running"
+LOCK, TRIES = HOME / ".running", HOME / "tries.json"
+NIGHT_LAST = 5                            # a session cut short may start again until 05:00
 NIGHT_HOUR, BUDGET_MIN = 0, 50            # 00:05-00:55, done before the style training's 01:00 window
 FIELD_KEYS = ("label", "placeholder", "name", "help", "section", "kind", "options", "auto", "required")
 
@@ -265,8 +267,13 @@ def _training_rows(rows: list[dict]) -> list[tuple[dict, str]]:
 
 def learn(rows: list[dict], holdout: list[dict], log=print) -> dict:
     """Train on tonight's boxes and the kept misses; keep it only if it does better on unseen forms."""
-    from . import fieldnet
-    data = _training_rows(rows) + [(m["field"], m["key"]) for m in _read_jsonl(MISSES)]
+    from . import crew, fieldnet
+    exam = {crew._label(r["field"]) for r in holdout if r.get("field")}      # never learn a wording the exam asks: that's memorizing, not learning
+    data = [(f, k) for f, k in _training_rows(rows) if crew._label(f) not in exam]
+    if len(data) > MOST_ROWS:                                     # more boxes with the same wordings teach nothing new, they only take time
+        data = random.sample(data, MOST_ROWS)
+    data += [(m["field"], m["key"]) for m in _read_jsonl(MISSES) if crew._label(m["field"]) not in exam]
+    data += [x for x in crew.lessons() for _ in range(20) if crew._label(x[0]) not in exam]
     t = time.time()
     net = fieldnet.train(data)
     test = _training_rows(holdout)
@@ -308,7 +315,7 @@ def learn_crew(data: list, test: list, log=print) -> dict:
     meta = {**m, "rows": len(data), "seconds": round(time.time() - t, 1), "night": datetime.now().strftime("%Y-%m-%d"), "kept": keep}
     if keep:
         crew.save(c, meta)
-    log(f"crew: on {m['wordings']} unseen wordings, best alone {max(m['alone'].values()):.0%}, together {m['together']:.0%}; act on {m['answers_share']:.0%} at {m['precision']:.1%} right ({'kept' if keep else 'not kept'})")
+    log(f"crew: on {m['wordings']} unseen wordings, best alone {max(m['alone'].values()):.0%}, after talking {max(m['talked'].values(), default=0):.0%}, together {m['together']:.0%}; act on {m['answers_share']:.0%} at {m['precision']:.1%} right ({'kept' if keep else 'not kept'})")
     return meta
 
 
@@ -510,10 +517,29 @@ def _keep_last(p: Path, rows: list[dict], n: int) -> None:
 
 
 def running() -> bool:
+    """Is a practice session alive? A marker left by one that was killed doesn't count."""
     try:
-        return LOCK.exists() and time.time() - LOCK.stat().st_mtime < 3 * 3600
-    except OSError:
+        pid = int(LOCK.read_text())
+        return b"gym" in Path(f"/proc/{pid}/cmdline").read_bytes() if Path("/proc").is_dir() else time.time() - LOCK.stat().st_mtime < 3 * 3600
+    except (OSError, ValueError):
         return False
+
+
+def due(now: datetime) -> bool:
+    """Tonight's practice hasn't been finished: from 00:05, and again until 05:00 if it was cut short
+    (a crash, a restart), at most 3 tries a night."""
+    if now.hour >= NIGHT_LAST or (now.hour == NIGHT_HOUR and now.minute < 5) or running():
+        return False
+    day = now.strftime("%Y-%m-%d")
+    last = (_read_jsonl(NIGHTS)[-1:] or [{}])[0].get("night", "")
+    tries = _load_json(TRIES, {})
+    return not last.startswith(day) and (tries.get("day") != day or tries.get("n", 0) < 3)
+
+
+def first_seed(now: datetime) -> int:
+    """Where tonight's forms start. A form is made from its number, and no two nights share a number,
+    so no form ever comes back."""
+    return int(now.strftime("%Y%m%d")) * 10_000_000 + random.randrange(9_000_000)
 
 
 def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dict:
@@ -525,7 +551,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
     tempfile.tempdir = str(scratch)
     (scratch / "Resume.pdf").write_bytes(b"%PDF-1.4 practice")
     start, end = time.time(), time.time() + budget_min * 60
-    base = int(datetime.now().strftime("%Y%m%d")) * 1_000_000 + random.randrange(1_000_000) if not quick else random.randrange(10**9)
+    base = first_seed(datetime.now()) if not quick else random.randrange(10**9)
     workers = max(2, min(6, (os.cpu_count() or 4) // 3))
     split = random.randrange(4)                             # tonight's exam: a quarter of the wordings she never trains on
     report: dict = {"night": datetime.now().strftime("%Y-%m-%d %H:%M"), "quick": quick}
@@ -626,12 +652,16 @@ def _loop(log) -> None:
     time.sleep(90)
     while True:
         now = datetime.now()
-        last = (_read_jsonl(NIGHTS)[-1:] or [{}])[0].get("night", "")
-        if now.hour == NIGHT_HOUR and now.minute >= 5 and not last.startswith(now.strftime("%Y-%m-%d")) and not running():
-            from .config import ROOT
-            subprocess.Popen([sys.executable, "-m", "lulu", "gym"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            log("form gym started")
-            time.sleep(3600)
+        try:
+            if due(now):
+                from .config import ROOT
+                day, tries = now.strftime("%Y-%m-%d"), _load_json(TRIES, {})
+                _save_json(TRIES, {"day": day, "n": tries.get("n", 0) + 1 if tries.get("day") == day else 1})
+                with open(HOME / "last.log", "w") as out:       # what tonight's session said, if it needs looking into
+                    subprocess.Popen([sys.executable, "-u", "-m", "lulu", "gym"], cwd=ROOT, stdout=out, stderr=out, start_new_session=True)
+                log("form gym started")
+        except Exception as e:
+            log(f"form gym didn't start: {type(e).__name__}: {e}")
         time.sleep(120)
 
 

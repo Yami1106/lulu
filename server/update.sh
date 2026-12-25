@@ -98,6 +98,18 @@ if [ -f "$TOKEN_FILE" ] && curl -fs -m 5 -H "X-Lulu-Token: $(cat "$TOKEN_FILE")"
 fi
 rm -f "$BUSY_SINCE"
 
+# Night practice and style training live and die with lulu.service: a restart would throw the whole
+# night away (it did on 2026-12-25), so an update waits for them, up to MAX_TRAIN_WAIT (6 hours).
+TRAIN_SINCE="data/.update_train_since"
+if pgrep -f -- "-m lulu gym" >/dev/null || pgrep -f "ml/style/retrain.py" >/dev/null; then
+  [ -f "$TRAIN_SINCE" ] || date +%s > "$TRAIN_SINCE"
+  if [ $(( $(date +%s) - $(cat "$TRAIN_SINCE") )) -lt "${MAX_TRAIN_WAIT:-21600}" ]; then
+    log "Night training is running; will update once it's done."
+    exit 0
+  fi
+fi
+rm -f "$TRAIN_SINCE"
+
 # The web build needs Node 20+. setup_ubuntu.sh accepts an nvm-installed Node 22, which this
 # service doesn't load (it gets the system's, often Ubuntu's Node 18): use nvm's newest if needed.
 node_ok() { command -v node >/dev/null && node -v | grep -qE '^v(2[0-9]|[3-9][0-9])'; }

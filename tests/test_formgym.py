@@ -16,6 +16,19 @@ def main():
         a, b = formgen.Form(5), formgen.Form(5)
         assert a.page() == b.page() and a.truth == b.truth, "a form is made from its seed"
         assert {t["key"] for t in formgen.Form(9, part="exam").truth} and formgen.Form(9, part="train").truth
+        from datetime import datetime, timedelta
+        nights = [formgym.first_seed(datetime(2026, 12, 31) + timedelta(days=d)) for d in range(4)]
+        pages = [formgen.Form(s + i).page() for s in nights for i in range(60)]
+        assert all(b - a > 600_000 for a, b in zip(nights, nights[1:])) and len(set(pages)) == len(pages), "no form comes back on another night"
+        # a session cut short starts again the same night, but not for ever; a finished one doesn't
+        with mock.patch.object(formgym, "NIGHTS", tmp / "n.jsonl"), mock.patch.object(formgym, "TRIES", tmp / "t.json"), mock.patch.object(formgym, "LOCK", tmp / ".running"):
+            at = lambda h, m: formgym.due(datetime(2026, 12, 26, h, m))
+            (tmp / ".running").write_text("999999999")                 # left by a session that was killed
+            assert at(0, 6) and at(1, 30) and not at(0, 2) and not at(6, 0) and not at(23, 0)
+            (tmp / "t.json").write_text('{"day": "2026-12-26", "n": 3}')
+            assert not at(0, 30)
+            (tmp / "t.json").unlink(); (tmp / "n.jsonl").write_text('{"night": "2026-12-26 00:06"}\n')
+            assert not at(0, 59)
         rows = formgym._drill_chunk((list(range(1, 81)), False, {}, "train", 1))
         t = formgym.tally(rows)
         assert t["errors"] == 0 and t["right"] > 80, t

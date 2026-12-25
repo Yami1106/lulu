@@ -146,6 +146,23 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   unlabelled month/year lists read their hover text or "(Month)" first option; "Job Function" and
   "Achievements" are the title and description; a current job's empty end date isn't asked about;
   long descriptions are cut at a sentence or whole word (forms.shorten). After: 48/48 sent, 100%.
+  **Nights that finish** (2026-12-25): the first night was killed after 9 minutes: a push was deployed
+  at 00:15 and restarting lulu.service kills everything it started. Now server/update.sh waits for
+  the gym and the style training (up to 6 h), a session cut short starts again until 05:00 (3 tries,
+  `formgym.due`), a dead session's marker no longer counts, and its output is in data/formgym/last.log.
+  **Never the same forms**: a form is made from its number and no two nights share numbers
+  (`first_seed`); the local model adds wordings nightly; the site copies change companies, places,
+  duties and labels too (`sitegen.reword`). Against memorizing: the exam's wordings are taken out of
+  the training data, kept misses included, and a crew that doesn't do as well on them isn't kept.
+- **The crew talks** (2026-12-25, `lulu/crew.py`): on an unclear box each of the six says what it
+  thinks, all hear it, each thinks again; both rounds are counted. They learn to listen on wordings
+  their first-round learner hadn't seen. Measured on 4 exams (661 wordings): each alone +10 points
+  after hearing the others, together 81.6% -> 82.9%, same precision. With few wordings talking made
+  them worse, so every night's exam is sat both ways and the better one is used. What the owner
+  teaches on real forms (the box's label, never the answer) joins all six's next training (`lessons`).
+- **After the nightly rest** the laptop is up with Lulu running before anyone logs in (checked
+  2026-12-25: on at 08:40:40, Lulu at 08:40:52, login at 09:47). `bash server/setup_autologin.sh`
+  (optional, owner runs it) logs the desktop in by itself and locks it; `--open`, `--off`.
   Kept on disk, capped: `data/formgym/` (fieldnet.json ~ a few MB, misses.jsonl 5,000 rows,
   wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
   /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read
