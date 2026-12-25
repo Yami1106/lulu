@@ -6,6 +6,14 @@ step* right below: it says what changed, what syncs through git and what doesn't
 
 ## Instructions to server
 
+**Claude checks it by itself every 6 hours** (03:45, 09:45, 15:45, 21:45, the owner's crontab, set up with
+`bash server/setup_claude_check.sh`). `server/claude-check.sh` waits for auto-update to deploy the
+newest commit. If Instructions.md is unchanged since the last good run, it stops there, so nothing is
+sent and nothing is spent. Otherwise it runs the desktop app's Claude Code headless with the brief in
+`server/claude-check.md` and a fixed list of allowed tools: no web, nothing written in data/, and
+`sudo` only to restart lulu.service. The phone gets a summary. Logs are in data/claude-check/. Nightly
+rest waits for a check that is running.
+
 **Every session on the server starts by reading [Instructions.md](Instructions.md).** The owner
 writes instructions and answers there from another computer and pushes them; do what they say
 (within the rules in this file), and put any question for the owner there, under *Questions from
@@ -118,8 +126,13 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
   /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read
   ("best Ignorephone"); stale button tags made clicks fail on changing pages; "Name - last",
-  "Country / region", "Type of phone" misread. Hidden robot boxes: left empty since 2026-12-24 (see *The crew*);
-  a single School/Degree box sometimes gets the bachelor's.
+  "Country / region", "Type of phone" misread. Hidden boxes (owner's decision, 2026-12-24): typed
+  boxes no person can see are marked `unseen` and stay empty (`drawn()` in forms.py: off the page,
+  transparent, clipped to nothing; scroll boxes still count), a visible "leave this blank" box stays
+  empty (`blank_box`), and uploads/radios/ticks behind a visible button or label are still filled.
+  Practice measured it on the same 600 forms: decoys filled 239 → 0, real boxes unread/blank
+  unchanged. This is not getting past checks: CAPTCHAs, security checks, codes and people-only
+  steps still go to the owner. Open: a single School/Degree box sometimes gets the bachelor's.
 - **Private profile check** (2026-12-24, asked for by the owner; `lulu/profilecheck.py`): the gym's counterpart with
   the owner's real profile. Asks the common form questions through `answers.answer` (no browser, site or model) and
   lists what has no usable answer. `run_tonight` starts it before the gym, **in its own process**, so the practice

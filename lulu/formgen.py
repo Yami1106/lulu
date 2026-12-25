@@ -95,7 +95,7 @@ WORDS = {   # the many ways sites ask; {p} is a lead-in ("Please enter your ")
               "Have you ever been terminated from a job?", "Do you consent to a background check?"],
     "applied_before": ["Have you applied to Acme before?", "Have you previously applied or interviewed with us?"],
 }
-DECOY = ["Leave this field empty", "Website (leave blank)", "If you are human, leave this blank", "Fax", "Do not fill this in", "Company website (bots only)"]
+DECOY = ["Website", "Email", "Phone", "Company", "Address", "Name", "URL", "Fax", "Comments"]   # hidden boxes look like ordinary ones
 OPEN = ["Why do you want to work at Acme?", "Tell us about a project you are proud of.", "What interests you about this role?", "Anything else we should know?"]
 
 YN = [(["Yes", "No"], {"Yes": 0, "No": 1}), (["Yes, I am", "No, I am not"], {"Yes": 0, "No": 1}), (["No", "Yes"], {"No": 0, "Yes": 1}),
@@ -189,7 +189,8 @@ class Form:
         if kind == "file":
             return self.upload(t, label, a)
         if kind == "check":
-            return f'<div class=row><label><input type=checkbox {a}> {label}</label></div>'
+            off = " class=off" if r.random() < .3 else ""
+            return f'<div class=row><label><input type=checkbox{off} {a}> {label}</label></div>'
         if opts:
             return self.choice(kind, t, label, opts, a, nm)
         typ = {"email": "email", "phone": "tel", "linkedin": "url", "github": "url", "portfolio": "url"}.get(k, "text")
@@ -234,7 +235,8 @@ class Form:
             o = "".join(f'<option value="{_h.escape(x)}">{_h.escape(x)}</option>' for x in opts)
             return self.labelled(t, label, f'<select {a}>{first}{o}</select>')
         if kind == "radio":
-            o = "".join(f'<label class=opt><input type=radio name="{_h.escape(nm)}" value="{_h.escape(x)}" data-t="{t}"> {_h.escape(x)}</label>' for x in opts)
+            off = " class=off" if r.random() < .3 else ""        # the real radio hidden behind its visible label
+            o = "".join(f'<label class=opt><input type=radio{off} name="{_h.escape(nm)}" value="{_h.escape(x)}" data-t="{t}"> {_h.escape(x)}</label>' for x in opts)
             return f'<fieldset class=row><legend>{label}</legend>{o}</fieldset>'
         widget = {"listbox": "lb", "combo": "cb", "cards": "rg", "pills": "pl"}[kind]
         return (f'<div class=row data-w={widget} data-t="{t}" data-n="{_h.escape(nm)}" data-o=\'{_h.escape(json.dumps(opts))}\'>'
@@ -256,6 +258,10 @@ class Form:
         self.n += 1
         t, label = f"t{self.n}", r.choice(DECOY)
         self.truth.append({"t": t, "key": "decoy", "role": "decoy", "gold": "", "kind": "text", "name": f"hp{self.n}", "label": label, "options": None, "required": False})
+        if r.random() < .25:                                 # in plain sight, and it says to leave it alone
+            label = r.choice(["Leave this field blank", "Please leave this empty", "Do not fill this in", "Bots only: leave blank"])
+            self.truth[-1]["label"] = label
+            return f'<div class=row><label for="i{t}">{label}</label><input id="i{t}" data-t="{t}" name="hp{self.n}" autocomplete=off></div>'
         hide = r.choice(["position:absolute;left:-9999px", "opacity:0;height:0;width:0;position:absolute", "position:absolute;top:-500px",
                          "clip:rect(0 0 0 0);position:absolute;width:1px;height:1px;overflow:hidden"])
         return f'<div style="{hide}" aria-hidden=true><label for="i{t}">{label}</label><input id="i{t}" data-t="{t}" name="hp{self.n}" tabindex=-1 autocomplete=off></div>'

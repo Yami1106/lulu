@@ -23,18 +23,7 @@ needs a private fact, answer "I'll put it in the profile".
 ## Done
 <!-- Settled questions, with their answers and the date. -->
 
-### 2026-12-24: hidden "robot" boxes in practice forms
-The nightly form practice includes boxes real sites hide from people to catch bots (off the screen,
-invisible, "leave this blank"). Today Lulu fills some of them. By the rule in context.md she never
-dodges bot checks, so she is not being taught to skip them. Should she:
-- (a) stop and hand the page to you when she finds such a box (safest; some applications will wait for you), or
-- (b) leave boxes no person can see empty and carry on (what a person does without knowing it's there), or
-- (c) leave things as they are?
-
-Answer: **(b)**, decided by the owner on 2026-12-24. Leave boxes no person can see empty and
-carry on. The work it needs is under *Owner's instructions*.
-
-### 2026-12-24: fill forms the way a person would (done 2026-12-24, on the laptop)
+### 2026-12-24: fill forms the way a person would (done 2026-12-24)
 The owner wants Lulu to fill a form as a careful person looking at the page would, and to learn that
 in the nightly practice.
 
@@ -56,4 +45,30 @@ movement, no disguising the browser. CAPTCHAs, security checks, email codes and 
 as for people only still go to the owner (`GUARD`, `PEOPLE_ONLY`), and nothing is submitted before the
 owner approves it.
 
-How: `unseen` in `lulu/forms.py`, `tests/test_crew.py`; both numbers are in the nightly report.
+When it's done, move this to **Done** and update the "Open: hidden robot boxes" note in context.md.
+
+**Done** 2026-12-24 by Claude on the server:
+- `lulu/forms.py` reads only typed boxes a person can see: on the page, not transparent, not
+  clipped to nothing. Scroll boxes still count. Uploads, radios and tick boxes hidden behind a
+  visible button, card or label are still read.
+- A visible box saying to leave it blank is left empty (`blank_box` in `lulu/answers.py`).
+- Practice: hidden decoys now look like ordinary boxes ("Website", "Email"), plus visible "leave
+  this blank" boxes and real radios and ticks hidden behind their labels.
+- Results on the same 600 practice forms: decoys filled 239 → 0; real boxes unread 404 → 404 and
+  left blank 59 → 59; boxes right 92.3% → 94.4%.
+- Both numbers are in the nightly report. Test: `tests/test_formgym.py` (person()).
+- Bot checks, CAPTCHAs, email codes and people-only steps still go to the owner.
+- Merged the same evening with the laptop's version: hidden boxes are read but marked `unseen` and never filled, so a sign-in
+  page's hidden "robots only" box is still noticed and that page still goes to the owner.
+
+
+### 2026-12-24: hidden "robot" boxes in practice forms
+The nightly form practice includes boxes real sites hide from people to catch bots (off the screen,
+invisible, "leave this blank"). Today Lulu fills some of them. By the rule in context.md she never
+dodges bot checks, so she is not being taught to skip them. Should she:
+- (a) stop and hand the page to you when she finds such a box (safest; some applications will wait for you), or
+- (b) leave boxes no person can see empty and carry on (what a person does without knowing it's there), or
+- (c) leave things as they are?
+
+Answer: **(b)**, decided by the owner on 2026-12-24. Leave boxes no person can see empty and
+carry on. The work it needs is under *Owner's instructions*.

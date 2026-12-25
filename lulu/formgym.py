@@ -432,7 +432,8 @@ def summary(r: dict) -> str:
     s = (f"Form practice: {r.get('drilled_forms', 0):,} new forms, {b.get('boxes', 0):,} boxes, {b.get('right')}% read and answered right. "
          f"On wordings she never trained on: {r.get('exam_rules_only', {}).get('right')}% by rules, {a.get('right')}% with what she learned. "
          f"Whole forms filled and sent: {w.get('sent', 0)}/{w.get('forms', 0)}, {w.get('right')}% of boxes right, asked you {w.get('asked_you', 0)} times.")
-    s += f" Hidden boxes filled: {b.get('robot', 0)}; real boxes missed: {b.get('unread', 0)}."
+    s += (f" Boxes no person could see, filled: {b.get('robot', 0)} (aim 0). Real boxes missed: {b.get('unread', 0)} unread,"
+          f" {b.get('blank', 0)} left blank.")
     if (six := (r.get("learn") or {}).get("crew") or {}).get("wordings"):
         s += f" Her six specialists: {six['together']:.0%} right together on wordings they'd never seen, {max(six['alone'].values()):.0%} for the best one alone."
     return s

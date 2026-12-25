@@ -41,7 +41,7 @@ BOARD = DATA / "crew" / "board.json"           # what real forms taught them: pr
 
 JOBS = {"Doomking": "reading", "Cupsy": "facts", "Haba": "choices", "Spirit": "finding the way", "Mel": "writing", "Lac": "checking"}
 VIEWS = {"Doomking": ("w:", "b:", "w0", "wn"), "Cupsy": ("n:", "a:", "k:", "w:"), "Haba": ("o:", "k:", "w:"), "Spirit": ("s:", "h:", "p:", "w:", "b:"), "Mel": ("c:",)}
-BANNED = {"never", "noncompete", "export", "relatives", "code", "birth", "consent", "signature", "authorized", "sponsor", "no_sponsor", "citizen", "clearance",
+BANNED = {"never", "blank_box", "noncompete", "export", "relatives", "code", "birth", "consent", "signature", "authorized", "sponsor", "no_sponsor", "citizen", "clearance",
           "marketing", "decoy", "open", "none", "", "file", "followup"}
 AGREE = 5                                      # at least this many of the six, whatever the score says
 _cache: dict = {"at": 0.0, "crew": None}

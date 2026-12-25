@@ -28,12 +28,6 @@ SCAN_JS = r"""
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const shown = el => { if (!el || !el.getClientRects().length) return false;
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; };
-  // Could a person looking at the page see this box, or anything that stands for it (its label, its shell)?
-  const drawn = el => { if (!shown(el)) return false; const r = el.getBoundingClientRect(); let o = 1;
-    if (r.width < 2 || r.height < 2 || r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false;
-    for (let p = el; p; p = p.parentElement || p.getRootNode().host) { const s = getComputedStyle(p); o *= +s.opacity; if (o < .05) return false;
-      const q = p.getBoundingClientRect(); if (p !== el && (q.width < 2 || q.height < 2) && s.overflow !== 'visible') return false; }
-    return true; };
   const byId = (el, ids) => (ids || '').split(/\s+/).map(i => i && el.getRootNode().getElementById?.(i))
     .filter(Boolean).map(e => clean(e.innerText || e.textContent)).join(' ');
   const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=listbox],[role=option]';
@@ -122,6 +116,24 @@ SCAN_JS = r"""
       required: req(els, label), value: '', error: els.map(err).find(Boolean) || '', max: el.maxLength > 0 ? el.maxLength : 0,
       range: /^(month|year|mm|yyyy|yy|day|dd|date)\b/i.test(clean(label)) ? range(el) : '', ...extra });
   };
+  // Drawn where a person can see it: on the page, not transparent, not squeezed to nothing by a
+  // clipping box. Only typed boxes are judged this way: uploads, radios and ticks are often an
+  // invisible control behind a visible button, card or label, and a person uses those.
+  const drawn = el => {
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
+    const de = document.documentElement, x = r.left + scrollX, y = r.top + scrollY;
+    if (x + r.width <= 0 || y + r.height <= 0 || x >= Math.max(de.scrollWidth, innerWidth)) return false;
+    if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+    for (let p = el; p && p !== document.body; p = p.parentElement || p.getRootNode().host) {
+      const s = getComputedStyle(p);
+      if (parseFloat(s.opacity) < 0.05) return false;
+      if (p !== el && (/hidden|clip/.test(s.overflow) && !/auto|scroll/.test(s.overflow) || /^rect\(0(px)?,? 0(px)?/.test(s.clip))) {   // a scroll box isn't hiding: a person scrolls
+        const q = p.getBoundingClientRect();
+        if (Math.min(r.right, q.right) - Math.max(r.left, q.left) < 2 || Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) < 2) return false;
+      }
+    }
+    return true;
+  };
   const labelShown = e => shown(e) || shown(e.closest('label')) || (e.id && shown(e.getRootNode().querySelector(`label[for="${CSS.escape(e.id)}"]`)));
   const usable = e => !e.disabled && !(e.getAttribute('aria-hidden') === 'true' && e.type !== 'file') && e.getAttribute('aria-disabled') !== 'true' && !e.closest('[data-lulu-skip],nav,header [role=search],[role=search]');
 
@@ -195,6 +207,7 @@ SCAN_JS = r"""
       if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
       push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
     }
+    // No person can see it: marked, so it stays empty but a sign-in page's "robots only" box is still noticed (apply.PEOPLE_ONLY)
     const lb = el.id && el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`);
     const unseen = type !== 'password' && !drawn(el) && !(lb && drawn(lb)) && !(el.closest('label') && drawn(el.closest('label')));
     const kind = { password: 'password', email: 'email', tel: 'tel', url: 'url', number: 'number', date: 'date', month: 'month', textarea: 'textarea' }[type] || (el.isContentEditable ? 'textarea' : 'text');
