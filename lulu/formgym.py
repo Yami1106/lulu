@@ -103,13 +103,15 @@ def _drill_chunk(args) -> list[dict]:
     seeds, use_net, extra, part, split = args
     from playwright.sync_api import sync_playwright
     from tests import practice
-    from . import answers, fieldnet, formgen, forms
+    from . import answers, crew, fieldnet, formgen, forms
     formgen.EXTRA.update(extra)
     formgen.SPLIT = split
     rows = []
     with practice.applicant(), ExitStack() as cm:
         if not use_net:
             cm.enter_context(mock.patch.object(fieldnet, "load", lambda: None))
+            cm.enter_context(mock.patch.object(crew, "load", lambda: None))
+        cm.enter_context(mock.patch.object(crew, "BOARD", Path(tempfile.gettempdir()) / "no-board.json"))     # the owner's lessons stay out of practice
         F = answers.facts()
         pdf = str(Path(tempfile.gettempdir()) / "Resume.pdf")
         ctx = {"company": "Acme", "country": "United States", "files": {"resume": [pdf], "cover_letter": [pdf]}}
@@ -136,6 +138,8 @@ def _drill_chunk(args) -> list[dict]:
                 for t in form.truth:
                     f = by_t.get(t["t"])
                     a = answers.answer(f, F, ctx) if f else None
+                    if f and f["kind"] == "combo" and t["options"] and mark(t, f, a) in ("wrong", "asked"):   # as on a real form: the list opens, then Haba picks
+                        a = answers.answer({**f, "options": t["options"]}, F, ctx)
                     rows.append({"seed": seed, "key": t["key"], "role": t["role"], "mark": mark(t, f, a), "got": answers.key_of(f) if f else "",
                                  "said": (a.value if isinstance(a, answers.Answer) else "ASK" if a is answers.ASK else "SKIP" if a is answers.SKIP else None) if f else None,
                                  "field": {k: f.get(k) for k in FIELD_KEYS} if f else None, "label": t["label"]})
@@ -188,9 +192,34 @@ def learn(rows: list[dict], holdout: list[dict], log=print) -> dict:
     keep = prec >= 0.99 and cover >= old_cover
     if keep:
         fieldnet.save(net, {**meta, "night": datetime.now().strftime("%Y-%m-%d")})
+    six = learn_crew(data, test, log)
     log(f"learned from {len(data)} boxes in {meta['seconds']}s: {acc:.1%} top guess right; sure enough for {cover:.1%} at {prec:.2%} right"
         f" ({'kept' if keep else 'kept last night’s'})")
-    return {**meta, "kept": keep}
+    return {**meta, "kept": keep, "crew": six}
+
+
+def learn_crew(data: list, test: list, log=print) -> dict:
+    """The six specialists' turn: train side by side, sit the exam together, keep them only if they do better."""
+    from . import crew
+    t = time.time()
+    try:
+        c, m = crew.train(data, test, workers=max(2, min(5, (os.cpu_count() or 4) // 3)))
+    except Exception as e:
+        log(f"crew: training failed ({type(e).__name__}: {str(e)[:80]}); last night's stays")
+        return {"kept": False}
+    old = crew.load()
+    was = 0.0
+    if old:                                                       # last night's crew on tonight's exam
+        have = {w for w, _ in c.similar.known}
+        fresh = {crew._label(f): (f, k) for f, k in test if crew._label(f) not in have}
+        got = [(s[0][0], k) for f, k in fresh.values() if (s := old.weigh(old.says(f))) and s[0][1] >= old.cut and len(s[0][2]) >= crew.AGREE]
+        was = len(got) / max(1, len(fresh)) if sum(g == k for g, k in got) >= 0.95 * len(got) else 0.0
+    keep = m["precision"] >= 0.95 and m["wordings"] >= 60 and m["answers_share"] >= 0.9 * was
+    meta = {**m, "rows": len(data), "seconds": round(time.time() - t, 1), "night": datetime.now().strftime("%Y-%m-%d"), "kept": keep}
+    if keep:
+        crew.save(c, meta)
+    log(f"crew: on {m['wordings']} unseen wordings, best alone {max(m['alone'].values()):.0%}, together {m['together']:.0%}; act on {m['answers_share']:.0%} at {m['precision']:.1%} right ({'kept' if keep else 'not kept'})")
+    return meta
 
 
 # ---------------------------------------------------------------- new wordings from the local model
@@ -403,8 +432,9 @@ def summary(r: dict) -> str:
     s = (f"Form practice: {r.get('drilled_forms', 0):,} new forms, {b.get('boxes', 0):,} boxes, {b.get('right')}% read and answered right. "
          f"On wordings she never trained on: {r.get('exam_rules_only', {}).get('right')}% by rules, {a.get('right')}% with what she learned. "
          f"Whole forms filled and sent: {w.get('sent', 0)}/{w.get('forms', 0)}, {w.get('right')}% of boxes right, asked you {w.get('asked_you', 0)} times.")
-    if b.get("robot"):
-        s += f" Filled {b['robot']} robot-only boxes."
+    s += f" Hidden boxes filled: {b.get('robot', 0)}; real boxes missed: {b.get('unread', 0)}."
+    if (six := (r.get("learn") or {}).get("crew") or {}).get("wordings"):
+        s += f" Her six specialists: {six['together']:.0%} right together on wordings they'd never seen, {max(six['alone'].values()):.0%} for the best one alone."
     return s
 
 

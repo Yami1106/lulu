@@ -28,17 +28,24 @@ SCAN_JS = r"""
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const shown = el => { if (!el || !el.getClientRects().length) return false;
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; };
+  // Could a person looking at the page see this box, or anything that stands for it (its label, its shell)?
+  const drawn = el => { if (!shown(el)) return false; const r = el.getBoundingClientRect(); let o = 1;
+    if (r.width < 2 || r.height < 2 || r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false;
+    for (let p = el; p; p = p.parentElement || p.getRootNode().host) { const s = getComputedStyle(p); o *= +s.opacity; if (o < .05) return false;
+      const q = p.getBoundingClientRect(); if (p !== el && (q.width < 2 || q.height < 2) && s.overflow !== 'visible') return false; }
+    return true; };
   const byId = (el, ids) => (ids || '').split(/\s+/).map(i => i && el.getRootNode().getElementById?.(i))
     .filter(Boolean).map(e => clean(e.innerText || e.textContent)).join(' ');
   const CONTROL = 'input,select,textarea,button,[role=combobox],[role=radio],[role=checkbox],[role=listbox],[role=option]';
   const textOf = el => {                                       // the text a person sees: not controls, nor text hidden with display:none
-    const seen = !el.checkVisibility || el.checkVisibility(), parts = [];
+    const seen = !el.checkVisibility || el.checkVisibility(), parts = []; let block = null;
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const p = n.parentElement; if (!p) continue;
       const c = p.closest(CONTROL + ',script,style'); if (c && c !== el && el.contains(c)) continue;
       if (seen && p.checkVisibility && !p.checkVisibility()) continue;
-      parts.push(n.nodeValue);
+      let k = p; while (k !== el && k.parentElement && /^(inline|contents)$/.test(getComputedStyle(k).display)) k = k.parentElement;
+      parts.push((block && k !== block ? ' ' : '') + n.nodeValue); block = k;      // two paragraphs are two words, "Fir<b>st</b>" is one
     }
     return clean(parts.join(''));
   };
@@ -128,6 +135,14 @@ SCAN_JS = r"""
       push(mates, 'choice', groupLabel(mates), { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
     }
   }
+  // Toggle buttons with other choices ("Male / Female / Decline"): a named group of buttons that can be pressed
+  for (const g of all(document, '[role=group],[role=toolbar],fieldset')) {
+    const mates = [...g.querySelectorAll('button[aria-pressed],[role=button][aria-pressed]')].filter(b => shown(b) && usable(b) && clean(b.innerText));
+    if (mates.length < 2 || mates.length > 40 || mates.some(b => seen.has(b)) || g.querySelector('input:not([type=hidden]),select,textarea')) continue;
+    const q = groupLabel(mates); if (!q) continue;
+    const on = mates.find(m => m.getAttribute('aria-pressed') === 'true');
+    push(mates, 'choice', q, { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
+  }
   const radios = all(document, 'input[type=radio],[role=radio]').filter(e => usable(e) && labelShown(e));
   const groups = new Map();
   for (const r of radios) { const g = r.closest('[role=radiogroup]'); const k = r.name || g || r.closest('fieldset') || r.parentElement; groups.set(k, [...(groups.get(k) || []), r]); }
@@ -180,8 +195,10 @@ SCAN_JS = r"""
       if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
       push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
     }
+    const lb = el.id && el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const unseen = type !== 'password' && !drawn(el) && !(lb && drawn(lb)) && !(el.closest('label') && drawn(el.closest('label')));
     const kind = { password: 'password', email: 'email', tel: 'tel', url: 'url', number: 'number', date: 'date', month: 'month', textarea: 'textarea' }[type] || (el.isContentEditable ? 'textarea' : 'text');
-    push([el], kind, label, { value: kind === 'password' ? (el.value ? '(set)' : '') : (el.value ?? clean(el.innerText)) || '' });
+    push([el], kind, label, { ...(unseen ? { unseen } : {}), value: kind === 'password' ? (el.value ? '(set)' : '') : (el.value ?? clean(el.innerText)) || '' });
   }
   const order = new Map(all(document, '[data-lulu]').map((e, i) => [e.getAttribute('data-lulu').replace(/-\d+$/, m => /^.*-\d+-\d+$/.test(e.getAttribute('data-lulu')) ? '' : m), i]));
   const sorted = out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
@@ -211,7 +228,7 @@ BUTTONS_JS = r"""
 DOES = [   # first match wins
     ("social", r"\b(google|linkedin|facebook|apple|microsoft|indeed|github|seek)\b"),
     ("back", r"^(back|previous|cancel|close|save (for|and finish) later|delete|remove|withdraw|discard)\b"),
-    ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b"),
+    ("submit", r"^(submit|send)( my| your| the| this)?( job)?( application| now)?$|\bsubmit (my |your |the |this )?application|^(finish|complete)( (my|your|the))? application|^submit\b|^finish$"),
     ("create", r"^(create|register|sign ?up)\b.*|\bcreate (an |your )?account\b|^join\b"),
     ("sign_in", r"^(sign|log) ?in\b"),
     ("apply", r"^(continue|resume|finish) (my |your |the )?(job )?application$"),   # Workday's draft: "Continue Application"
@@ -482,6 +499,7 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
     loc.click(timeout=4000)
     opts = _wait_options(page, f, 1.0, unlike=stale or None)
     i = choose(val, [t for t, _ in opts]) if opts else None
+    offered = bool(opts)                                    # it has a list of its own: free text won't stick
     if i is None and f.get("typing"):                       # search as you type: full, then shorter
         for q in dict.fromkeys([val, val.replace("&", "and"), val.split(",")[0], val.split(" (")[0].split()[0] if val.split() else val]):
             loc.fill("", timeout=2000)
@@ -491,7 +509,7 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
             opts = _wait_options(page, f, 1.2, unlike=before)
             if not opts:                                        # Workday searches when Enter is pressed
                 loc.press("Enter")
-                opts = _wait_options(page, f, 5.0, unlike=before)
+                opts = _wait_options(page, f, 0.6 if offered else 5.0, unlike=before)
                 now = next((x for x in read(page) if x["id"] == f["id"]), None) if not opts else None
                 if now and now["value"] and choose(val, [now["value"]]) is not None:
                     return ""                                   # one result: Workday chose it on Enter
@@ -502,9 +520,12 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
                 break
     if i is None:
         page.keyboard.press("Escape")
-        if f.get("typing") and not opts:                      # free text allowed (a school not in the list)
+        if f.get("typing") and not opts and offered:
+            loc.fill("", timeout=2000)
+        elif f.get("typing") and not opts:                    # free text allowed (a school not in the list)
             loc.fill(val, timeout=2000)
             loc.blur()
+            page.wait_for_timeout(300)                          # some lists wipe what isn't theirs a moment later
             return "" if loc.input_value() == val else f"nothing in the list matches '{val}'"
         return f"nothing in the list matches '{val}'"
     text, target = opts[i]

@@ -12,6 +12,7 @@
   lulu cal "text"           add events you describe to your calendar (Outlook once connected)
   lulu outlook connect      sign in to Outlook once (Microsoft's page), so Lulu can manage the calendar
   lulu outlook status | disconnect
+  lulu crew                 how her six specialists are doing, and what they learned
   lulu check                which common job form questions your profile can't answer yet
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
@@ -115,6 +116,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "gym":
         from . import formgym
         formgym.main(rest)
+    elif cmd == "crew":
+        from . import crew
+        print(crew.report())
     elif cmd == "check":
         from . import profilecheck
         profilecheck.main(rest)

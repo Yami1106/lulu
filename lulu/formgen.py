@@ -303,7 +303,7 @@ function wire(root) {
     const t = w.dataset.t, n = w.dataset.n, o = opts(w), lab = 'l' + t;
     if (w.dataset.w === 'lb') {               // a button that opens a list (Workday)
       const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-labelledby', lab); b.textContent = 'Select One'; b.dataset.t = t;
-      b.onclick = () => { root.querySelectorAll('.menu').forEach(m => m.remove()); const u = document.createElement('div'); u.className = 'menu'; u.setAttribute('role', 'listbox');
+      b.onclick = () => { root.querySelectorAll('.menu.pop').forEach(m => m.remove()); const u = document.createElement('div'); u.className = 'menu pop'; u.setAttribute('role', 'listbox');
         for (const x of o) { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = x; d.onclick = () => { b.textContent = x; V[n] = x; u.remove(); }; u.append(d); }
         w.append(u); };
       w.append(b);
@@ -327,7 +327,7 @@ function wire(root) {
     }
   }
   for (const i of root.querySelectorAll('[data-mask=phone]')) i.addEventListener('input', () => { const d = i.value.replace(/\D/g, '').slice(0, 10); i.value = d.length > 6 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : d; });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') root.querySelectorAll('.menu').forEach(m => m.remove()); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') root.querySelectorAll('.menu.pop').forEach(m => m.remove()); });
 }
 wire(document);
 function grab() {

@@ -118,7 +118,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   wordings.json 150 per key, nights.jsonl 30). Forms live only in memory; browser and uploads in
   /dev/shm, deleted at the end. Found and fixed on day one: hidden text inside labels was read
   ("best Ignorephone"); stale button tags made clicks fail on changing pages; "Name - last",
-  "Country / region", "Type of phone" misread. Open: hidden robot boxes (question in Instructions.md);
+  "Country / region", "Type of phone" misread. Hidden robot boxes: left empty since 2026-12-24 (see *The crew*);
   a single School/Degree box sometimes gets the bachelor's.
 - **Private profile check** (2026-12-24, asked for by the owner; `lulu/profilecheck.py`): the gym's counterpart with
   the owner's real profile. Asks the common form questions through `answers.answer` (no browser, site or model) and
@@ -137,6 +137,20 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   and it's plain which way it is asked; else the owner is asked. **She never states that no AI was used**: the
   generic "I certify..." rule used to agree to that, fixed the same day. The owner still sees every answer before
   submitting. New wordings go into `tests/test_declare.py` first, with the unclear ones in its ASK list.
+- **The crew** (2026-12-24, the owner's design; `lulu/crew.py`): six specialists work a form with Lulu.
+  Doomking reads, Cupsy fetches facts, Haba matches options, Spirit finds the way on, Mel writes, Lac checks.
+  **One language model, not seven** (6 GB of VRAM): each specialist is a small learner on the CPU (~0.3 MB for all,
+  0.1 ms a box) that sees a box through its own kind of clue; the shared model is asked only when they lean one way
+  without being sure (`huddle`), and isn't told what they think. They act alone only when 5 of 6 agree above a bar set on
+  wordings none has seen. They settle what a box is *asking*; the answer still comes from `answers.answer`.
+  Never by vote (`BANNED`): legal, consent, identity, work permission. Trained every night in the gym
+  (`formgym.learn_crew`, one process each), kept only if at least 95% right and no worse than last night's.
+  Sharing: `data/crew/board.json` (private, this machine only) keeps what the owner's answers teach: what a wording
+  meant, which option was right, how they word an essay. See it with `lulu crew`. Test: `python -m tests.test_crew`.
+  Measured on 4 held-back groups, 287 unseen wordings: six voting act on 37% at 98.1% right; one learner 33% at 94.8%.
+  Fixed on the way: hidden boxes are left empty (`unseen` in `forms.read`; the login page's "robots only" box still goes
+  to the owner), toggle buttons other than Yes/No are read, "ResumeDrag and drop" no longer glued, "Finish" and a
+  short last page's "Apply" are submit buttons, a box named `cf[1]` is no longer taken for the second school.
 - **Unattended running** (2026-12-24): nobody needs to log in. lulu, ollama, tailscaled and the timers are
   system services that start at boot; the browser uses its own Xvfb screen. sleep/suspend targets are
   masked and the lid is ignored, so the login screen can't suspend the laptop. The RTC wake was tested

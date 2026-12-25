@@ -54,6 +54,17 @@ def recall(url: str, buttons: list[dict], skip: set[str] = frozenset()) -> dict 
     return None
 
 
+def elsewhere(url: str, buttons: list[dict], skip: set[str] = frozenset()) -> dict | None:
+    """Spirit's shared experience: a wording that moved applications on at other sites (most sites first)."""
+    n: dict[str, int] = {}
+    for h, ways in (store.load(KEY) or {}).items():
+        if h != host(url):
+            for t in {_n(w["text"]) for w in ways}:
+                n[t] = n.get(t, 0) + 1
+    hit = [b for b in buttons if usable(b, url) and _n(b["text"]) not in skip and n.get(_n(b["text"]))]
+    return {**max(hit, key=lambda b: n[_n(b["text"])]), "way": "elsewhere"} if hit else None
+
+
 def learn(url: str, text: str, by: str) -> None:
     """This button moved the application on at this site."""
     if not text or len(text) > 60 or not usable({"text": text, "does": _does(text)}):

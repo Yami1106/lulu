@@ -141,12 +141,12 @@ def test_workday_bits():
     assert forms.picked({"kind": "combo", "label": "X", "help": "Pick one", "value": "", "error": ""})["value"] == ""
     from lulu import apply, answers
     app = apply.Application.__new__(apply.Application)
-    app.coded, app.answered, app.phone_ways, app.left, app.filled = True, {}, set(), [], {}
+    app.coded, app.answered, app.phone_ways, app.left, app.filled, app.placed = True, {}, set(), [], {}, {}
     app.context = lambda: {}
     put = []
     app.put = lambda f, v, why: put.append(v) or ""
     with mock.patch.object(answers, "answer", return_value=answers.Answer("+1 (508) 555-0100", "profile", "phone")):
-        app.one({"label": "Phone Number", "kind": "tel", "error": "", "value": "", "required": True}, {}, [])
+        app.one({"label": "Phone Number", "section": "", "name": "phone", "kind": "tel", "error": "", "value": "", "required": True}, {}, [])
     assert put == ["5085550100"], put
     assert answers.choose("Computer Science & Engineering", ["Computer Engineering", "Computer Science", "Computer Science and Engineering"]) == 2
     assert answers.choose("Bachelor's", ["BTECH", "Masters", "Bachelors"]) == 2

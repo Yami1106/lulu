@@ -24,7 +24,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import accounts, answers as facts, confidential, display, forms, llm, printing, store, takeover, ui, ways
+from . import accounts, answers as facts, confidential, crew, display, forms, llm, printing, store, takeover, ui, ways
 from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
@@ -145,8 +145,11 @@ def _cover_letter_pdf(text: str, plan: Plan) -> Path:
 
 # ---------------------------------------------------------------- open questions and suggestions
 def draft_answer(question: str, plan: Plan, posting: str, limit: int = 0) -> str:
-    """A first draft for "Why us?" / "Describe a project", from true facts only. The owner edits it."""
+    """Mel's first draft for "Why us?" / "Describe a project", from true facts only. The owner edits it,
+    and Mel starts from that wording the next time something similar is asked."""
     from . import purpose
+    before = crew.essay_like(question)
+    mine = f"\n<owner_earlier_answer note=\"to a similar question, maybe for another company: keep the voice, don't carry over names or claims about that company\">\n{before}\n</owner_earlier_answer>" if before else ""
     try:
         text = llm.ask_json("apply", f"""Answer this job application question for the owner, in first person.
 <question>{question}</question>
@@ -154,7 +157,7 @@ def draft_answer(question: str, plan: Plan, posting: str, limit: int = 0) -> str
 <posting>{posting[:3000]}</posting>
 <true_facts>
 {purpose.owner_facts()}
-</true_facts>
+</true_facts>{mine}
 Answer the question directly in 60 to 120 words, plain and specific. Use only the true facts: never invent
 experience, numbers, or feelings about products not in the posting. If the facts don't cover what is asked,
 return an empty answer.""", Draft, effort="medium", private=True, max_tokens=1500).answer.strip()
@@ -162,7 +165,7 @@ return an empty answer.""", Draft, effort="medium", private=True, max_tokens=150
         return ""
     if confidential.is_confidential(text):
         return ""
-    known = set(re.findall(r"\d+(?:\.\d+)?", purpose.owner_facts() + question + posting))
+    known = set(re.findall(r"\d+(?:\.\d+)?", purpose.owner_facts() + question + posting + before))
     if any(n not in known for n in re.findall(r"\d+(?:\.\d+)?", text)):
         text = " ".join(s for s in re.split(r"(?<=[.!?])\s+", text) if all(n in known for n in re.findall(r"\d+(?:\.\d+)?", s)))
     if limit and len(text) > limit:
@@ -180,6 +183,7 @@ class Application:
         self.resume: Path | None = None
         self.cover: Path | None = None
         self.answered: dict[str, object] = {}          # this form's owner answers, by question
+        self.placed: dict[str, tuple] = {}              # this page's answers, for Lac's re-read
         self.login_tried: set[str] = set()
         self.logged_in: set[str] = set()
         self.added: dict[str, int] = {}
@@ -368,7 +372,7 @@ class Application:
         if f["kind"] != "file":
             confidential.assert_clean(shown, "A form answer")
         label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
-        self.aim(f["frame"], f'[data-lulu="{f["id"]}"],[data-lulu="{f["id"]}-0"]', f"{'Uploading' if f['kind'] == 'file' else 'Filling'}: {label}")
+        self.aim(f["frame"], f'[data-lulu="{f["id"]}"],[data-lulu="{f["id"]}-0"]', f"{self.who(f)} {'uploads' if f['kind'] == 'file' else 'fills'}: {label}")
         bad = forms.fill(self.page, f, value, facts.choose)
         self.watch()                                              # the value appearing
         if not bad:
@@ -379,8 +383,24 @@ class Application:
                        "why": why, "file": f["kind"] == "file"})
         return bad
 
+    @staticmethod
+    def who(f: dict) -> str:
+        """Whose job this box is."""
+        return "Mel" if f["kind"] == "textarea" else "Haba" if f["options"] or f["kind"] in ("combo", "check") else "Cupsy"
+
+    def recheck(self) -> None:
+        """Lac's last read: sites that parse the resume rewrite boxes after they were filled. Put back what changed, once."""
+        now = {self.name(f): f for f in forms.read(self.page)}
+        for n, (value, why) in list(self.placed.items()):
+            f = now.get(n)
+            if f and not f["error"] and not f.get("unseen") and not facts.same_answer(value, f["value"]) and forms._bare(f["value"]) != forms._bare(value):
+                self.show(f"Lac: '{facts.norm(f['label'])[:40]}' changed on the page, putting it back")
+                self.put(f, value, why)
+        self.placed.clear()
+
     def fill_page(self) -> None:
         F, asks, tried = facts.facts(), [], set()
+        self.placed.clear()
         fields = forms.read(self.page)
         up = [f for f in fields if f["kind"] == "file" and facts.key_of(f) == "resume" and not f["value"]]
         if not up and len(files := [f for f in fields if f["kind"] == "file"]) == 1 and facts.key_of(files[0]) == "file" and files[0]["required"]:
@@ -408,8 +428,9 @@ class Application:
                     self.one(f, F, fresh)
             if fresh:
                 self.ask_owner(fresh)
-        self.page.wait_for_timeout(200)                          # last look: is anything required still empty?
-        empty = [f for f in forms.read(self.page) if f["required"] and not f["value"] and f["kind"] not in ("password",)
+        self.page.wait_for_timeout(200)
+        self.recheck()                                           # last look: is anything required still empty?
+        empty = [f for f in forms.read(self.page) if f["required"] and not f["value"] and f["kind"] not in ("password",) and not f.get("unseen")
                  and not any(facts.norm(f["label"])[:100] in x for x in self.left)]
         if empty:
             self.ask_owner([(f, f"still empty on the page{': ' + f['error'] if f['error'] else ''}") for f in empty])
@@ -424,7 +445,18 @@ class Application:
             if not f["value"]:
                 self.put(f, said, "you")
             return
+        if f.get("unseen"):                                      # no person can see it: left empty (Lac)
+            return
         a = facts.answer(f, F, self.context())
+        if (a is None or a is facts.ASK) and f["required"] and not f["value"] and f["kind"] != "textarea" and not facts.key_of(f):
+            k, for_it = crew.huddle(f, F)                        # no rule, and the six only lean: Lulu reads it too
+            if k:
+                b = facts.answer({**f, "_key": k}, F, self.context())
+                if isinstance(b, facts.Answer):
+                    a = facts.Answer(b.value, f"{b.why}; {', '.join(for_it)} and Lulu agreed what it asks", b.key)
+        if isinstance(a, facts.Answer) and (no := crew.misfit(f, a.value)):
+            asks.append((f, f"Lac stopped an answer: {no}"))
+            return
         if a is facts.SKIP:
             if f["required"] and not f["value"]:
                 asks.append((f, "the form requires it"))
@@ -449,6 +481,12 @@ class Application:
                 self.filled.setdefault(f"{f['section']}|{f['label']}|", (facts.norm(f["label"])[:140], f["value"][:200], "already on the page"))
                 return
             bad = self.put(f, a.value, a.why)
+            if bad and f["kind"] == "combo" and (opts := forms.options_of(self.page, f)):      # Haba: now that the list is open to read, answer from it
+                again = facts.answer({**f, "options": opts}, F, self.context())
+                if isinstance(again, facts.Answer):
+                    a, bad = again, self.put(f, again.value, again.why)
+            if not bad and isinstance(a.value, str) and f["kind"] in ("text", "email", "tel", "url", "number", "select"):
+                self.placed[self.name(f)] = (a.value, a.why)
             if bad and f["required"]:
                 asks.append((f, bad))
             elif bad:
@@ -544,6 +582,10 @@ class Application:
                 self.answered[facts.norm(f["label"])] = v
                 if isinstance(v, str):
                     facts.remember(f, v)
+                    try:
+                        crew.heard({**f, "options": c["options"] or f["options"]}, k, v, facts.facts(), essay=c["kind"] == "long")
+                    except Exception:                            # a lesson lost, never the application
+                        pass
         self.left += blank
 
     @staticmethod
@@ -641,8 +683,9 @@ class Application:
         tried = self.ways_tried.setdefault(here, set())
         btns = forms.buttons(self.page)
         w = ways.recall(self.page.url, btns, tried)
+        w = w or ways.elsewhere(self.page.url, btns, tried)      # Spirit: what worked at other companies
         if not w:
-            self.show("Working out how to go on")
+            self.show("Spirit is working out how to go on")
             w = ways.guess(self.page.url, self.text(), btns, fields, tried)
         if w:
             tried.add(ways._n(w["text"]))
@@ -650,7 +693,7 @@ class Application:
 
     def go_learning(self, w: dict) -> None:
         was, url = self.mark(), self.page.url
-        self.show(f"Going on: {w['text'][:40]} ({'learned on this site' if w['way'] == 'remembered' else 'worked out from the page'})", picture=False)
+        self.show(f"Going on: {w['text'][:40]} ({ {'remembered': 'learned on this site', 'elsewhere': 'Spirit saw it work at other companies'}.get(w['way'], 'worked out from the page') })", picture=False)
         self.go(w)
         if self.mark() != was and ways.host(self.page.url) == ways.host(url):   # moved on, still on the site: learned
             ways.learn(url, w["text"], "Lulu")
@@ -665,7 +708,12 @@ class Application:
         hit = [b for b in bs if b["does"] == "apply"]
         if hit and len(real) >= 3:                                # a form whose send button just says "Apply"
             inside = [b for b in hit if b["submit"] and not b["link"]]
-            return {**inside[-1], "does": "submit"} if inside else None
+            if inside:
+                return {**inside[-1], "does": "submit"}
+            if not self.filled:
+                return None
+        if hit and real and self.filled and (last := [b for b in hit if not b["link"]]):      # a short last page after others were filled
+            return {**last[-1], "does": "submit"}
         if hit:
             order = ("manual", "apply for", "apply now", "apply")
             return sorted(hit, key=lambda b: next((i for i, w in enumerate(order) if w in b["text"].lower()), 9))[0]
@@ -760,7 +808,7 @@ class Application:
             if self.captcha() and not forms.read(self.page):
                 self.person("the site shows a CAPTCHA, which only you can do")
             fields = forms.read(self.page)
-            if any(PEOPLE_ONLY.search(f["label"]) for f in fields):   # not hers to fill, and not to be dodged either
+            if any(PEOPLE_ONLY.search(f["label"]) and (not f.get("unseen") or self.login_page(fields)) for f in fields):   # not hers to fill, and not to be dodged either
                 login = self.login_page(fields)
                 what = ("sign in or create your account. Its sign-in form has a box marked 'for robots only', so it is meant to be "
                         "filled by a person and Lulu doesn't type into it. Sign in once here: this browser stays signed in, so her next "

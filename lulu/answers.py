@@ -135,6 +135,8 @@ def norm(s: str) -> str:
 
 def key_of(f: dict) -> str:
     """What a field is asking for, or "" when no rule knows."""
+    if f.get("_key"):                                   # settled in the crew's huddle
+        return f["_key"]
     label = norm(f.get("label", ""))
     if f.get("kind") == "file":
         order = [("cover_letter", RULES), ("transcript", RULES), ("statement", RULES), ("lor", RULES), ("resume", RULES), ("degree_file", RULES)]
@@ -159,9 +161,9 @@ def key_of(f: dict) -> str:
         return ""
     if not first and len(label) < 4 and f.get("placeholder"):
         first = next((k for k, rx in RULES if rx.search(norm(f["placeholder"]))), "")
-    if not first:                                       # a wording no rule knows: what nightly practice taught (lulu/fieldnet.py)
-        from . import fieldnet
-        first = fieldnet.key(f)
+    if not first:                                       # a wording no rule knows: what practice and the owner taught the crew (lulu/crew.py)
+        from . import crew
+        first = crew.key(f)
     return first
 
 
@@ -360,7 +362,9 @@ _WHICH = re.compile(r"\b(\d)\b")
 
 def _entry(f: dict, items: list[dict]) -> dict | None:
     """Which job/school a repeated block is about ("Education 2" -> the second)."""
-    m = _WHICH.search(f.get("section") or "") or re.search(r"[-_\[](\d)[-_\]]", f.get("name") or "")
+    named = re.search(r"edu|school|degree|experience|employ|job|work|history", f"{f.get('section')} {f.get('name')}", re.I)      # "cf[1]" alone is only a box's number
+    m = _WHICH.search(f.get("section") or "") if named else None
+    m = m or (re.search(r"[-_\[](\d)[-_\]]", f.get("name") or "") if named else None)
     i = (int(m.group(1)) - (1 if _WHICH.search(f.get("section") or "") else 0)) if m else 0
     return items[i] if 0 <= i < len(items) else None
 
@@ -426,6 +430,8 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
     ctx, k, lab, kind = ctx or {}, key_of(f), norm(f["label"]), f["kind"]
     opts, req = f.get("options") or [], f.get("required")
     mem = _mem()
+    if f.get("unseen") or not req and re.search(r"\bleave (this |it )?(field |box )?(blank|empty)\W*$|\bdo not fill (this|it) ?(in|out)?\W*$", lab, re.I):
+        return SKIP                                             # Lac: no person sees this box, or it says to leave it (the owner's decision, 2026-12-24)
 
     def give(v, why="profile"):
         if v is SKIP:
@@ -433,6 +439,9 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         if v in (None, ""):
             return ASK if req else SKIP
         if opts and kind != "check" and choose(str(v), opts) is None:
+            from . import crew
+            if (o := crew.picked(k, F.get(k), opts)):            # Haba: what the owner chose for this before
+                return Answer(o, "you chose this before", k)
             return None if k not in OWNER_ONCE and k not in ("authorized", "sponsor", "citizen", "clearance") else ASK
         return Answer(v, why, k)
 
@@ -471,6 +480,8 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         e = _entry(f, edu) or (edu[0] if edu else None)
         if re.search(r"undergrad|bachelor", lab, re.I):
             e = next((x for x in edu if x["level"] == "Bachelor's"), e)
+        elif re.search(r"\b(expected|anticipated|will you|do you expect)\b", lab, re.I):
+            e = next((x for x in edu if x["current"]), e)
         if not e:
             return ASK if req else SKIP
         if k == "grad_date":
@@ -478,7 +489,7 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
                 return give(as_date(e["end"], {**f, "kind": "text", "label": "", "placeholder": ""}))
             return give(as_date(e["end"], f))
         if k == "degree":
-            return give(e["level"] if opts or kind == "combo" else e["degree"])
+            return give(e["level"] if opts or kind == "combo" or re.search(r"\b(level|type)\b", lab, re.I) else e["degree"])
         return give(e[k])
     if k == "grad_year":
         return give(re.sub(r"\D+", "", edu[0]["end"])) if edu else ASK

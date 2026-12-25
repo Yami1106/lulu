@@ -1,0 +1,380 @@
+"""Lulu's crew: six specialists who work a form with her, compare notes, and learn from each other.
+
+Each has one job on a real form, and one way of looking at a box nobody has a rule for:
+  Doomking  reads:    finds every box and what its wording asks           (looks at: the words)
+  Cupsy     facts:    fetches the owner's true answer                     (the box's type and technical name)
+  Haba      choices:  matches an answer to the options on offer           (the options)
+  Spirit    the way:  finds the button that moves the form on             (where the box sits, its hints)
+  Mel       writing:  drafts open questions in the owner's words          (pieces of words, so odd spellings too)
+  Lac       checking: hidden boxes, answers that don't fit, final re-read (the most similar wording ever seen)
+Lulu decides: she hears all six, acts when they agree, and asks the owner when they don't.
+
+Why it is built this way (server: 6 GB of graphics memory). Six language models don't fit and would only
+be six copies of the same opinion. So there is ONE language model, Lulu's, used one question at a time,
+and each specialist is a small learner of its own in ordinary memory: all six answer in about a
+millisecond and train side by side on the processor at night, on the same forms as Lulu.
+
+How they learn from each other:
+  - at night (formgym.learn): each trains on the same practice boxes through its own view; then they are
+    heard together on wordings none of them has seen. That gives each one's trust, and how strong an
+    agreement must be before it counts. Kept only if it beats last night's crew.
+  - on real forms: what the owner answers goes on a shared board all of them read first (what a wording
+    meant, which option was right for a fact, how the owner words an essay), so one lesson serves all.
+
+They only settle what a box is ASKING. The answer still comes from answers.answer, so facts are never
+guessed, and what a wording means is never voted on for BANNED: legal, consent and identity questions.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import time
+import zlib
+from collections import Counter, defaultdict
+
+from .config import DATA
+
+FILE = DATA / "formgym" / "crew.json"          # what practice taught them (made-up applicant only)
+BOARD = DATA / "crew" / "board.json"           # what real forms taught them: private, stays on this machine
+
+JOBS = {"Doomking": "reading", "Cupsy": "facts", "Haba": "choices", "Spirit": "finding the way", "Mel": "writing", "Lac": "checking"}
+VIEWS = {"Doomking": ("w:", "b:", "w0", "wn"), "Cupsy": ("n:", "a:", "k:", "w:"), "Haba": ("o:", "k:", "w:"), "Spirit": ("s:", "h:", "p:", "w:", "b:"), "Mel": ("c:",)}
+BANNED = {"never", "noncompete", "export", "relatives", "code", "birth", "consent", "signature", "authorized", "sponsor", "no_sponsor", "citizen", "clearance",
+          "marketing", "decoy", "open", "none", "", "file", "followup"}
+AGREE = 5                                      # at least this many of the six, whatever the score says
+_cache: dict = {"at": 0.0, "crew": None}
+
+
+def _label(f: dict) -> str:
+    from .answers import norm
+    return norm(f.get("label") or f.get("placeholder") or "").lower().strip(" ?.!")
+
+
+def _toks(s: str) -> frozenset:
+    return frozenset(re.findall(r"[a-z0-9]+", s))
+
+
+class Similar:
+    """Lac's view: the known wording that shares the most telling words."""
+
+    def __init__(self, known: list[list[str]]):
+        self.known = known
+        self.sets = [(_toks(w), k) for w, k in known]
+        df = Counter(t for s, _ in self.sets for t in s)
+        n = len(self.sets) + 1
+        self.idf = {t: math.log(1 + n / (1 + c)) for t, c in df.items()}
+        self.other = math.log(1 + n)
+        self.by = defaultdict(list)
+        for i, (s, _) in enumerate(self.sets):
+            for t in s:
+                self.by[t].append(i)
+        self.norm = [math.sqrt(sum(self.idf[t] for t in s)) or 1 for s, _ in self.sets]
+
+    def guess(self, f: dict) -> tuple[str, float]:
+        t = _toks(_label(f))
+        me = math.sqrt(sum(self.idf.get(x, self.other) for x in t)) or 1
+        hit: dict = defaultdict(float)
+        for x in t:
+            for i in self.by.get(x, ()):
+                hit[i] += self.idf[x]
+        best: dict = defaultdict(float)
+        for i, v in hit.items():
+            k = self.sets[i][1]
+            best[k] = max(best[k], v / (me * self.norm[i]))
+        top = sorted(best.items(), key=lambda kv: -kv[1])[:2]
+        return (top[0][0], top[0][1] - (top[1][1] if len(top) > 1 else 0.0)) if top else ("", 0.0)
+
+
+def _view(name: str, feats: list[str]) -> list[str]:
+    return [x for x in feats if x.startswith(VIEWS[name])]
+
+
+def _solo(args) -> tuple[str, dict]:
+    """One specialist's night of training, in a process of its own."""
+    from . import fieldnet
+    name, rows = args
+    keep, fieldnet_features = VIEWS[name], fieldnet.features
+    fieldnet.features = lambda f: [x for x in fieldnet_features(f) if x.startswith(keep)]
+    try:
+        return name, fieldnet.train(rows, epochs=5).w
+    finally:
+        fieldnet.features = fieldnet_features
+
+
+class Crew:
+    def __init__(self, nets: dict, known: list, trust: dict | None = None, cut: float = 1e9, maybe: float = 1e9, meta: dict | None = None):
+        from . import fieldnet
+        self.nets = {n: fieldnet.Net(w) for n, w in nets.items()}
+        self.similar, self.trust, self.cut, self.maybe, self.meta = Similar(known), trust or {}, cut, maybe, meta or {}
+
+    def says(self, f: dict) -> dict[str, tuple[str, float]]:
+        """What each of the six thinks the box asks for, and how sure it is."""
+        from . import fieldnet
+        feats, out = fieldnet.features(f), {}
+        for n, net in self.nets.items():
+            top = sorted(net.scores(_view(n, feats)).items(), key=lambda kv: -kv[1])[:2]
+            out[n] = (top[0][0], top[0][1] - (top[1][1] if len(top) > 1 else 0.0)) if top else ("", 0.0)
+        out["Lac"] = self.similar.guess(f)
+        return out
+
+    def weigh(self, says: dict) -> list[tuple[str, float, list[str]]]:
+        """The candidates, best first: (key, lead over the next, who is for it)."""
+        votes, who = defaultdict(float), defaultdict(list)
+        for n, (k, m) in says.items():
+            if not k:
+                continue
+            t = self.trust.get(n) or {"mid": 0.0, "hi": 0.6, "lo": 0.3}
+            p = min(.98, max(.05, t["hi"] if m >= t["mid"] else t["lo"]))
+            votes[k] += max(0.0, math.log(p / (1 - p) * 30))
+            who[k].append(n)
+        s = sorted(votes.items(), key=lambda kv: -kv[1])
+        return [(k, v - (s[i + 1][1] if i + 1 < len(s) else 0.0), who[k]) for i, (k, v) in enumerate(s)]
+
+    # -- learning how far to trust each other, on wordings none has seen
+    def calibrate(self, rows: list[tuple[dict, str]], want: float = 0.98) -> dict:
+        """rows: unseen boxes. Counted by distinct wording: 50 boxes with one wording are one lesson."""
+        uniq = {(_label(f), k): (f, k) for f, k in rows}
+        seen = [(self.says(f), k, zlib.crc32(_label(f).encode()) % 2) for f, k in uniq.values()]
+
+        def trust(part):
+            out = {}
+            for n in JOBS:
+                ms = sorted(s[n][1] for s, _, _ in part)
+                mid = ms[len(ms) // 2] if ms else 0.0
+                hi, lo = [s[n][0] == k for s, k, _ in part if s[n][1] >= mid], [s[n][0] == k for s, k, _ in part if s[n][1] < mid]
+                out[n] = {"mid": mid, "hi": round((sum(hi) + 1) / (len(hi) + 2), 3), "lo": round((sum(lo) + 1) / (len(lo) + 2), 3)}
+            return out
+
+        def scored(part):
+            out = []
+            for s, k, _ in part:
+                c = self.weigh(s)
+                out.append((c[0][1] if c and len(c[0][2]) >= AGREE else -1.0, bool(c) and c[0][0] == k))
+            return sorted(out, key=lambda x: -x[0])
+
+        def cut(g, at):
+            best, ok = 1e9, 0
+            for i, (m, right) in enumerate(g, 1):
+                if m < 0:
+                    break
+                ok += right
+                if ok / i >= at and (i == len(g) or g[i][0] < m):      # never between two equal scores
+                    best = m
+            return best
+        # an honest exam: trust and the bar are set on one half, marked on the other, both ways round
+        said = right = total = 0
+        for a in (0, 1):
+            fit, exam = [r for r in seen if r[2] == a], [r for r in seen if r[2] != a]
+            self.trust = trust(fit)
+            bar = cut(scored(fit), want)
+            g = scored(exam)
+            said += sum(m >= bar for m, _ in g)
+            right += sum(ok for m, ok in g if m >= bar)
+            total += len(g)
+        self.trust = trust(seen)
+        g = scored(seen)
+        self.cut, self.maybe = cut(g, want), cut(g, 0.85)
+        return {"wordings": total, "answers_share": round(said / max(1, total), 4), "precision": round(right / said, 4) if said else 1.0,
+                "alone": {n: round(sum(s[n][0] == k for s, k, _ in seen) / max(1, len(seen)), 3) for n in JOBS},
+                "together": round(sum(ok for _, ok in g) / max(1, len(g)), 3)}
+
+
+def train(rows: list[tuple[dict, str]], unseen: list[tuple[dict, str]], workers: int = 4, most: int = 120_000) -> tuple[Crew, dict]:
+    """All six learn at once, each in its own process, then are heard together on `unseen`."""
+    import random
+    from concurrent.futures import ProcessPoolExecutor
+    rows = [(f, "none" if k in ("decoy", "open") else k) for f, k in rows]
+    known = sorted({(_label(f), k) for f, k in rows if _label(f)})
+    if len(rows) > most:
+        rows = random.Random(0).sample(rows, most)
+    with ProcessPoolExecutor(max_workers=max(1, min(workers, len(VIEWS)))) as ex:
+        nets = dict(ex.map(_solo, [(n, rows) for n in VIEWS]))
+    c = Crew(nets, [list(x) for x in known])
+    have = {w for w, _ in known}
+    fresh = [(f, "none" if k in ("decoy", "open") else k) for f, k in unseen if _label(f) not in have]
+    return c, c.calibrate(fresh)
+
+
+def save(c: Crew, meta: dict) -> None:
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"nets": {n: net.w for n, net in c.nets.items()}, "known": c.similar.known, "trust": c.trust, "cut": c.cut, "maybe": c.maybe, "meta": meta},
+                              separators=(",", ":")), encoding="utf-8")
+    tmp.replace(FILE)
+
+
+def load() -> Crew | None:
+    try:
+        at = FILE.stat().st_mtime
+    except OSError:
+        return None
+    if _cache["at"] != at:
+        try:
+            d = json.loads(FILE.read_text(encoding="utf-8"))
+            _cache.update(at=at, crew=Crew(d["nets"], d["known"], d["trust"], d["cut"], d["maybe"], d.get("meta")))
+        except (OSError, ValueError, KeyError, TypeError):
+            _cache.update(at=at, crew=None)
+    return _cache["crew"]
+
+
+# ---------------------------------------------------------------- the board they share
+def board() -> dict:
+    try:
+        b = json.loads(BOARD.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        b = {}
+    return {"means": b.get("means") or {}, "picks": b.get("picks") or {}, "essays": b.get("essays") or [], "notes": b.get("notes") or []}
+
+
+def _write(b: dict, who: str, note: str) -> None:
+    b["notes"] = (b["notes"] + [{"at": time.strftime("%Y-%m-%d %H:%M"), "who": who, "note": note[:160]}])[-200:]
+    b["means"] = dict(list(b["means"].items())[-2000:])
+    b["essays"] = b["essays"][-100:]
+    BOARD.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BOARD.with_suffix(".tmp")
+    tmp.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(BOARD)
+
+
+def _hash(v) -> str:
+    return hashlib.sha256(str(v).strip().lower().encode()).hexdigest()[:16]
+
+
+def key(f: dict) -> str:
+    """What a box asks for when no rule knows: the board, then the six (what Lulu learned alone only until they have trained). "" = not sure."""
+    if (k := board()["means"].get(_label(f))) and k not in BANNED:
+        return k
+    if (c := load()):
+        s = c.weigh(c.says(f))
+        if s and s[0][1] >= c.cut and len(s[0][2]) >= AGREE:
+            return "" if s[0][0] in BANNED else s[0][0]
+        return ""
+    from . import fieldnet
+    k = fieldnet.key(f)
+    return "" if k in BANNED else k
+
+
+def huddle(f: dict, F: dict) -> tuple[str, list[str]]:
+    """They lean one way but aren't sure: Lulu reads the question herself, without being told what they
+    think. Returns (key, who agreed) only when her reading is theirs. One short question to the shared model."""
+    c = load()
+    s = c.weigh(c.says(f)) if c else []
+    if not s or s[0][0] in BANNED or s[0][1] < c.maybe or len(s[0][2]) < 3:
+        return "", []
+    from pydantic import BaseModel
+    from . import formgen, llm
+
+    class Reading(BaseModel):
+        number: int
+
+    cands = sorted({k for k, _, _ in s[:4] if k in formgen.WORDS})
+    if s[0][0] not in cands:
+        return "", []
+    listing = "\n".join(f"{i}. {formgen.WORDS[k][0].replace('{p}', '')} (also asked as: {'; '.join(w.replace('{p}', '') for w in formgen.WORDS[k][1:4])})" for i, k in enumerate(cands, 1))
+    opts = f"\nIts options: {', '.join(f['options'][:8])}" if f.get("options") else ""
+    try:
+        r = llm.ask_json("apply", f"""A job application form has a box labelled: "{f.get('label', '')[:300]}"{opts}
+It sits under: "{(f.get('section') or 'no heading')[:80]}"
+
+Which of these does the box ask for?
+{listing}
+0. none of these, or it can't be told
+
+Answer with the number.""", Reading, effort="low", max_tokens=200, private=True)
+    except Exception:
+        return "", []
+    ok = 0 < r.number <= len(cands) and cands[r.number - 1] == s[0][0]
+    return (s[0][0], s[0][2]) if ok else ("", [])
+
+
+# ---------------------------------------------------------------- Haba: options
+def picked(k: str, fact, options: list[str]) -> str:
+    """The option the owner chose for this same fact before, if it's offered again."""
+    if k in BANNED or not k or fact in (None, ""):
+        return ""
+    mine = board()["picks"].get(f"{k}|{_hash(fact)}") or []
+    low = {o.strip().lower(): o for o in options}
+    return next((low[o.lower()] for o in reversed(mine) if o.lower() in low), "")
+
+
+# ---------------------------------------------------------------- Mel: the owner's own words
+def essay_like(question: str) -> str:
+    """The owner's earlier answer to the most similar open question, or ""."""
+    t, best = _toks(question.lower()), (0.0, "")
+    for e in board()["essays"]:
+        o = _toks(e["q"].lower())
+        s = len(t & o) / max(1, len(t | o))
+        if s > best[0]:
+            best = (s, e["a"])
+    return best[1] if best[0] >= 0.34 else ""
+
+
+# ---------------------------------------------------------------- Lac: does it fit?
+def misfit(f: dict, value) -> str:
+    """Why this answer can't be right for this box, or ""."""
+    v, kind, lab = str(value or "").strip(), f.get("kind"), _label(f)
+    if not v or isinstance(value, list) or f.get("options"):
+        return ""
+    if kind == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", v):
+        return "that isn't an email address"
+    if kind == "url" and not re.match(r"(https?://)?[\w-]+(\.[\w-]+)+", v):
+        return "that isn't a web address"
+    if kind == "number" and not re.fullmatch(r"-?[\d,]*\.?\d+", v):
+        return "the box takes a number"
+    if kind == "tel" and len(re.sub(r"\D", "", v)) < 7:
+        return "that isn't a phone number"
+    if "@" in v and kind == "text" and re.search(r"\b(name|city|school|phone|address line|zip)\b", lab) and "mail" not in lab:
+        return "an email address in the wrong box"
+    return ""
+
+
+# ---------------------------------------------------------------- learning from the owner
+SIMPLE = ("first_name", "last_name", "full_name", "preferred_name", "email", "phone", "phone_type", "street", "street2", "city", "state", "zip", "country", "location", "linkedin",
+          "github", "portfolio", "visa_type", "citizenship", "veteran", "source", "languages", "skills")
+
+
+def heard(f: dict, k: str, value, F: dict, essay: bool = False) -> None:
+    """The owner answered a box: put on the board what that teaches the six."""
+    from . import answers, confidential
+    if not isinstance(value, str) or not value.strip() or f.get("kind") in ("password", "file", "check", "checks") or confidential.is_confidential(f"{f.get('label')} {value}"):
+        return
+    b, lab, opts = board(), _label(f), f.get("options") or []
+    if essay:
+        if len(value) > 60 and k not in BANNED - {""}:
+            b["essays"] = [e for e in b["essays"] if e["q"].lower() != lab] + [{"q": lab, "a": value[:3000]}]
+            _write(b, "Mel", f"kept how the owner answered: {lab}")
+        return
+    if k in BANNED - {""} or not lab or len(lab.split()) > 14:
+        return
+    if not k:
+        same = [x for x in SIMPLE if isinstance(F.get(x), str) and F[x] and answers.same_answer(F[x], value)]
+        if len(same) > 1 and (c := load()):                       # first and preferred name can be the same word: ask the six which
+            s = [x for x, _, _ in c.weigh(c.says(f)) if x in same]
+            same = s[:1]
+        if len(same) == 1:
+            b["means"][lab] = same[0]
+            _write(b, "Doomking", f"'{lab}' asks for: {same[0]}")
+        return
+    fact = F.get(k)
+    if opts and value in opts and k not in answers.VARIES and isinstance(fact, str) and fact and answers.choose(fact, opts) is None:
+        at = f"{k}|{_hash(fact)}"
+        b["picks"][at] = ([o for o in b["picks"].get(at, []) if o != value] + [value])[-20:]
+        _write(b, "Haba", f"for {k}, the owner picks: {value}")
+
+
+def report() -> str:
+    """How the six are doing (lulu crew)."""
+    c, b = load(), board()
+    m = (c.meta if c else {}) or {}
+    lines = []
+    if m:
+        lines.append(f"Last trained {m.get('night', '?')} on {m.get('rows', 0):,} practice boxes, then tested on {m.get('wordings', 0)} wordings none of them had seen:")
+        lines += [f"  {n:<9} {JOBS[n]:<16} {100 * m.get('alone', {}).get(n, 0):.0f}% right alone" for n in JOBS]
+        lines.append(f"  Together  {100 * m.get('together', 0):.0f}% right; sure enough to act on {100 * m.get('answers_share', 0):.0f}% of them, and right {100 * m.get('precision', 0):.1f}% of the time there")
+    else:
+        lines.append("The six haven't trained yet: they do at the next form practice (00:05), or now with `lulu gym`.")
+    lines.append(f"Learned from you on real forms: {len(b['means'])} wordings, {sum(map(len, b['picks'].values()))} choices, {len(b['essays'])} written answers.")
+    return "\n".join(lines)
+# Cups_Y1106
