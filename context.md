@@ -3,6 +3,8 @@
 Read this first when setting Lulu up on a new machine (written for the always-on Ubuntu laptop).
 On any other machine (the main Windows laptop, a new one), start with *Keeping another machine in
 step* right below: it says what changed, what syncs through git and what doesn't.
+On the Windows laptop, then run `git pull` and do Part 1 of the open item in "For the Windows laptop" in
+Instructions.md (CLAUDE.md, which Claude Code reads by itself, says the same).
 
 ## Instructions to server
 

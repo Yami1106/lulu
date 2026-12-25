@@ -17,6 +17,7 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
+**Windows laptop: run `git pull`, then do Part 1 of the open item below.** Once its *Result* is filled in, it's done.
 
 ### 2026-12-25: is a bigger model on the RTX 5060 worth it? (open)
 **Why.** The laptop (Windows, RTX 5060 8 GB, 32 GB RAM) can run a 9B model; the server (6 GB) only runs a 4B
