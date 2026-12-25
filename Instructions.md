@@ -15,29 +15,6 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
-### 2026-12-25: use the laptop's helper for odd form questions (to do, now)
-The owner said yes to this on 2026-12-25 and wants it started now, not at the next 6-hourly check. The laptop's side is ready: see the *Result* in the section below.
-
-1. **What it does.** When the six lean one way about a box but aren't sure (`crew.huddle`), ask the laptop's
-   `qwen3.5:9b` instead of the server's model **if the helper is on**. If it is off, slow or answers badly, ask the
-   server's own model as today. An application must never wait, fail or be asked about because the laptop is off.
-2. **How.** Plain Ollama API on port 11434 of the laptop's Tailscale address, `"think": false`, the same prompt and
-   schema. Check that it's there with a timeout of about 1 second and remember the answer for a minute, so a helper that is off
-   doesn't slow every box. The first question loads the model: allow about 60 seconds for that one, 10 after it.
-   Allow for the helper switching off in the middle of a form.
-3. **Finding it.** Look the laptop up with `tailscale status --json` and keep its name or address in `data/`,
-   which stays out of git. If you can't tell which device it is, write a question below.
-4. **What may be sent:** only what `huddle` sends now: the box's label, its heading and its options. Never the
-   owner's answers, profile, logins, documents, writing data or anything protected. The last look over the
-   finished answers (`crew.second_look`) and all writing stay on the server.
-5. **Unchanged:** legal, consent, identity and work-permission boxes are never decided this way (`BANNED`), and
-   nothing is submitted before the owner approves. Night practice doesn't use the helper: it must give the same
-   result whether the laptop is on or off. Don't try to wake the laptop or turn the helper on, and don't use its API
-   for anything but asking questions (no downloading or deleting models).
-6. **Test** with a stand-in helper on localhost: on, off, too slow, a broken answer, and going off half way. If the
-   real one is on, ask it one made-up question and say in *Done* whether it answered; if it's off, say it is untested.
-   Show in Lulu's Settings or `lulu crew` whether the helper is on and how often it was used.
-
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
 (none open)
@@ -99,6 +76,23 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 
 ## Done
 <!-- Settled questions, with their answers and the date. -->
+
+### 2026-12-25: use the laptop's helper for odd form questions (done 2026-12-25, `ce7a022`; real laptop untested)
+The owner asked that Lulu use the laptop's `qwen3.5:9b` for boxes the six only lean on, while the helper is on, and
+the server's own model whenever it is off, slow or unclear.
+
+**Done** by Claude on the server (`lulu/helper.py`, called by `crew.huddle`):
+- Sent: only the box's label, heading and options. Protected wording is kept on the server, and legal, consent, identity and
+  work-permission boxes are never asked. The last look over the answers and all writing stay on the server.
+- It looks for the laptop at most once a minute, for 1 second. A question that loads the model gets 60 seconds, the next ones 10.
+  The model unloads after about 5 quiet minutes, so after a pause the 60 seconds apply again.
+- After one "too slow" the laptop is left alone for 10 minutes, so a form waits for it once, not at every box.
+- Night practice doesn't use it.
+- Shown in Settings (Laptop helper), `lulu crew` and `lulu helper`: on or off, how often it answered, how often the server took over.
+- Tested with a stand-in on localhost: on, off, too slow, broken answers, going off half way (`tests/test_helper.py`).
+- **Not tested with the real laptop**, and it isn't known whether it was on: the unattended session isn't allowed to run
+  `tailscale`, so it couldn't look. To try it: turn the helper on, then run `lulu helper test` on the server (one made-up question).
+  If it says the helper is off while it is on, write that under *Owner's instructions*.
 
 ### 2026-12-24: fill forms the way a person would (done 2026-12-24)
 The owner wants Lulu to fill a form as a careful person looking at the page would, and to learn that
