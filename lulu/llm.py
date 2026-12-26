@@ -200,8 +200,10 @@ def _inline(schema: dict) -> dict:
 
 def ask_json(task: str, prompt, model: Type[T], *, system: str | None = None,
              effort: str = "medium", max_tokens: int = 16000, private: bool = False,
-             temperature: float | None = None) -> T:
-    """Ask for output that matches a Pydantic model, validated on return. temperature: as in ask()."""
+             temperature: float | None = None, tries: int = 1) -> T:
+    """Ask for output that matches a Pydantic model, validated on return. temperature: as in ask().
+    tries: ask again when the answer was cut off. A small model sometimes repeats itself until it runs out of room
+    (2026-12-26: 7 minutes on one cover letter), so give such a call a max_tokens that fits its answer."""
     schema = _inline(model.model_json_schema())
     kw = {"max_tokens": max_tokens,
           "output_config": {"effort": effort,
@@ -210,7 +212,10 @@ def ask_json(task: str, prompt, model: Type[T], *, system: str | None = None,
         kw["temperature"] = temperature
     if system:
         kw["system"] = system
-    r = _create(task, messages=[{"role": "user", "content": prompt}], private=private, **kw)
+    for left in range(max(1, tries), 0, -1):
+        r = _create(task, messages=[{"role": "user", "content": prompt}], private=private, **kw)
+        if r.stop_reason != "max_tokens" or left == 1:
+            break
     if r.stop_reason == "refusal":
         raise RuntimeError("Claude declined this request.")
     if r.stop_reason == "max_tokens":

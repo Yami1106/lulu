@@ -96,7 +96,7 @@ one, and stay under 300 words. List real concerns
 (citizenship/clearance required, application fee, deadline passed, degree mismatch).
 `concerns` holds only real problems the posting states, each in one short sentence; never list something that is
 fine or not mentioned. If there are none, return an empty list. `kind` is Full-time, Internship, PhD or RA.
-Set should_apply false only if a concern rules him out.""", Plan, effort="high")
+Set should_apply false only if a concern rules him out.""", Plan, effort="high", max_tokens=2000, tries=3)
     from .jobs import CLEARANCE
     if title:                                            # the list knows what the job is called; a small model may rename it
         plan.role = title

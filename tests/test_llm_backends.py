@@ -109,7 +109,7 @@ class Hooks(chat.Hooks):
 
 
 def _claude_reply(*blocks, stop="end_turn"):
-    return SimpleNamespace(content=list(blocks), stop_reason=stop)
+    return SimpleNamespace(content=list(blocks), stop_reason=stop, model="m", usage={})
 
 
 def _tool_calls(fake: FakeOllama) -> list[str]:
@@ -440,10 +440,25 @@ def test_live():
     print("live ollama ok")
 
 
+def test_runaway_answer_is_asked_again():
+    """A small model can repeat itself until it runs out of room: ask again, but not forever."""
+    from pydantic import BaseModel
+    class A(BaseModel):
+        a: str
+    R = lambda stop, text: ollama.Response(content=[ollama.Block(type="text", text=text)], stop_reason=stop, model="m", usage={})
+    for replies, tries, good in (([R("max_tokens", '{"a": "x x x'), R("end_turn", '{"a": "fine"}')], 3, True), ([R("max_tokens", "{")] * 3, 3, False), ([R("max_tokens", "{")], 1, False)):
+        with mock.patch.object(llm, "_create", side_effect=replies) as c:
+            try:
+                assert llm.ask_json("apply", "q", A, tries=tries, max_tokens=50).a == "fine" and good
+            except RuntimeError:
+                assert not good
+            assert c.call_count == len(replies)
+
+
 if __name__ == "__main__":
     test_default_is_claude_unchanged(); test_defaults_local(); test_choices(); test_routing(); test_conversion(); test_pdf_text()
     test_local_chat_tool_call(); test_local_tex_attachment(); test_local_image_and_vision(); test_strips_empty_tags(); test_local_json()
-    test_confidential_never_reaches_claude(); test_mid_conversation_switch(); test_local_down_fails_closed()
+    test_confidential_never_reaches_claude(); test_mid_conversation_switch(); test_local_down_fails_closed(); test_runaway_answer_is_asked_again()
     test_live()
     print("ALL BACKEND TESTS PASSED")
 # Cups_Y1106
