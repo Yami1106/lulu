@@ -31,9 +31,24 @@ def trunc2(x: float) -> float:
 
 
 def latest_transcript() -> Path | None:
+    """The newest one in Downloads (the laptop), else among the owner's documents (the server: they come in the vault)."""
     files = [p for p in GRADES_DIR.glob("*.pdf")
              if "transcript" in p.name.lower() and not is_blocked(p)]
-    return max(files, key=lambda p: p.stat().st_mtime) if files else None
+    if files:
+        return max(files, key=lambda p: p.stat().st_mtime)
+    from . import library
+    best, most = None, 0
+    for d in library.listing():
+        p = library.FILES / d["id"]
+        if d.get("kind") != "masters" or "transcript" not in d["title"].lower() or not p.is_file():
+            continue
+        try:                                            # each new transcript lists every course so far
+            n = sum(len(s["courses"]) for s in parse(p)["semesters"])
+        except Exception:
+            continue
+        if n >= most and n:                             # as many: the one added later
+            best, most = p, n
+    return best
 
 
 def parse(pdf: Path) -> dict:

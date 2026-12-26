@@ -19,7 +19,34 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
-(none open)
+### 2026-12-25: send the server what it still needs (open)
+The owner asked for this list, and has everything on this laptop. **Nothing private goes in this file, in a commit message or in git
+as it is**: the repository is public. Private facts and files travel only in the encrypted vault (`vault/`) or are typed into Lulu's app.
+
+**Part 1: what the laptop's agent does, with the owner there**
+1. `git pull`. Read "Keeping another machine in step" and the rules in context.md.
+2. **One missing fact:** the month the owner's bachelor's degree started (job forms ask for it). Ask the owner, or read it from their own
+   documents and let them confirm. Put it in `data/profile.yaml`, in the bachelor's entry under `education`, as `start: Aug 2000` (month and year; it has only the year now).
+   `.\lulu.cmd check` should then no longer list it.
+3. **A newer master's transcript, only if there is one.** The server already has the one named "latest, sem 3". If a newer unofficial
+   transcript exists, add it: `python -c "from pathlib import Path; from lulu import library; library.add(Path(r'<the PDF>'), 'Masters unofficial transcript (latest, sem 4)', 'masters')"`
+   (use Lulu's own Python, the one `lulu.cmd` starts).
+4. **Send both:** `.\lulu.cmd vault push` (the owner types the passphrase themselves; never ask for it in the chat). Check with
+   `git status` that only files in `vault/` changed, then commit those and push. The server takes them in by itself.
+5. **The helper's first real test:** tell the owner to run `powershell -File scripts\helper_on.ps1` and to leave the window open for
+   half an hour. The server watches for it tonight and tests it by itself.
+6. Write under *Result*: which of 2, 3 and 5 were done, without the facts themselves. Push.
+
+**Part 2: only the owner can do these, and none is urgent**
+- **Google Calendar:** in Lulu's app, Settings > Google Calendar shows the steps. The key file goes into that page only: never in git, in
+  this file or in a chat. Delete the downloaded file afterwards.
+- **Skills:** postings ask for skills Lulu doesn't know the owner has. Tell her in the app what is true, like "I know Python" or
+  "I don't know Bazel". Only the owner's own word counts: the agent must not guess from files.
+
+**Not needed:** Outlook (it stays unconnected until the university's IT agrees), the job-site login (saved on the server), any other
+document (all of them arrived).
+
+**Result:** (not run yet)
 
 ### 2026-12-25: is a bigger model on the RTX 5060 worth it? (done 2026-12-25: yes)
 **Why.** The laptop (Windows, RTX 5060 8 GB, 32 GB RAM) can run a 9B model; the server (6 GB) only runs a 4B

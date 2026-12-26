@@ -13,6 +13,20 @@ def test_grades():
     d = grades.refresh()
     assert d["gpa"] == d["computed_cumulative_gpa"], d["issues"]
     assert grades.trunc2(31 / 8) == 3.87
+    # the server has no Downloads folder of transcripts: the longest one among the documents, never a broken or missing file
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+    from lulu import library
+    tmp = Path(tempfile.mkdtemp())
+    for i in "abd":
+        (tmp / i).write_bytes(b"x")
+    docs = [{"id": i, "title": t, "kind": k} for i, t, k in [("b", "Unofficial transcript (sem 3)", "masters"), ("a", "Unofficial transcript (sem 1)", "masters"),
+                                                            ("c", "Transcript, file missing", "masters"), ("d", "Broken transcript", "masters"), ("a", "Transcript", "school")]]
+    size = {"a": 2, "b": 5}
+    with mock.patch.object(grades, "GRADES_DIR", tmp / "none"), mock.patch.object(library, "FILES", tmp), mock.patch.object(library, "listing", lambda: docs), \
+         mock.patch.object(grades, "parse", lambda p: {"semesters": [{"courses": [0] * size[p.name]}]}):
+        assert grades.latest_transcript() == tmp / "b"
     print("grades ok:", d["gpa"], f"{len(d['semesters'])} semesters")
 
 
