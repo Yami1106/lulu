@@ -21,8 +21,9 @@ with made-up jobs and mail. On the server, please only check, and fix what is wr
 1. `python -m tests.test_tailor`, `test_replies` and `test_router` pass.
 2. The resume source is there (`data/resume/resume.html`), and `lulu tailor <link>` works for one posting from the latest job radar:
    one page, "everything reads correctly", nothing on it that isn't true. Never submit anything for this.
-3. `lulu outlook status`. If it isn't connected, don't try to connect it: only the owner can. Send one phone notice with what they need to
-   do next (the steps at the top of `lulu/outlook.py`).
+3. **Leave Outlook alone (changed 2026-12-25).** The owner doesn't connect the university account unless its IT department says yes, so
+   don't connect it and don't send the owner a notice asking for it. `lulu outlook status` only: write here whether it was connected.
+   LinkedIn: never sign in there or read it with a program; its terms forbid that and the owner could lose the account.
 4. Write the results here, counts only: no resume text, company names or mail in this public file.
 
 ## For the Windows laptop (not the server)
