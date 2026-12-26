@@ -341,6 +341,8 @@ def make(posting: str, company: str, role: str, url: str = "") -> Tailored | Non
         out.unlink()
         raise confidential.ConfidentialLeak(f"The tailored resume wasn't used: {no}")
     final = pdf_text(out)[0]
+    if (title := _title(role)):                              # "applying for Reinforcement Learning Engineer" isn't a skill
+        final = re.sub(r"\s+".join(map(re.escape, title.split())), " ", final, count=1)
     now = compare(want, final, "").on
     t = Tailored(out, score(want, m.on), score(want, now), spell(m.on), [w for n, w in zip(adding, spell(adding)) if n in m.can],
                  spell(m.missing), dropped, check(out, spell(adding)), "tailored-" + hashlib.sha256(str(out).encode()).hexdigest()[:16])

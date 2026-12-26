@@ -69,6 +69,9 @@ def test_make():
         assert t.dropped and "Visual SLAM Rover" not in t.dropped and BULLET[:60] in flat, t.dropped
         assert "M.S. Robotics student at Example University (graduating May 2027), applying for Perception Engineer Intern." in flat, flat[:500]
         assert T.file(t.id)[1] == t.pdf and T.file("tailored-nothing") is None and mem["tailored"][0]["after"] == t.after
+        # the job's title, quoted in the summary, is not a skill the owner has (2026-12-25: a real posting scored 29% for it)
+        r = T.make("Requirements\nVerilog and FPGA\nLiDAR and Python", "Zenith", "Verilog Engineer")
+        assert "applying for Verilog Engineer." in " ".join(T.pdf_text(r.pdf)[0].split()) and "Verilog" in r.missing and r.after == r.before, r
         # the owner's own word, both ways
         T.confirm(["LiDAR"], ["Nav2"])
         t = T.make(POST, "Zenith", "Perception Engineer Intern")

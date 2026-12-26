@@ -104,7 +104,8 @@ def test_application():
     assert h.said == [router.CAN_APPLY] and said not in repr(lulu.messages), h.said
     # a resume attached in the chat reaches the application (attaching any PDF crashed the turn, 2026-12-22)
     pdf = {"type": "document", "title": "Alex_Resume.pdf", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERg=="}}
-    with mock.patch.object(chat, "_run_tool", return_value="Skipped: x") as run, mock.patch("lulu.resume.attach", return_value=("Alex_Resume.pdf", "")), \
+    with mock.patch.object(chat.store, "profile_text", return_value=""), mock.patch.object(chat.store, "notes_public", return_value=""), \
+         mock.patch.object(chat, "_run_tool", return_value="Skipped: x") as run, mock.patch("lulu.resume.attach", return_value=("Alex_Resume.pdf", "")), \
          mock.patch("lulu.chats.search", return_value=[]), mock.patch("lulu.summarize.condense", lambda a, h: a):
         chat.Lulu().turn(f"apply to {url} with the resume I attached", Hooks(), [pdf])
     assert run.call_args.args == ("apply_to", {"url": url, "resume": "Alex_Resume.pdf"}), run.call_args
