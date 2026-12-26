@@ -299,11 +299,12 @@ class Conversation:
         if getattr(self, "patience", None):          # they're here after all: the next questions wait for them again
             self.patience["away"] = False
         code, want = aside.code_in(text), next((a for a in reversed(asks) if a.get("id") in self.pending and aside.wants_code(a)), None)
-        if code and want:
-            self.answer(want["id"], {aside.wants_code(want): code})
+        fits = aside.code_answers(want, code) if code and want else {}
+        if fits:
+            self.answer(want["id"], fits)
             self.emit({"type": "info", "text": "Thanks, I'm putting that code in now."})
             return
-        if code and getattr(self, "patience", None):
+        if code and not want and getattr(self, "patience", None):
             self.emit({"type": "info", "text": "That code came just after I'd moved on. I come back to that job at the end and ask for a new one then."})
             return
         turn = next((a for a in reversed(asks) if a.get("kind") == "browser" and a.get("id") in self.pending), None)

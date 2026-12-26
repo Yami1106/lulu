@@ -46,7 +46,20 @@ _CODE = re.compile(r"(verification|security|one-?time|confirmation|access) (code
 def wants_code(ask: dict) -> str:
     """The id of the box waiting for an emailed code, when that is all a question asks. The owner needs a minute to find the email."""
     fs = [f for f in ask.get("fields") or [] if f.get("required") or _CODE.search(f.get("label") or "")]
-    return fs[0]["id"] if len(fs) == 1 and _CODE.search(fs[0].get("label") or "") else ""
+    return fs[0]["id"] if (len(fs) == 1 or _digits(fs)) and _CODE.search(fs[0].get("label") or "") else ""
+
+
+def _digits(fs: list[dict]) -> bool:
+    """One box for each digit of the code ("Enter verification code digit 1 of six", Stanford)."""
+    return 4 <= len(fs) <= 8 and all(_CODE.search(f.get("label") or "") and re.search(rf"\b(digit|character) {n}\b", f["label"], re.I) for n, f in enumerate(fs, 1))
+
+
+def code_answers(ask: dict, code: str) -> dict:
+    """{box: what goes in it}, or {} when the code doesn't fit the boxes."""
+    fs = [f for f in ask.get("fields") or [] if f.get("required") or _CODE.search(f.get("label") or "")]
+    if len(fs) > 1:
+        return {f["id"]: c for f, c in zip(fs, code)} if _digits(fs) and len(code) == len(fs) else {}
+    return {fs[0]["id"]: code} if fs else {}
 
 
 def code_in(text: str) -> str:

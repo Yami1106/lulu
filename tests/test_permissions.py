@@ -48,6 +48,27 @@ def major():
     assert A._major(bs, ["Mechatronics"]) == "Physics"
 
 
+def digits():
+    from lulu import aside
+    six = {"fields": [{"id": f"q{n}", "label": f"Enter verification code digit {n} of six", "required": True} for n in range(1, 7)]}
+    assert aside.wants_code(six) and aside.code_answers(six, "123456") == {f"q{n}": str(n) for n in range(1, 7)} and aside.code_answers(six, "1234") == {}
+    one = {"fields": [{"id": "a", "label": "Passcode", "required": True}]}
+    assert aside.code_answers(one, "98765") == {"a": "98765"}
+    assert not aside.wants_code({"fields": [*six["fields"], {"id": "z", "label": "First name", "required": True}]})
+
+
+def blocks():
+    """One school box is already there, under a heading that doesn't say Education: with two degrees she adds one, not two."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.added = b.new_page(), {}
+        app.page.set_content("<h2>Ready to Apply?</h2><div id=e><input placeholder=\"Start typing your school's name\"></div><button onclick=\"e.insertAdjacentHTML('beforeend',e.firstChild.outerHTML)\">Add another education</button>")
+        app.add_blocks({"history": [], "education": [1, 2]})
+        assert len(forms.read(app.page)) == 2, len(forms.read(app.page))
+        b.close()
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -123,7 +144,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

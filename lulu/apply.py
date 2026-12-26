@@ -768,6 +768,9 @@ class Application:
                 if len(secs) <= 1:                               # blocks all called "Employment": count their first boxes instead
                     secs = {f["id"] for f in here if re.search(first, f["label"], re.I) and f["kind"] in ("text", "combo")
                             and not re.search(r"present|current|contact|may we|\?", f["label"], re.I)} or secs
+                if not secs:                                     # under some other heading (Waymo): by the School / Job title boxes
+                    what = "history" if word.startswith("exp") else "education"
+                    secs = {f["block"][1] for f in forms.read(self.page) if (f.get("block") or [""])[0] == what}
                 b = next((b for b in forms.buttons(self.page) if b["does"] == "add" and re.search(word, b["section"] + b["text"], re.I)), None)
                 if not b or len(secs) >= len(items) or self.added.get(self.page.url + word, 0) >= len(items):
                     break
