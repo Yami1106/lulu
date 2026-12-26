@@ -144,6 +144,20 @@ def picky():
         b.close()
 
 
+def definitions():
+    """A question with its options defined in between (Ashby) is asked by its title; a declaration in that place is kept."""
+    from lulu import forms
+    form = lambda title, text, opts: f"<fieldset><label for=zz>{title}</label><div><p>{text}</p></div>" + "".join(f"<div><input type=radio name=r id=o{i}><label for=o{i}>{o}</label></div>" for i, o in enumerate(opts)) + "</fieldset>"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page()
+        page.set_content(form("Race", "Asian (not X) - a person from Asia. White (not X) - a person from Europe.", ["Asian (not X)", "White (not X)"]))
+        assert forms.read(page)[0]["label"] == "Race"
+        page.set_content(form("Acknowledgement", "I certify that everything here is true.", ["Yes", "No"]))
+        assert "I certify" in forms.read(page)[0]["label"]
+        b.close()
+
+
 def oracle():
     for seed in (1, 13):                                     # both failed on 2026-12-26's code
         s = sitegen.Site(seed, "oracle")
@@ -153,7 +167,7 @@ def oracle():
 
 
 if __name__ == "__main__":
-    for t in (words, street, page, posting, picky, waiting, title, oracle):
+    for t in (words, street, page, posting, picky, definitions, waiting, title, oracle):
         t()
         print("ok", t.__name__)
     print("surprise: ok")

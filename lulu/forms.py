@@ -59,6 +59,13 @@ SCAN_JS = r"""
     return '';
   };
   const groupLabel = (els) => {                                // the question over several options
+    const fs = els[0].closest('fieldset');                      // Ashby: <fieldset><label>Race</label> then a page of definitions, then the options
+    if (fs && els.every(e => fs.contains(e)) && !fs.querySelector('legend')) {
+      const own = [...fs.children].filter(c => c.tagName === 'LABEL' && !c.querySelector('input') && !els.some(e => e.id && c.htmlFor === e.id));
+      const between = own.length === 1 ? [...fs.children].filter(c => c !== own[0] && !els.some(e => c.contains(e))).map(c => clean(c.innerText)).join(' ') : '';
+      const defines = els.filter(e => { const o = clean(e.labels?.[0]?.innerText || '').split('(')[0].trim(); return o.length > 3 && between.includes(o); }).length;
+      if (own.length === 1 && clean(own[0].innerText) && defines > 1) return clean(own[0].innerText);      // only what explains the options is left out, never a question or a declaration
+    }
     const el = els[0];
     const g = el.closest('fieldset,[role=group],[role=radiogroup]');
     if (g && els.every(e => g.contains(e))) {
