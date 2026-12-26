@@ -183,6 +183,7 @@ class Application:
         self.resume: Path | None = None
         self.cover: Path | None = None
         self.tailor, self.tailored = False, None         # make a resume for this job (not when the owner attached one)
+        self.prepare = False                             # True: preparing was already approved, from a list of links
         self.answered: dict[str, object] = {}          # this form's owner answers, by question
         self.placed: dict[str, tuple] = {}              # this page's answers, for Lac's re-read
         self.kept: dict[tuple, tuple] = {}              # box -> (answer, why, what the page showed right after), for Lac
@@ -1013,12 +1014,19 @@ class Application:
         self.plan = p = make_plan(self.posting, self.url)
         if self.tailor:
             from . import tailor
-            p.concerns = [*tailor.knockouts(self.posting), *p.concerns]      # first: these reject before anyone reads a resume
+            walls = tailor.knockouts(self.posting)
+            p.concerns = [*walls, *p.concerns]      # first: these reject before anyone reads a resume
+            if self.prepare:                                 # from a list: a sure no isn't worth the owner's time
+                from . import jobs
+                flags, cap = jobs.checks({"role": p.role, "text": self.posting}, p.kind)
+                walls += flags if cap < 5 else []
+                if walls or not p.should_apply:
+                    return f"Skipped {p.company} - {p.role}: {[*walls, *p.concerns, 'not a good match'][0]}"
         self.show("Waiting for your go-ahead", company=p.company, role=p.role)
         concerns = "\n".join(f"- ⚠ {c}" for c in p.concerns)
         ui.say(f"**{p.role} @ {p.company}** ({p.kind})\n\n{p.fit_summary}" + (f"\n\n{concerns}" if concerns else "")
                + ("\n\n**Lulu recommends NOT applying** (see concerns)." if not p.should_apply else ""))
-        if not ui.confirm(f"Go ahead and prepare the application to {p.company}?", yes="Prepare it", no="Skip",
+        if not self.prepare and not ui.confirm(f"Go ahead and prepare the application to {p.company}?", yes="Prepare it", no="Skip",
                           detail="Lulu fills the form and uploads your resume and cover letter. Some sites save each page as a draft. Nothing is submitted until you approve the finished form."):
             return f"Skipped {p.company} - {p.role} before filling anything."
         if self.tailor:
@@ -1117,15 +1125,16 @@ def has_screen() -> bool:
     return os.name == "nt" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-def run(url: str, answers: str = "", resume: str = "") -> str:
+def run(url: str, answers: str = "", resume: str = "", prepare: bool = False) -> str:
     """Returns the outcome for the chat. answers: anything the owner already said about this form.
-    resume: a resume attached in the chat (a name in resume.ATTACHED), used if it may be sent."""
+    resume: a resume attached in the chat (a name in resume.ATTACHED), used if it may be sent.
+    prepare: the owner already said yes to preparing this one (a list, lulu/leads.py). Submitting still asks."""
     if not re.match(r"https?://", url or ""):
         return "Stopped: that isn't a web address."
     if not _ONE.acquire(blocking=False):
         return "Stopped: another chat is already filling an application. Finish or stop that one first, then ask again."
     try:
-        return _run(url, answers, resume)
+        return _run(url, answers, resume, prepare)
     finally:
         _ONE.release()
 
@@ -1135,7 +1144,7 @@ def posting_url(url: str) -> str:
     return re.sub(r"(myworkdayjobs\.com/.+?)/apply(?:/\w+)?/?(?=\?|$)", r"\1", url, flags=re.I)
 
 
-def _run(url: str, answers: str, attached: str) -> str:
+def _run(url: str, answers: str, attached: str, prepare: bool = False) -> str:
     from playwright.sync_api import sync_playwright
     from . import resume
     url = posting_url(url)
@@ -1164,6 +1173,7 @@ def _run(url: str, answers: str, attached: str) -> str:
             headless, ctx = True, browser(True)                   # no window on the server's own screen: hidden, as before
         a = Application(ctx, url, headless, answers)
         a.resume, a.tailor = pdf, not own
+        a.prepare = prepare
         out = ""
         try:
             a.live.__enter__()

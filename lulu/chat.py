@@ -20,20 +20,22 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {
          "request": {"type": "string", "description": "What to write, who it's for, and the key points"},
          "kind": {"type": "string", "enum": ["email", "document"]}}, "required": ["request"]}},
-    {"name": "add_calendar_events", "description": "Add events the owner described to their Outlook calendar (shows them for approval first, warns about clashes). Only call with text the owner typed themselves.",
+    {"name": "add_calendar_events", "description": "Add events the owner described to their calendar (shows them for approval first, warns about clashes). Only call with text the owner typed themselves.",
      "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
-    {"name": "calendar_events", "description": "List the owner's Outlook events in a date range. Each has a ref like e2 for calendar_change / calendar_delete.",
+    {"name": "calendar_events", "description": "List the owner's calendar events in a date range. Each has a ref like e2 for calendar_change / calendar_delete.",
      "input_schema": {"type": "object", "properties": {
          "start": {"type": "string", "description": "ISO date or time, e.g. 2026-12-22"},
          "end": {"type": "string", "description": "ISO date or time (inclusive)"}}, "required": ["start", "end"]}},
-    {"name": "calendar_change", "description": "Change one Outlook event (time, title, place, notes) by its ref from calendar_events. The owner approves first.",
+    {"name": "calendar_change", "description": "Change one calendar event (time, title, place, notes) by its ref from calendar_events. The owner approves first.",
      "input_schema": {"type": "object", "properties": {
          "ref": {"type": "string", "description": "e.g. e2"},
          "change": {"type": "string", "description": "What to change, in the owner's words"}}, "required": ["ref", "change"]}},
-    {"name": "calendar_delete", "description": "Delete one Outlook event by its ref from calendar_events. The owner approves first.",
+    {"name": "calendar_delete", "description": "Delete one calendar event by its ref from calendar_events. The owner approves first.",
      "input_schema": {"type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"]}},
     {"name": "scan_jobs", "description": "Search for new job / internship / PhD openings that fit the owner. Slow (a minute or two).",
      "input_schema": {"type": "object", "properties": {"extra": {"type": "string", "description": "Optional extra focus, e.g. 'only PhD positions in SLAM'"}}}},
+    {"name": "job_links", "description": "Today's list of up to 60 open jobs that fit the owner, numbered, with direct links. They start them by writing e.g. 'apply to links 1-10'.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves (with a screenshot) before anything is submitted. If an earlier try stopped for questions, pass the owner's replies as answers.",
      "input_schema": {"type": "object", "properties": {"url": {"type": "string"},
          "answers": {"type": "string", "description": "The owner's own answers to the form's open questions, if any"}}, "required": ["url"]}},
@@ -64,7 +66,7 @@ SYSTEM = """You are Lulu, {owner}'s personal assistant. You do five things:
 1. Write like {first}: rewrite text in their voice (rewrite_in_my_style) or draft new text
    (draft_in_my_style). Always use these tools for emails and documents, never write one yourself;
    the app shows their result to the owner exactly as it comes out.
-2. Their Outlook calendar: add events they describe (add_calendar_events); to change or delete,
+2. Their calendar: add events they describe (add_calendar_events); to change or delete,
    first list the days involved (calendar_events), then use the event's ref.
 3. Summarize documents they attach: lead with the main point, then the key facts, numbers,
    names and dates; say what you couldn't read.
@@ -151,6 +153,12 @@ def _run_tool(name: str, args: dict) -> str:
     if name == "set_application_status":      # the same: router.heard
         from . import replies
         return replies.set_status(args["company"], args["status"], args.get("role", ""))
+    if name == "job_links":
+        from . import leads
+        return leads.report()
+    if name == "apply_to_links":              # only from the owner's own words (router.job_links)
+        from . import leads
+        return leads.apply(args["which"])
     if name == "scan_jobs":
         found = jobs.scan(args.get("extra", ""))
         return (DIGESTS / "jobs_latest.md").read_text(encoding="utf-8") if found else "No new openings."
@@ -199,7 +207,7 @@ def _run_tool(name: str, args: dict) -> str:
 
 TOOL_LABELS = {
     "get_grades": "Checking your transcript", "get_resume": "Reading your resume",
-    "list_applications": "Reading your application tracker", "scan_jobs": "Searching for openings",
+    "list_applications": "Reading your application tracker", "scan_jobs": "Searching for openings", "job_links": "Getting today's job links", "apply_to_links": "Working through the job links",
     "research_digest": "Reading new arXiv papers", "latest_digests": "Opening the latest digests",
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
     "tailor_resume": "Making your resume for this job", "confirm_skills": "Noting your skills", "application_replies": "Checking for replies",
@@ -406,6 +414,10 @@ class Lulu:
                 out, err = self._forced(name, args, hooks)
                 self._say(f"That didn't work: {out[:300]}" if err else out, hooks)
                 return True
+        if not has_attachments and (route := router.job_links(user)):
+            out, err = self._forced(*route, hooks)
+            self._say(f"That didn't work: {out[:300]}" if err else out, hooks)
+            return True
         if (route := router.application(user, self._last_application(), has_attachments)):
             name, args = route
             if self._resume and re.search(r"\b(resume|cv)\b", user, re.I):

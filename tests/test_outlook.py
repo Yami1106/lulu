@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lulu import calendar_tool, llm, outlook, ui
+from lulu import calendar_tool, gcal, llm, outlook, ui
 
 
 class FakeMicrosoft:
@@ -93,7 +93,7 @@ def main():
         confirms.append((q, detail))
         return True
     with mock.patch.object(outlook, "DATA", tmp), mock.patch.object(outlook, "TOKEN_FILE", tmp / "outlook_token.json"), \
-         mock.patch.object(outlook, "LOGIN", ms.url), mock.patch.object(outlook, "GRAPH", ms.url), \
+         mock.patch.object(gcal, "FILE", tmp / "none.bin"), mock.patch.object(outlook, "LOGIN", ms.url), mock.patch.object(outlook, "GRAPH", ms.url), \
          mock.patch.object(ui, "confirm", side_effect=confirm):
         assert outlook.settings() == {"client_id": "test-client", "tenant": "consumers"} and not outlook.connected()
         shown = []
@@ -136,7 +136,7 @@ def main():
         with mock.patch.object(calendar_tool, "parse", return_value=[ev]), \
              mock.patch.object(calendar_tool, "write_ics", return_value=tmp / "x.ics"):
             r = calendar_tool.add("lab sync")
-        assert "outlook.office.com" in r and "calendar.google.com" in r and "lulu outlook connect" in r
+        assert "outlook.office.com" in r and "calendar.google.com" in r and "Settings > Google Calendar" in r
     ms.srv.shutdown()
     print("outlook ok: device-code sign-in, owner-only token, list/add/change/delete with approval, "
           "clash warning, refresh, links when not connected")

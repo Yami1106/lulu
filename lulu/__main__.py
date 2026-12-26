@@ -20,6 +20,7 @@
   lulu check                which common job form questions your profile can't answer yet
   lulu remember "fact"      save something for Lulu to remember
   lulu export               refresh the Claude Project files for your iPhone
+  lulu links                up to 60 open jobs that fit you, with direct links (also made every morning)
   lulu daily                grades + GitHub + jobs + research + export (for a daily schedule)
   lulu style ...            learn your writing style; draft in your voice (lulu style help)
   lulu pair                 show a QR + code to pair a phone
@@ -70,6 +71,10 @@ def main(argv: list[str]) -> None:
     elif cmd == "replies":
         from . import replies
         print(replies.report())
+    elif cmd == "links":
+        from . import leads
+        leads.refresh()
+        print(leads.report())
     elif cmd == "jobs":
         from . import jobs
         from .config import DIGESTS
@@ -349,9 +354,9 @@ def pair_phone() -> None:
 
 def daily() -> None:
     """Unattended run: reads and searches only. Never applies or edits the resume."""
-    from . import export, github_sync, grades, jobs, research
+    from . import export, github_sync, grades, jobs, leads, research
     steps = [("grades", lambda: grades.refresh()), ("github", github_sync.sync),
-             ("jobs", jobs.scan), ("research", research.digest), ("export", export.run)]
+             ("jobs", jobs.scan), ("job links", leads.refresh), ("research", research.digest), ("export", export.run)]
     for name, fn in steps:
         try:
             fn()

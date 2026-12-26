@@ -82,7 +82,7 @@ _GROUPS = [   # (pattern on the message, tools it may need, does it need the pro
     (r"\b(calendar|schedule|meeting|appointments?|events?|remind|reschedule|free (on|at|this|next)|busy (on|this|next)|(what'?s|what do i have) (on|today|tomorrow))\b",
      ("add_calendar_events", "calendar_events", "calendar_change", "calendar_delete"), False),
     (r"\b(jobs?|internships?|openings?|positions?|vacanc\w+|appl(y|ied|ying|ications?)|recruiters?|tracker|https?://\S+)\b",
-     ("scan_jobs", "apply_to", "list_applications", "application_replies", "tailor_resume"), True),
+     ("scan_jobs", "job_links", "apply_to", "list_applications", "application_replies", "tailor_resume"), True),
     (r"\b(last (time|week|chat)|earlier|previous(ly)?|before|we (decided|discussed|talked|agreed)|you (said|told|wrote)|remember when|other chat|yesterday)\b", ("recall_past_chats",), False),
     (r"\b(remember|don'?t forget|note that|keep in mind|save this)\b", ("remember",), False)]
 _GROUPS = [(re.compile(p, re.I), t, prof) for p, t, prof in _GROUPS]
@@ -165,6 +165,19 @@ def resume_job(user: str) -> dict | None:
     if urls:
         return {"posting": urls[0].rstrip(".,;")}
     return {"posting": user} if len(text.split()) > 60 else {} if re.search(r"\b(?:for|job|role|position|ats|compan\w+|posting)\b", text, re.I) else None
+
+
+_LINKS = re.compile(r"\b(?:job|application|today'?s|daily)\b(?: \w+){0,2} links?\b|\blinks? (?:to|for) (?:apply|jobs?|applications?)\b", re.I)
+_APPLY_LINKS = re.compile(_LEAD + r"(?:apply|start|do|prepare)\b(?: (?:to|for|with|on))?(?: (?:the|my|today'?s|job))*(?P<w>(?: (?:links?|jobs?|numbers?|top|first|all|every)\b(?: of)?(?: (?:the|them|those|today'?s|job))*)+[\s\d,&–-]*(?:(?:to|and|through|links?|jobs?|openings?|ones?)[\s\d,&–-]*)*)[.! ]*$", re.I)
+
+
+def job_links(user: str) -> tuple[str, dict] | None:
+    """"today's job links" shows them; "apply to links 1-10", "apply to the top 5", "apply to all the links" starts them."""
+    if _URL.search(user) or len(user) > 160:
+        return None
+    if (m := _APPLY_LINKS.search(user)) and not _NOT_APPLY.search(user) and (re.search(r"\d", m["w"]) or re.search(r"\b(?:all|every)\b.*\blinks?\b", m["w"], re.I)):
+        return "apply_to_links", {"which": m["w"].strip()}
+    return ("job_links", {}) if _LINKS.search(user) and not _WRITE.search(user) else None
 
 
 def asks_replies(user: str) -> bool:

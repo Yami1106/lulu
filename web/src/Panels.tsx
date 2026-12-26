@@ -362,20 +362,20 @@ function StatusDot({ s, short }: { s: string; short?: boolean }) {
 
 /* ------------------------------------------------------------ Digests */
 export function DigestsView({ run }: { run: (prompt: string) => void }) {
-  const { data } = useData<{ jobs: string; jobs_updated: number | null; research: string; research_updated: number | null }>('/api/digests')
-  const [tab, setTab] = useState<'jobs' | 'research'>('jobs')
-  const updated = tab === 'jobs' ? data?.jobs_updated : data?.research_updated
+  const { data } = useData<{ links: string; links_updated: number | null; jobs: string; jobs_updated: number | null; research: string; research_updated: number | null }>('/api/digests')
+  const [tab, setTab] = useState<'links' | 'jobs' | 'research'>('links')
+  const updated = data?.[`${tab}_updated`]
   return (
     <div className="flex flex-col h-full min-h-0">
-      <PanelHeader title="Digests" sub={`updated ${timeAgo(updated)}`} right={<>
-        <Tabs value={tab} onChange={setTab} options={[['jobs', 'Job radar'], ['research', 'Research']]} />
-        <Button size="sm" onClick={() => run(tab === 'jobs' ? 'Scan for new jobs and PhD openings that fit me.' : "Give me today's research digest.")}>Run again</Button>
+      <PanelHeader title="Digests" sub={timeAgo(updated)} right={<>
+        <Tabs value={tab} onChange={setTab} options={[['links', 'Links'], ['jobs', 'Radar'], ['research', 'Research']]} />
+        <Button size="sm" onClick={() => run(tab === 'links' ? "Show me today's job links." : tab === 'jobs' ? 'Scan for new jobs and PhD openings that fit me.' : "Give me today's research digest.")}>{tab === 'links' ? 'Open' : 'Run'}</Button>
       </>} />
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[820px] mx-auto px-5 max-md:px-4 py-5">
           {!data ? <div className="text-faint">Loading…</div>
-            : (tab === 'jobs' ? data.jobs : data.research)
-              ? <Markdown text={tab === 'jobs' ? data.jobs : data.research} />
+            : data[tab]
+              ? <Markdown text={data[tab]} />
               : <div className="text-faint">Not run yet.</div>}
         </div>
       </div>
@@ -409,6 +409,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
               ))}
             </div>
           </section>
+          <GoogleCalendarSettings />
           <JobLoginSettings />
           <HelperSettings />
           {isDesktop ? <PhonePairing /> : (
@@ -448,6 +449,60 @@ function HelperSettings() {
           {data.last ? `, last on ${data.last}` : ''}{data.fell_back ? ` · server took over ${data.fell_back}×` : ''}
         </p>
       )}
+    </section>
+  )
+}
+
+type GCal = { connected: boolean; calendar?: string; robot?: string; error?: string }
+
+/** One Google calendar, through a robot account it is shared with. Write-only: the key never comes back to this page. */
+function GoogleCalendarSettings() {
+  const { data, reload } = useData<GCal>('/api/google-calendar')
+  const [calendar, setCalendar] = useState('')
+  const [key, setKey] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const robot = useMemo(() => { try { return String(JSON.parse(key).client_email ?? '') } catch { return '' } }, [key])
+  const send = async (body: object, ok: string) => {
+    setBusy(true); setNote('')
+    try { await api('/api/google-calendar', body); setCalendar(''); setKey(''); setNote(ok); reload() }
+    catch (e) { setNote((e as Error).message) }
+    setBusy(false)
+  }
+  const link = (href: string, text: string) => <a href={href} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">{text}</a>
+  return (
+    <section>
+      <h2 className="text-[15px] font-semibold pb-1">Google Calendar</h2>
+      <p className="text-mute text-[14px] pb-3 leading-relaxed">
+        Lulu can add, change and remove events here, and asks you before each one. She can only reach the calendar you share, never your Gmail.
+      </p>
+      {data?.error && <p className="text-[14.5px] pb-3">{data.error}</p>}
+      {data?.connected ? (
+        <>
+          <p className="text-[14.5px] pb-3 break-words">Connected to {data.calendar}</p>
+          <Button type="button" disabled={busy} onClick={() => void send({ forget: true }, 'Disconnected. Also delete the key in Google Cloud if you won’t use it again.')}>Disconnect</Button>
+        </>
+      ) : (
+        <>
+          <ol className="list-decimal pl-5 space-y-1.5 text-[14.5px] leading-relaxed pb-4">
+            <li>In {link('https://console.cloud.google.com/projectcreate', 'Google Cloud')}, create a project. Then {link('https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', 'enable the Calendar API')} in it.</li>
+            <li>Under {link('https://console.cloud.google.com/iam-admin/serviceaccounts', 'Service accounts')}, create one called lulu, with no roles. Open it, then Keys, Add key, Create new key, JSON. A file downloads.</li>
+            <li>Choose that file here. Lulu then shows the robot’s address.</li>
+            <li>In {link('https://calendar.google.com/calendar/r/settings', 'Google Calendar settings')}, open your calendar, find Shared with, and add that address with “Make changes and see event details”.</li>
+          </ol>
+          <form className="flex flex-col gap-2 max-w-[380px]" onSubmit={e => { e.preventDefault(); void send({ calendar, key }, 'Connected. You can delete the downloaded file now.') }}>
+            <label className="text-[14px] text-mute" htmlFor="gcal-key">Key file</label>
+            <input id="gcal-key" type="file" accept=".json,application/json" required className="text-[14.5px] max-w-full"
+              onChange={async e => { const f = e.target.files?.[0]; setNote(''); setKey(f && f.size < 20000 ? await f.text() : '') }} />
+            {key && <p className="text-[14.5px] break-all select-text">{robot ? <>Share your calendar with <span className="font-mono text-[13px]">{robot}</span></> : 'That isn’t the key file Google downloads.'}</p>}
+            <input aria-label="Calendar address" type="email" autoComplete="off" required placeholder="Your Gmail address"
+              className="h-9 max-md:h-11 bg-surface border border-line rounded-md px-2.5 text-[15px] max-md:text-[17px] outline-none focus:border-accent"
+              value={calendar} onChange={e => setCalendar(e.target.value)} />
+            <div><Button type="submit" variant="primary" disabled={busy || !robot}>{busy ? 'Checking…' : 'Connect'}</Button></div>
+          </form>
+        </>
+      )}
+      {note && <p role="status" className="text-[14px] text-mute pt-2">{note}</p>}
     </section>
   )
 }

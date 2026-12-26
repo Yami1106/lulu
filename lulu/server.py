@@ -499,7 +499,7 @@ def digests() -> dict:
     def read(name):
         p = DIGESTS / name
         return p.read_text(encoding="utf-8") if p.exists() else ""
-    return {"jobs": read("jobs_latest.md"), "jobs_updated": _mtime(DIGESTS / "jobs_latest.md"),
+    return {"links": read("links_latest.md"), "links_updated": _mtime(DIGESTS / "links_latest.md"), "jobs": read("jobs_latest.md"), "jobs_updated": _mtime(DIGESTS / "jobs_latest.md"),
             "research": read("research_latest.md"),
             "research_updated": _mtime(DIGESTS / "research_latest.md")}
 
@@ -603,6 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
             "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
+            "/api/google-calendar": lambda: __import__("lulu.gcal", fromlist=["x"]).status(),
             "/api/helper": lambda: __import__("lulu.helper", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
@@ -756,6 +757,18 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.send(500, {"error": "Couldn't lock the login: the vault passphrase isn't available on this machine."})
             return self.send(200, accounts.status())
+        if path == "/api/google-calendar":              # write-only: the key never comes back out
+            from . import gcal
+            try:
+                if b.get("forget"):
+                    gcal.disconnect()
+                else:
+                    gcal.connect(str(b.get("calendar", "")), str(b.get("key", "")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            except Exception:
+                return self.send(500, {"error": "Couldn't lock the key: the vault passphrase isn't available on this machine."})
+            return self.send(200, gcal.status())
         if path == "/api/abort":
             SESSION.abort()
             return self.send(200, {"ok": True})

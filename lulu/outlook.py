@@ -158,6 +158,10 @@ def _plain(ev: dict) -> dict:
             "all_day": bool(ev.get("isAllDay"))}
 
 
+def get(event_id: str) -> dict:
+    return _plain(_call("GET", f"/me/events/{urllib.parse.quote(event_id)}"))
+
+
 def events(start: str, end: str) -> list[dict]:
     """Events between two local ISO times (e.g. 2026-12-22T00:00), soonest first."""
     r = _call("GET", "/me/calendarView", params={

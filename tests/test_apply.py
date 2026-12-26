@@ -31,6 +31,14 @@ def test_rules():
     with P.applicant(approve=False) as log:            # declined at the last step
         out = apply.run(site.url)
         assert out.startswith("Not submitted") and not site.sent and "declined" in log["rows"][-1]["Status"]
+    with P.applicant() as log:                         # from a list of links: preparing was approved already, submitting never is
+        assert apply.run(site.url, prepare=True).startswith("Submitted") and len(site.sent) == 1
+        assert not any("prepare the application" in c["q"] for c in log["confirm"]) and log["confirm"][-1]["q"].startswith("Submit")
+    site = P.Site("greenhouse")
+    with P.applicant(approve=False) as log:
+        assert apply.run(site.url, prepare=True).startswith("Not submitted") and not site.sent
+    with P.applicant() as log, mock.patch("lulu.tailor.knockouts", lambda *a: ["They don't sponsor visas"]):
+        assert apply.run(site.url, prepare=True) == "Skipped Acme - Perception Intern: They don't sponsor visas" and not log["confirm"] and not site.sent
     with P.applicant(answer=False) as log:             # nobody answers her questions
         out = apply.run(site.url)
         assert "need your answers" in out and "Why do you want to work" in out and not site.sent

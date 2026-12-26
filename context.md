@@ -496,7 +496,17 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   Senior roles are skipped; the model scores fit; code adds the flags it misses (PhD-only
   internships, citizenship/clearance, export control) and caps those scores.
   `apply_to` runs headless on the server: see "Job applications" at the top.
-- Outlook calendar (issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
+- **Google Calendar** (`lulu/gcal.py`, 2026-12-25; replaces Outlook as the calendar): chat can add (with a clash warning), list,
+  change and delete events; each change is approved first. It goes in through a Google service account the owner shares **one
+  calendar** with, so it can never reach Gmail. The owner connects it in Settings → Google Calendar (steps are shown there). The key
+  is encrypted in `data/google_calendar.bin` on that machine only; never print it, commit it or write the calendar's address in public
+  files. Protected events reach the model only as "Busy (private)". Nobody is emailed (`sendUpdates=none`).
+- **Job links** (`lulu/leads.py`, 2026-12-25): every morning (`lulu daily`) and on request, up to 60 open jobs that fit the owner, from
+  the public SimplifyJobs lists on GitHub and the company boards in `lulu/boards.py`. Plain rules, no model. Shown in Digests → Links;
+  "apply to links 1-10" applies one by one: one yes covers preparing the named jobs, and **each finished form still needs its own yes
+  before it is submitted**. Jobs that would reject the owner anyway are skipped. **Never LinkedIn or Indeed**: their terms forbid
+  programs, and the owner could lose the account.
+- Outlook calendar (**not connected, and not to be**, unless the university's IT says yes; issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
   warning), list, change and delete Outlook events; each change is shown for approval first.
   **Owner step, once:** register a free app at entra.microsoft.com (App registrations → New;
   personal + work/school accounts; Authentication → allow public client flows; API permissions →

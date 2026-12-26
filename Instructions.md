@@ -79,6 +79,15 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 ## Done
 <!-- Settled questions, with their answers and the date. -->
 
+### 2026-12-25: turn on the daily job links (to do, now)
+New from the laptop: `lulu/leads.py` (job links) and `lulu/gcal.py` (Google Calendar); see context.md. Tested there with made-up data, and
+the link list with the live sources. On the server:
+1. `python -m tests.test_leads`, `test_gcal`, `test_apply`, `test_tailor` and `test_router` pass.
+2. Run `lulu links` once so today's list is there (about half a minute). The morning run makes it from now on.
+3. The web app was rebuilt, and Digests → Links shows the list.
+4. Don't start any application, and don't connect the calendar: both are the owner's to start.
+5. Write the results here: how many links and any source that failed. No company names, no personal details.
+
 ### 2026-12-25: check tailored resumes and reply tracking on the server (done 2026-12-25, `35a0244`)
 The owner asked the server to check the tailored resumes and the reply tracking built on the laptop, and to fix what is wrong.
 
