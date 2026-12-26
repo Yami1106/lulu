@@ -33,6 +33,15 @@ def alone():
         _mine.alone = False
 
 
+def carried(work):
+    """`work`, for another thread: it belongs to the same chat, and is as alone, as this one."""
+    bridge, by_itself = getattr(_mine, "bridge", None), is_alone()
+    def run(*a, **k):
+        _mine.bridge, _mine.alone = bridge, by_itself
+        return work(*a, **k)
+    return run
+
+
 def is_alone() -> bool:
     return getattr(_mine, "alone", False)
 

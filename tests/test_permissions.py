@@ -230,7 +230,7 @@ def second_try():
         b = p.chromium.launch()
         for old, act, want in (("Please finish the check.", slow, "captcha"), ("", "er.textContent = 'Name is not valid.'", None), ("Please finish the check.", "er.textContent = 'Name is not valid.'", None)):
             app, asked = apply.Application.__new__(apply.Application), []
-            app.page, app.plan, app.pid, app.live = b.new_page(), N(company="Acme", role="Intern"), "p", N(tick=None)
+            app.page, app.plan, app.pid, app.live = b.new_page(), N(company="Acme", role="Intern"), "p", N(tick=None, touched=False)
             app.late_guesses, app.recheck, app.report, app.show, app.aim, app.settle = (lambda *a: None), (lambda: False), (lambda: ""), (lambda *a, **k: None), (lambda *a, **k: None), (lambda *a, **k: None)
             def person(why):
                 asked.append(why)

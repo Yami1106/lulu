@@ -686,12 +686,12 @@ class Handler(BaseHTTPRequestHandler):
             pid = url.path.rsplit("/", 1)[1]
             if "live" in q and (t := takeover.OPEN.get(pid)):
                 try:
-                    pic, n, focus = t.wait_frame(int(q["live"][0]))
+                    pic, n, focus = t.wait_frame(int(q["live"][0]), want=min(1920, max(0, int(q.get("want", ["0"])[0]))))
                 except ValueError:
                     return self.send(400, {"error": "bad frame"})
                 if "raw" in q:                          # the picture itself, its facts in headers: no base64, no JSON
                     from urllib.parse import quote as _q
-                    return self.send(200, pic, "image/jpeg", more={"X-Frame": str(n), "X-Focus": focus, "X-Hands": "1" if t.hands else "",
+                    return self.send(200, pic, "image/jpeg", more={"X-Frame": str(n), "X-Focus": focus, "X-Hands": "1" if t.hands else "", "X-Held": "1" if t.grab else "",
                                                                    "X-Url": _q(getattr(t, "url", ""), safe=":/?&=#%")})
                 return self.send(200, {"n": n, "focus": focus, "url": getattr(t, "url", ""), "hands": t.hands, "image": base64.b64encode(pic).decode()})
             if "live" in q:

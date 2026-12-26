@@ -45,16 +45,16 @@ export async function api<T = unknown>(path: string, body?: unknown, signal?: Ab
 }
 
 /** One live frame of Lulu's browser: the JPEG itself, its number and the page's facts in headers. */
-export async function liveFrame(id: string, after: number, signal?: AbortSignal) {
+export async function liveFrame(id: string, after: number, signal?: AbortSignal, want = 0) {
   const headers: Record<string, string> = {}
   if (token) headers['X-Lulu-Token'] = token
   else headers['X-Lulu-Device'] = deviceKey()
-  const res = await fetch(`/api/preview/${id}?live=${after}&raw=1`, { headers, signal })
+  const res = await fetch(`/api/preview/${id}?live=${after}&raw=1${want ? `&want=${want}` : ''}`, { headers, signal })
   if (res.status === 401) throw token ? staleDesktop() : new NotPaired()
   if (!res.ok) throw new Error(res.status === 409 ? 'closed' : res.statusText)
   const h = res.headers
   return { n: Number(h.get('X-Frame') ?? -1), focus: (h.get('X-Focus') ?? '') as '' | 'text' | 'password' | 'frame',
-           url: decodeURIComponent(h.get('X-Url') ?? ''), hands: h.get('X-Hands') === '1', image: await res.blob() }
+           url: decodeURIComponent(h.get('X-Url') ?? ''), hands: h.get('X-Hands') === '1', held: h.get('X-Held') === '1', image: await res.blob() }
 }
 
 export type Upload = { id: string; name: string; size: number; kind: string }

@@ -102,7 +102,7 @@ def test_server_side_and_queue():
 
 
 def test_watch_browser():
-    """The owner can open the browser any time: look-only while Lulu works, Show on page outlines the field."""
+    """The owner can open the browser any time: looking and Show on page don't stop Lulu, a click takes over."""
     from playwright.sync_api import sync_playwright
     from lulu import takeover
     with sync_playwright() as p:
@@ -114,8 +114,8 @@ def test_watch_browser():
         t = takeover.Takeover("w1", lambda: page)
         with t:
             t.seen = __import__("time").time()
-            t.push([{"t": "click", "x": 0.5, "y": 0.5}, {"t": "text", "text": "typed by the owner"}])
-            assert t.todo.empty(), "clicks and typing are dropped while Lulu works"
+            t.push([{"t": "move", "x": 0.5, "y": 0.5}, {"t": "up", "x": 0.5, "y": 0.5}])
+            assert t.todo.empty() and not t.grab, "a mouse passing over takes nothing"
             t.push([{"t": "show", "id": month["id"], "frame": month["frame"]}])
             t.tick()
             assert page.evaluate("document.querySelector('[data-lulu-shown]') !== null"), "Show on page outlines the field"
@@ -124,13 +124,14 @@ def test_watch_browser():
             while t.n < 1 and __import__("time").time() < end:
                 t.tick()
             assert t.n >= 1 and t.url, "a frame and its address were sent"
+            assert not t.touched, "looking around isn't taking over"
             assert t.cast, "streamed the way DevTools does, not screenshot by screenshot"
             t.hands = True
             t.push([{"t": "text", "text": "x"}])
             assert not t.todo.empty(), "on the owner's turn their typing counts"
         assert "w1" not in takeover.OPEN
         b.close()
-    print("watch ok: browser viewable any time, look-only while Lulu works, Show on page finds the field")
+    print("watch ok: browser viewable any time, looking doesn't stop Lulu, Show on page finds the field")
 
 
 def test_workday_bits():

@@ -56,6 +56,11 @@ RESUME_AGAIN = "Try my resume for this job again"
 _ONE = threading.Lock()          # one browser profile: one application at a time, whichever chat asks
 
 
+class YourHands(BaseException):
+    """The owner used the page while Lulu was working on it: she looks at it afresh. Not an Exception, so no
+    "try the next thing" on the way up swallows it and carries on with a page that isn't there any more."""
+
+
 class Stop(Exception):
     """Something only the owner can do; carries what to tell them."""
 
@@ -314,6 +319,13 @@ class Application:
         self.coded = False                              # this page has its own country-code box
         self.ways_tried: dict[str, set] = {}            # page -> buttons tried by find_way
         self.live = takeover.Takeover(self.pid, self.newest)  # "Show browser" in the app, any time during the run
+        self.live.before, self.live.after = self.look_first, self.note_box
+        self.walking = False                            # in the form: only there does a taken-over page mean starting it afresh
+        self.held_before: dict[tuple, object] = {}      # box -> what it held when the owner took over
+        self.yours: set[tuple] = set()                  # boxes the owner changed by hand: she leaves them alone
+        self.by_hand: list[str] = []                    # and their names, for the review
+
+    live, yours, by_hand = None, frozenset(), ()                 # until __init__ (tests make bare ones)
 
     # -- showing the owner what is happening
     def show(self, status: str = "", f: dict | None = None, row: dict | None = None, picture: bool = True, **more) -> None:
@@ -336,6 +348,100 @@ class Application:
             self.live.tick()
         except Exception:
             pass
+        if self.live and self.live.touched and not self.live.hands:
+            self.step_aside()
+            if self.walking:
+                raise YourHands
+
+    def look_first(self) -> None:
+        try:
+            self.held_before = {**{self.box(f): f["value"] for f in forms.read(self.newest())}, **self.held_before}
+        except Exception:                                         # mid-navigation
+            pass
+
+    def note_box(self) -> None:
+        """Mark the box the owner is in: a site that fills another one meanwhile (Lever, from the resume) isn't them."""
+        for _, fr in forms._frames(self.newest()):
+            try:
+                fr.evaluate("() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; if (e && e !== document.body) e.setAttribute('data-lulu-yours', ''); }")
+            except Exception:
+                pass
+
+    def was_theirs(self, f: dict) -> bool:
+        """Typed boxes: only one they were in. Lists, ticks and the like change without holding the cursor."""
+        if f["kind"] not in ("text", "url", "tel", "email", "number", "textarea", "date"):
+            return True
+        try:
+            return forms._loc(self.page, f).get_attribute("data-lulu-yours", timeout=1000) is not None
+        except Exception:
+            return True
+
+    def step_aside(self) -> None:
+        """The owner clicked or typed while it was Lulu's turn: theirs comes first. She waits until they let go,
+        then takes over what they changed as their answer, and never puts her own back."""
+        live = self.live
+        if live.taken():
+            ui.preview({"id": self.pid, "status": "You have the browser. Lulu waits"}, b"")
+            for fr in self.newest().frames:
+                try:
+                    fr.evaluate("() => { for (const i of ['lulu-hand', 'lulu-ring']) document.getElementById(i)?.remove() }")
+                except Exception:
+                    pass
+        while live.taken():
+            if ui.stopped():
+                raise Stop("you stopped it. Nothing was submitted")
+            live.tick()
+        live.touched = live.begun = False
+        self.page = self.newest()
+        try:
+            self.page.wait_for_timeout(400)                       # not settle(): that one listens for the owner too
+        except Exception:
+            self.page = self.newest()
+        if any(re.search(r"\b(submit|send|finish)\b|^apply$", t, re.I) for t in live.clicks):
+            self.helped = True                                    # a thank-you page now is from their own Submit
+        live.clicks.clear()
+        try:
+            now = forms.read(self.page)
+        except Exception:
+            now = []
+        for f in now:
+            k = self.box(f)
+            if f["value"] == self.held_before.get(k, f["value"]) or f["kind"] in ("password", "search", "file") or f.get("unseen") or not self.was_theirs(f):
+                continue
+            self.yours.add(k)
+            self.guessed.discard(k)
+            self.kept.pop(k, None)
+            label = facts.norm(f["label"])[:140] or f["name"] or "Answer"
+            key = f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"
+            self.filled.pop(key, None)
+            self.by_hand = [*dict.fromkeys([*self.by_hand, label])]
+            if f["value"] and facts.key_of(f) != "code":
+                self.kept[k] = (f["value"], "you", f["value"])
+                self.filled[key] = (label, "ticked" if f["kind"] == "check" else " | ".join(f["value"]) if isinstance(f["value"], list) else str(f["value"]), "you")
+        self.held_before = {}
+        ui.preview({"id": self.pid, "status": "Going on from here"}, b"")
+
+    def thinking(self, think, *a, **k):
+        """Ask a model without the browser standing still: the owner's clicks are played meanwhile."""
+        if not self.live:
+            return think(*a, **k)
+        out: dict = {}
+        def work():
+            try:
+                out["is"] = think(*a, **k)
+            except BaseException as e:
+                out["no"] = e
+        t = threading.Thread(target=ui.carried(work), daemon=True, name="lulu-thinking")
+        t.start()
+        while t.is_alive():
+            try:
+                self.live.tick()
+            except Exception:
+                pass
+            t.join(0.02)
+        if "no" in out:
+            raise out["no"]
+        return out["is"]
 
     # -- looking at the page
     def settle(self, was: str = "", seconds: float = 8) -> None:
@@ -656,7 +762,7 @@ class Application:
             try:
                 odd, self.unlooked = {}, False
                 for at in range(0, len(rows), 20):               # a small model reads a short list better
-                    odd |= {at + i: x for i, x in crew.second_look([(q, v) for _, q, v in rows[at:at + 20]], f"{self.plan.role} at {self.plan.company}", sure=True)}
+                    odd |= {at + i: x for i, x in self.thinking(crew.second_look, [(q, v) for _, q, v in rows[at:at + 20]], f"{self.plan.role} at {self.plan.company}", sure=True)}
             except Exception:                                    # her model is away: not looked at, and not noted as fine
                 rows, odd, self.unlooked = [], {}, True
             for i, (k, q, v) in enumerate(rows):
@@ -676,6 +782,7 @@ class Application:
             up = files                                           # a single unnamed required file is the resume
         for f in up[:1]:                                         # first: many sites fill the form from it
             had, put_at = {self.box(g) for g in fields if g["value"]}, time.time()
+            self.was_empty, self.put_at = empty, put_at          # noted first: the owner may take over right after
             self.put(f, [str(self.resume)], "your documents")
             self.page.wait_for_timeout(1200)
             self.settle(seconds=5)
@@ -691,8 +798,6 @@ class Application:
                 tried.add(self.name(f))
                 self.one(f, F, asks)
             self.page.wait_for_timeout(250)
-        if up:
-            self.was_empty, self.put_at = empty, put_at
         self.late_guesses(F, asks)
         if asks:
             self.recheck()                                       # a resume the site read, or a chosen address, rewrites boxes: right again before anyone is asked
@@ -757,6 +862,8 @@ class Application:
                 pass
 
     def one(self, f: dict, F: dict, asks: list) -> None:
+        if self.box(f) in self.yours and not f["error"]:         # the owner put this in, or took it out, by hand
+            return
         said = self.answered.get(facts.norm(f["label"]))
         if said and not f["error"]:
             if not f["value"]:
@@ -768,7 +875,7 @@ class Application:
             return self.unguess(f)                               # an optional box labelled only with the company's name asks nothing: no guessing (Humble Robotics)
         a = facts.answer(f, F, self.context())
         if (a is None or a is facts.ASK) and f["required"] and not f["value"] and f["kind"] != "textarea" and not facts.key_of(f):
-            k, for_it = crew.huddle(f, F)                        # no rule, and the six only lean: Lulu reads it too
+            k, for_it = self.thinking(crew.huddle, f, F)                        # no rule, and the six only lean: Lulu reads it too
             if k:
                 b = facts.answer({**f, "_key": k}, F, self.context())
                 if isinstance(b, facts.Answer):
@@ -925,7 +1032,7 @@ class Application:
                 q |= {"kind": "select", "options": docs + ["Leave it empty"], "value": (next((d for d in hit if "latest" in d), hit[0]) if hit and k != "lor" else ""),
                       "why": "attached to this application only if you pick it"}
             elif not opts and (kind == "textarea" or q["kind"] == "text" and re.search(r"\?|\b(why|describe|tell us|explain)\b", f["label"], re.I)) and not why and not q["value"]:
-                q["value"] = draft_answer(q["label"], self.plan, self.posting, f["max"])
+                q["value"] = self.thinking(draft_answer, q["label"], self.plan, self.posting, f["max"])
                 q["kind"], q["why"] = "long", "Lulu's draft: check it, edit it" if q["value"] else "your own words needed"
             elif not why:
                 q["why"] = "not in your profile"
@@ -939,6 +1046,10 @@ class Application:
         if got is None:
             raise Stop(f"{len(cards)} question{'s need' if len(cards) != 1 else ' needs'} your answer: " + "; ".join(c["label"][:60] for c in cards[:3]) + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
         blank = []
+        for c in cards:                                          # kept first: the owner may take the browser while these go in
+            f, k = by_id[c["id"]]
+            if (v := got.get(c["id"])) and f["kind"] not in ("file", "check") and k != "code":
+                self.answered[facts.norm(f["label"])] = v
         for c in cards:
             f, k = by_id[c["id"]]
             v = got.get(c["id"]) or ""
@@ -956,6 +1067,7 @@ class Application:
             bad = self.put(f, v, "you")
             if bad:
                 blank.append(f"{c['label'][:120]} ({bad})")
+                self.answered.pop(facts.norm(f["label"]), None)
                 continue
             if f["kind"] not in ("file",) and k != "code":        # a code works once: never typed again when the site refuses it
                 self.answered[facts.norm(f["label"])] = v
@@ -1295,7 +1407,7 @@ class Application:
         w = w or ways.elsewhere(self.page.url, btns, tried)      # Spirit: what worked at other companies
         if not w:
             self.show("Spirit is working out how to go on")
-            w = ways.guess(self.page.url, self.text(), btns, fields, tried)
+            w = self.thinking(ways.guess, self.page.url, self.text(), btns, fields, tried)
         if w:
             tried.add(ways._n(w["text"]))
         return w
@@ -1398,6 +1510,8 @@ class Application:
             no["Spirit"].append("Lulu found her own way to this form, and it doesn't name the job")
         if captcha:
             no["Spirit"].append("the form has a CAPTCHA, which only you can do")
+        if self.by_hand:
+            no["Lulu"].append(f"you changed {', '.join(self.by_hand[:4]) } by hand, so have the last look")
         if self.letter_doubt and (self.cover and self.cover.name in files or any(why == "cover letter" for _, _, why in self.filled.values())):
             no["Mel"].append(self.letter_doubt)
         no["Lac"] += odd
@@ -1450,8 +1564,16 @@ class Application:
             raise Stop("it's ready but needs your look. " + " ".join(found.split())[:400])
         else:
             self.show("Ready to submit: check it, then decide")
-        if not may and not ui.confirm(f"Submit this application to {p.company}?", detail=(found + "\n\n" if found else "") + self.report(), yes="Submit application", no="Don't submit",
-                          image=picture, browser=self.pid, tick=self.live.tick):
+        thanked = self.receipts()
+        yes = may or ui.confirm(f"Submit this application to {p.company}?", detail=(found + "\n\n" if found else "") + self.report(), yes="Submit application", no="Don't submit",
+                          image=picture, browser=self.pid, tick=self.live.tick)
+        if self.live.touched and not may:                         # they used the page while the card was up
+            self.step_aside()
+            if self.receipts() - thanked and not forms.read(self.page):
+                return self.sent()                                # and sent it themselves
+            if yes and (not any(x["text"] == b["text"] and not x["disabled"] for x in forms.buttons(self.page)) or any(f["required"] and not f["value"] for f in forms.read(self.page))):
+                return None                                       # it isn't the page they said yes to
+        if not yes:
             if ui.unanswered():
                 raise Stop("it's filled and ready, and waits for your yes")
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
@@ -1545,12 +1667,12 @@ class Application:
         if CLOSED.search(self.posting[:6000]) and not forms.read(page):
             return f"That posting is closed: {self.url}"
         self.show("Reading the posting…", url=self.url)
-        self.plan = p = make_plan(self.posting, self.url, self.title)
+        self.plan = p = self.thinking(make_plan, self.posting, self.url, self.title)
         from . import jobs, tailor
         self.walls = tailor.knockouts(self.posting)
         flags, cap = jobs.checks({"role": p.role, "text": self.posting}, p.kind)
         self.walls += flags if cap < 5 else []
-        p.cover_letter, self.letter_doubt = tailor.true_letter(p.cover_letter, _owner_text(), f"{self.posting} {p.role} {p.company}")
+        p.cover_letter, self.letter_doubt = self.thinking(tailor.true_letter, p.cover_letter, _owner_text(), f"{self.posting} {p.role} {p.company}")
         if self.tailor:
             walls = self.walls
             p.concerns = [*walls, *p.concerns]      # first: these reject before anyone reads a resume
@@ -1567,7 +1689,7 @@ class Application:
         if self.tailor:
             self.show("Making your resume for this job…", picture=False)
             short = self.company if self.company and p.company.lower().startswith(self.company.lower()) else p.company      # "Oceaneering", not "Oceaneering International"
-            if (t := tailor.for_job(self.posting, short, p.role, self.url)):
+            if (t := self.thinking(tailor.for_job, self.posting, short, p.role, self.url)):
                 self.resume, self.tailored = t.pdf, t
                 tailor.show(t)
             else:
@@ -1584,6 +1706,19 @@ class Application:
                     "or tell Lulu to apply again.")
 
     def walk(self) -> str:
+        """Page by page to the end; whenever the owner took the browser meanwhile, on from what it shows now."""
+        self.walking = True
+        try:
+            while True:
+                try:
+                    return self.pages()
+                except YourHands:
+                    if ui.stopped():
+                        raise Stop("you stopped it. Nothing was submitted")
+        finally:
+            self.walking = False
+
+    def pages(self) -> str:
         seen: dict[str, int] = {}
         waited: set[str] = set()
         for n in range(MAX_PAGES):
