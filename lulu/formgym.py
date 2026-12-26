@@ -454,7 +454,7 @@ def apply_site(site) -> tuple[dict | None, str]:
     """Lulu applies once to this copy (sitegen.Site) as the made-up applicant: (what arrived, error)."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from tests import practice
-    from . import answers, apply
+    from . import accounts, answers, apply
     got: list = []
 
     class H(BaseHTTPRequestHandler):
@@ -474,7 +474,8 @@ def apply_site(site) -> tuple[dict | None, str]:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     err = ""
     try:
-        with practice.applicant(), mock.patch.object(answers, "_history", lambda: site.jobs):
+        sap = ("127.0.0.1",) if site.family == "sapdoor" else accounts.STANDING      # this copy stands for SAP's site: the same permissions as there
+        with practice.applicant(), mock.patch.object(answers, "_history", lambda: site.jobs), mock.patch.object(accounts, "STANDING", sap):
             apply.run(f"http://127.0.0.1:{srv.server_address[1]}/job")
     except Exception as e:
         err = f"{type(e).__name__}: {str(e)[:120]}"

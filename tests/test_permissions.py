@@ -200,6 +200,19 @@ def page():
         app.one(x, F, [])
         app.unguess(y)
         assert [f["value"] for f in forms.read(pg)] == ["", "mine"]
+        # "I do not accept" is a no too (Waymo's own page)
+        pg.set_content("<button onclick=\"document.title='go'\">Apply now</button><div role=dialog style='position:fixed;inset:0'><p>Cookies help us.</p><button onclick=\"document.title='bad'\">I accept</button><button onclick='this.parentElement.remove()'>I do not accept</button></div>")
+        forms.press(pg, forms.buttons(pg)[0])
+        assert pg.title() == "go"
+        # Enter searches a slow list; it never sends the form it is in, and Submit still works afterwards
+        pg.set_content("<form id=f><label for=s>School*</label><input id=s role=combobox aria-expanded=false><button type=submit>Submit</button></form><script>window.sent=0;f.onsubmit=e=>{e.preventDefault();sent++}</script>")
+        box = forms.read(pg)[0]
+        pg.locator("#s").press("Enter")
+        assert pg.evaluate("sent") == 1, "in a plain form Enter sends"
+        forms.fill(pg, box, "Example University", A.choose)
+        assert pg.evaluate("sent") == 1
+        forms.press(pg, next(b for b in forms.buttons(pg) if b["text"] == "Submit"))
+        assert pg.evaluate("sent") == 2
         # Stanford: the box went away because the resume is attached; a box that went away without it is still a failure
         app = apply.Application.__new__(apply.Application)
         app.page = pg

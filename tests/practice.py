@@ -31,7 +31,7 @@ JOBS = [{"company": "Robo Labs", "title": "Robotics Intern", "place": "Boston, M
         {"company": "Campus IT", "title": "Assistant", "place": "Springfield, MA", "start": "Jan 2026", "end": "May 2026", "text": "Helped students."}]
 OWNER = {   # what the applicant says when asked (matched on a piece of the question)
     "gender": "Decline to self-identify", "race": "Decline to self-identify", "disabil": "I do not want to answer", "salary": "35 per hour", "start": "May 24, 2027",
-    "relatives": "No", "intend to work": "Boston, MA", "why": "I like robots.", "hybrid": "Yes", "impressive": "I built a robot.", "pronouns": "they/them", "transcript": "Masters transcript", "ai tools": "I agree"}
+    "relatives": "No", "intend to work": "Boston, MA", "why": "I like robots.", "hybrid": "Yes", "impressive": "I built a robot.", "pronouns": "they/them", "transcript": "Masters transcript", "ai tools": "I agree", "require work authorization": "Yes", "what kind": "CPT", "frequency": "Hourly", "currency": "USD - $", "amount": "35"}
 
 CSS = "<style>body{font:15px sans-serif;margin:24px}label,p,.q{display:block;margin:10px 0 3px}.menu div{padding:3px;border:1px solid #ccc}.hide{position:absolute;left:-9999px;opacity:0}.err{color:#b00}</style>"
 JS = """<script>

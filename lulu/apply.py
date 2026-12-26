@@ -1047,7 +1047,7 @@ class Application:
             return
         forms.no_cookies(self.page)
         link.click(timeout=5000)
-        js = "() => { const d = [...document.querySelectorAll('[role=dialog],.sfDialogBox,[class*=dialogBoxWrapper]')].filter(e => e.getClientRects().length && e.innerText.trim().length > 80)[0]; return d ? d.innerText : ''; }"
+        js = "() => { const d = [...document.querySelectorAll('[role=dialog],.sfDialogBox,[class*=dialogBoxWrapper]')].filter(e => e.getClientRects().length && e.innerText.trim().length > 40)[0]; return d ? d.innerText : ''; }"
         text, end = "", time.time() + 8
         while not text and time.time() < end:
             self.page.wait_for_timeout(400)

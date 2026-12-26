@@ -58,6 +58,14 @@ SCAN_JS = r"""
     }
     return '';
   };
+  const astray = el => {                                       // a label whose "for" names no box on the page (Waymo's School): it means the one box beside it
+    for (let p = el.parentElement, k = 0; p && k < 6 && !p.matches('form,body,main'); p = p.parentElement, k++) {
+      const l = [...p.querySelectorAll('label[for]')].filter(x => shown(x) && x.htmlFor && !x.getRootNode().getElementById(x.htmlFor));
+      if (l.length > 1 || [...p.querySelectorAll('input,textarea,select')].filter(x => x !== el && shown(x) && !['hidden', 'submit', 'button'].includes(x.type) && !/ts-hidden-accessible|selectized/.test(x.className)).length) return '';
+      if (l.length === 1) return textOf(l[0]);
+    }
+    return '';
+  };
   const groupLabel = (els) => {                                // the question over several options
     const fs = els[0].closest('fieldset');                      // Ashby: <fieldset><label>Race</label> then a page of definitions, then the options
     if (fs && els.every(e => fs.contains(e)) && !fs.querySelector('legend')) {
@@ -75,7 +83,7 @@ SCAN_JS = r"""
     for (let p = el.parentElement, k = 0; p && k < 7; p = p.parentElement, k++) {
       if (!els.every(e => p.contains(e))) continue;
       const c = p.cloneNode(true); let t = clean(c.textContent);
-      for (const e of [...els].reverse()) { const o = own(e) || clean(e.innerText), k = o ? t.lastIndexOf(o) : -1; if (k >= 0) t = t.slice(0, k) + t.slice(k + o.length); }      // the last one is the option: "No" is also in "North Korea"
+      for (const e of [...els].reverse()) { const o = own(e) || clean(e.innerText) || (/^(checkbox|radio)$/.test(e.type) ? e.value : ''), k = o ? t.lastIndexOf(o) : -1; if (k >= 0) t = t.slice(0, k) + t.slice(k + o.length); }      // the last one is the option: "No" is also in "North Korea"
       t = clean(t); if (t.length > 2) return t.slice(0, 600);
     }
     return '';
@@ -148,9 +156,11 @@ SCAN_JS = r"""
 
   // Yes/No drawn as a pair of buttons
   const pair = /^(yes|no)$/i;
-  for (const b of all(document, 'button,[role=button]').filter(b => shown(b) && usable(b) && pair.test(clean(b.innerText)) && !b.matches('[role=radio]'))) {
+  const press = 'button,[role=button],div[onclick],span[onclick]';                    // Paycor's Yes and No are plain boxes, each in a box of its own
+  for (const b of all(document, press).filter(b => shown(b) && usable(b) && pair.test(clean(b.innerText)) && !b.matches('[role=radio]'))) {
     if (seen.has(b)) continue;
-    const mates = [...(b.parentElement?.querySelectorAll('button,[role=button]') || [])].filter(x => pair.test(clean(x.innerText)));
+    let home = b.parentElement, mates = [];
+    for (let k = 0; home && k < 3; home = home.parentElement, k++) { mates = [...home.querySelectorAll(press)].filter(x => pair.test(clean(x.innerText))); if (mates.length > 1 || b.matches('button,[role=button]')) break; }
     if (mates.length === 2 && !b.closest('[role=dialog][aria-modal=true]')) {
       const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /(^|[\s_-])(active|selected)(?=$|[\s_-])/i.test(m.className));
       push(mates, 'choice', groupLabel(mates), { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
@@ -201,7 +211,8 @@ SCAN_JS = r"""
     if (type === 'file') {
       const g = el.closest('[role=group],fieldset'), dull = t => !t || /^(attach|upload|browse|choose|select|drop)\b.{0,25}$/i.test(t);
       const gl = g ? byId(g, g.getAttribute('aria-labelledby')) || clean(g.querySelector('legend')?.innerText) : '';
-      push([el], 'file', !dull(own(el)) ? own(el) : gl || (dull(around(el, [])) ? '' : around(el, [])) || own(el) || el.name,
+      const fm = el.closest('form'), over = fm && fm.querySelectorAll('input[type=file]').length === 1 && !fm.querySelector('input:not([type=file]):not([type=hidden]),select,textarea') ? clean(fm.querySelector('dt,legend,h1,h2,h3,h4')?.innerText) : '';      // Paycor: the upload has a form of its own, named above it
+      push([el], 'file', !dull(own(el)) ? own(el) : gl || (dull(around(el, [])) ? '' : around(el, [])) || over || own(el) || el.name,
         { value: [...(el.files || [])].map(f => f.name).join(', '), accept: el.accept || '' }); continue;
     }
     const inner = el.querySelector?.('input[role=combobox],input[aria-autocomplete]'); if (inner) continue;
@@ -211,10 +222,15 @@ SCAN_JS = r"""
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
     if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form
     const hint = el.tagName === 'SELECT' && el.options.length && /^\W*(month|year|day|mm|yyyy|dd)\W*$/i.test(clean(el.options[0].text)) ? clean(el.options[0].text).replace(/[^a-z]/gi, '') : '';
-    let label = own(el) || around(el) || el.getAttribute('placeholder') || clean(el.getAttribute('title')) || hint || el.name || '';
+    let label = own(el) || astray(el) || around(el) || el.getAttribute('placeholder') || clean(el.getAttribute('title')) || hint || el.name || '';
     if (/^\s*(month|year|day|mm|yyyy|yy|dd)\s*\*?\s*$/i.test(label)) {         // "Month" alone: the question is the group's
       const g = el.closest('fieldset,[role=group]'), q = g && (clean(g.querySelector('legend')?.innerText) || byId(g, g.getAttribute('aria-labelledby')));
       if (q) label = q + ' - ' + label;
+    }
+    const part = clean(el.getAttribute('title'));
+    if (label && part.startsWith(label + ' - ') && !own(el)) label = part;
+    if (/^(amount|currency|frequency|pay period|period|per|rate type)$/i.test(part) && !own(el) && (!/[a-z]/i.test(label) || label === part)) {      // Paycor: "Desired Compensation" over a currency, an amount and a frequency
+      for (let p = el.parentElement, k = 0; p && k < 6 && !p.matches('form,body'); p = p.parentElement, k++) { const q = clean([...p.querySelectorAll('label,legend')].find(l => !l.htmlFor && !l.control)?.innerText); if (q) { label = q + ' - ' + part; break; } }
     }
     if (/^\s*(select one|choose one|select|please select|choose)\b/i.test(label)) {     // "Select One Required": the question is the box's legend
       const lg = el.closest('fieldset')?.querySelector('legend'), q = clean(lg?.innerText || '');
@@ -264,13 +280,13 @@ SCAN_JS = r"""
 
 BUTTONS_JS = r"""
 (prefix) => { const out = []; let n = 0;
-  const all = (root, acc = []) => { for (const el of root.querySelectorAll('*')) { if (el.matches('button,a,[role=button],input[type=submit],input[type=button]')) acc.push(el); if (el.shadowRoot) all(el.shadowRoot, acc); } return acc; };
+  const all = (root, acc = []) => { for (const el of root.querySelectorAll('*')) { if (el.matches('button,a,[role=button],input[type=submit],input[type=button]') || el.matches('div[onclick],span[onclick]') && !el.closest('a,button,[role]') && !el.querySelector('a,button,input,select,textarea,[role],[onclick]')) acc.push(el); if (el.shadowRoot) all(el.shadowRoot, acc); } return acc; };
   const every = all(document); every.forEach(el => el.removeAttribute('data-lulu-btn'));   // a page that changed keeps no old tags
   for (const el of every) { if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); if (!text || text.length > 60) continue;
     const id = prefix + (n++); el.setAttribute('data-lulu-btn', id);
     let sec = ''; for (let p = el; p && !sec; p = p.parentElement) for (let s = p.previousElementSibling; s && !sec; s = s.previousElementSibling) { const h = s.matches('h1,h2,h3,h4,[role=heading],legend') ? s : [...s.querySelectorAll('h1,h2,h3,h4,[role=heading]')].pop(); if (h) sec = h.innerText.trim().slice(0, 80); }
-    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit', opened: el.matches('[aria-haspopup],[data-toggle=dropdown],[data-bs-toggle=dropdown],[aria-expanded]') && (el.getAttribute('aria-expanded') === 'true' || !!el.parentElement?.matches('.open,.show')), field: el.hasAttribute('data-lulu') });
+    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true' || el.matches('div.disabled,span.disabled'), section: sec, submit: el.type === 'submit', opened: el.matches('[aria-haspopup],[data-toggle=dropdown],[data-bs-toggle=dropdown],[aria-expanded]') && (el.getAttribute('aria-expanded') === 'true' || !!el.parentElement?.matches('.open,.show')), field: el.hasAttribute('data-lulu') });
   } return out; }
 """
 
@@ -374,7 +390,7 @@ def shorten(text: str, most: int) -> str:
 
 
 COOKIES_JS = r"""() => {                                          // a cookie notice lying over the page: "no" to all but the necessary ones, never yes
-  const no = /^(decline|reject|refuse|deny|disagree|i disagree|i decline|(use |allow |accept )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)( all| all cookies| cookies| optional cookies| non-essential( cookies)?)?$/i;
+  const no = /^(decline|reject|refuse|deny|disagree|i disagree|i decline|(no, )?i (do not|don't) (accept|agree|consent)|do not accept|(use |allow |accept )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)( all| all cookies| cookies| optional cookies| non-essential( cookies)?)?$/i;
   for (const b of document.querySelectorAll('button,[role=button]')) {
     if (!b.getClientRects().length || !no.test((b.innerText || '').replace(/\s+/g, ' ').trim())) continue;
     for (let p = b.parentElement, k = 0; p && p !== document.body && k < 7; p = p.parentElement, k++) {
@@ -648,6 +664,25 @@ def _short(val: str) -> list[str]:
     return out[:5]
 
 
+NO_SEND_JS = r"""e => { const w = e.ownerDocument.defaultView, last = x => x.composedPath()[0]?.closest?.('button,input');
+  const stop = x => { const b = last(x); if (x.type === 'submit' || b && b.form && (b.type === 'submit' || b.type === 'image')) { x.preventDefault(); x.stopImmediatePropagation(); } };
+  for (const t of ['click', 'submit']) w.addEventListener(t, stop, true);
+  w.__luluFree = () => { for (const t of ['click', 'submit']) w.removeEventListener(t, stop, true); }; }"""
+
+
+def _enter(loc) -> None:
+    """Enter, to search or choose in a list. In a plain form Enter also presses Submit (a school list that was slow to
+    load did, on a half-filled form): while the key is down, nothing here can send. Only apply.py's own Submit does that."""
+    loc.evaluate(NO_SEND_JS)
+    try:
+        loc.press("Enter", timeout=1500)
+    finally:
+        try:
+            loc.evaluate("e => e.ownerDocument.defaultView.__luluFree?.()")
+        except Exception:                                    # the box went away: the guard stays on that page, on the safe side
+            pass
+
+
 def _click(page, loc) -> None:
     """Click it, also when something lies on top: a list left open, or an invisible box over a real one."""
     try:
@@ -675,7 +710,7 @@ def _by_keys(page, f: dict, loc, text: str) -> bool:
             return False
         for n in range(opts.index(text) + 1):
             loc.press("ArrowDown", timeout=1500)
-        loc.press("Enter", timeout=1500)
+        _enter(loc)
         page.wait_for_timeout(700)
         now = next((x["value"] for x in read(page) if x["id"] == f["id"]), "")
         if now and _bare(now) != _bare(text.split(",")[0]) and (_bare(now)[:12] in _bare(text) or _bare(text)[:12] in _bare(now)):
@@ -705,7 +740,7 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
             page.wait_for_timeout(250)
             opts = _wait_options(page, f, 1.2, unlike=before)
             if not opts:                                        # Workday searches when Enter is pressed
-                loc.press("Enter")
+                _enter(loc)
                 opts = _wait_options(page, f, 5.0 if not offered else 3.0 if q == val else 0.6, unlike=before)      # a list that searches on the server is slow the first time (First Solar)
                 now = next((x for x in read(page) if x["id"] == f["id"]), None) if not opts else None
                 if now and now["value"] and choose(val, [now["value"]]) is not None and _bare(loc.input_value()) != _bare(q):

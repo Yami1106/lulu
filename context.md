@@ -127,6 +127,15 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **A picture is never the way on** (2026-12-26, `doors.wordless`): since fb06d66 the button learner took the calendar and pencil icons for "next", so
   every Workday and SmartRecruiters copy failed in the night's practice (0 of 13). Buttons without words now get no learned meaning, and a
   button a rule knows comes before a learned one. `tests/test_sites.py` covers it: run it after any change to `doors.py`.
+- **Enter never sends** (2026-12-26, `forms._enter`; test: `tests/test_permissions.py`): in a search box whose list was slow, Lulu pressed Enter, and in a plain form
+  Enter also presses Submit: a half-filled practice form was sent before the owner's yes. While she presses Enter, clicks on a submit button and `submit` events are now
+  blocked. Always use `_enter`, never `press("Enter")`, in a form.
+- **Three more site copies** (2026-12-26, `sitegen._paycor`, `_embedded`, `_sapdoor`; looked at on the laptop, nothing filled in): Paycor (Yes/No and Continue are
+  plain boxes with `onclick`; bare "Yes"/"No" beside tick boxes; pay in three boxes: currency, amount, frequency), a careers page with Greenhouse built in (a label that
+  points at no box, "I do not accept" cookies), and SuccessFactors' sign-in and new-account pages (terms behind a link: `Application.statement`). ADP and IBM have no copy:
+  ADP asks to accept a privacy notice and IBM to sign in before showing a form.
+- **Standing answers** can differ by kind of job (`answer: {internship: ..., full_time: ...}`), and an education entry's `major_also` lists, in order, the owner's
+  stand-ins for a list without their subject (`answers._major`).
 - **The second pass, causes fixed in general** (2026-12-26; tests: `tests/test_permissions.py`, `tests/test_surprise.py`): only words that appear *after* Submit are a
   receipt (a blank form can thank people for their interest: GrayMatter); a posting already applied to is skipped however its link ends; TomSelect dropdowns and MM/YYYY
   pairs (Waymo); a cookie notice over the page is always declined, never accepted (Evolv); an upload box that disappears because the file is attached (Stanford); slow

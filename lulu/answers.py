@@ -330,6 +330,11 @@ def _pay(f: dict, role: str, posting: str) -> str:
     if not isinstance(pay, dict) or not role or len(lab.split()) > 14 or _YES_NO.match(lab) or f["kind"] in ("check", "checks") \
             or re.search(r"\b(current(ly)?|previous|past|history|last|present|bonus|equity|stock|minimum|lowest)\b", lab, re.I):
         return ""
+    if m := re.search(r" - (currency|frequency|pay period|period|per|rate type)$", lab, re.I):      # one question in three boxes: the figure goes in the third
+        want = (r"^us\s?d\b|^us dollar|^\$" if m.group(1).lower() == "currency" else r"^(hourly|per hour|hour)\b" if _INTERN.search(role) else r"^(yearly|annual(ly)?|per year|year)\b")
+        amount = _pay({**f, "label": lab[:m.start()], "kind": "number", "options": []}, role, posting)
+        hits = [o for o in f.get("options") or [] if re.search(want, o.strip(), re.I)]
+        return hits[0] if amount and len(hits) == 1 else ""
     if re.search(r"[€£₹]|\b(CAD|EUR|GBP|INR|CHF|SGD|AUD)\b", said + " " + (posting or "")):
         return ""                                                          # the figures are US dollars
     intern = bool(_INTERN.search(role))

@@ -24,7 +24,7 @@ import json
 import random
 import re
 
-FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo", "oracle"]
+FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo", "oracle", "paycor", "embedded", "sapdoor"]
 MONTHS = "January February March April May June July August September October November December".split()
 
 POOL = [   # made-up jobs: (title, company, place, what they did)
@@ -494,6 +494,145 @@ draw();
         for what, name, want in (("street", "street", "12 Elm St"), ("ZIP", "zip", "01101"), ("city", "city", "Springfield"), ("state", "state", "Massachusetts"),
                                  ("work permission", "auth", "Yes"), ("first name", "first", "Alex"), ("apartment", "street2", "Apt 3")):
             self.expect(what, name, want)
+        self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
+        return self.html("<div id=app></div>", js)
+
+    # ------------------------------------------------------------ paycor: questions first, and "buttons" that are plain boxes
+    def _paycor(self):
+        r = self.r
+        self.jobs = []                                           # it reads the experience from the resume
+        first = r.random() < .6                                  # a page of Yes/No questions before the form
+        yes = r.random() < .5
+        opts = lambda o, top: f'<option value="">{top}</option>' + "".join(f"<option>{x}</option>" for x in o)
+        yn = lambda n, q: f"""<dd><div><div class=ql><span><img alt=""></span> <label>{q}</label></div><div class=qi><input type=hidden name="q_{n}" value="{_h.escape(q)}">
+          <div><input type=checkbox value=Yes name="a_{n}" data-one=1 required>Yes </div><div><input type=checkbox value=No name="a_{n}" data-one=1 required>No </div></div></div></dd>"""
+        pre = [("move", "This position is based in Boston, Massachusetts. Are you willing to relocate for this position?", "Yes"),
+               ("legal", "Are you legally authorized to work in the United States?", "Yes")]
+        r.shuffle(pre)
+        ask = "".join(f'<div class=qw><div class=qq>{q}</div><div><div id="y_{n}" class=yb onclick="pick(this)">Yes</div></div><div><div id="n_{n}" class=nb onclick="pick(this)">No</div></div></div>' for n, q, _ in pre)
+        self.job_page = f"""<!doctype html><html><head><meta charset=utf-8><title>Careers</title>{CSS}</head><body><h1>Perception Intern</h1><p>Boston, MA</p><p>{'Acme builds robots that see. You will work on mapping, detection and tests with a small team. ' * 12}</p>
+          <style>.bb{{display:inline-block;background:#124;color:#fff;padding:8px;cursor:pointer}}</style><div class=bb onclick="location.href='/form'">Apply for this Position</div> <a href="#">Go back to the job list</a></body></html>"""
+        form = f"""<div id=title>Application For Employment</div><form id=up><input id=rf name=resume type=file style="position:absolute;left:-1000000em" required><dl><dt>* Apply with a Resume</dt>
+          <dd><div>Upload a text, word or pdf file by clicking a link below, or drag and drop into this box.</div><label for=rf>Choose a File</label> <a href="#">Google Drive</a> <a href="#">Dropbox</a></dd></dl></form>
+          <form id=main onsubmit="return false"><dl><dt>Personal Information</dt>
+          <dd><label for=fn>First Name</label><input id=fn name=first required></dd><dd><label for=pn>Preferred Name</label><input id=pn name=preferred></dd><dd><label for=ln>Last Name</label><input id=ln name=last required></dd>
+          <dd><label for=em>Email</label><input type=email id=em name=email required></dd><dd><label for=mo>Mobile Phone</label><input type=tel id=mo name=mobile placeholder="(ddd) ddd-dddd" required></dd>
+          <dd><label for=ad>Address</label><input id=ad name=address required></dd><dd><label for=ci>City</label><input id=ci name=city required></dd>
+          <dd><label for=st>State</label><select id=st name=state required>{opts(["AK", "AL", "CA", "MA", "ME", "MI", "NY"], "Please Select")}</select></dd><dd><label for=zi>Postal Code</label><input id=zi name=zip required></dd></dl>
+          <dl><dt>Questions</dt>{yn("auth", "Are you legally authorized to work in the United States?")}{yn("visa", "Will you now, or in the future, require sponsorship for employment visa status (e.g. H-1B visa status)?")}
+          <dd><div><label>How did you hear about us?</label></div><div><select name=heard>{opts(["LinkedIn", "Company Website", "Indeed", "Referral", "Other"], "Please Select an Option")}</select></div></dd></dl>
+          <dl><dd><div><div class=ql><label>Desired Compensation</label></div><div class=qi><select name=pay_in title="Desired Compensation - Currency" required>{opts(["USD - $", "AUD - $", "EUR - €"], "Please Select")}</select></div></div>
+          <div><div class=ql></div><div class=qi><input name=pay type=number step=any title=Amount placeholder="0.00" required></div></div>
+          <div><div class=ql></div><div class=qi><select name=pay_per title=Frequency required>{opts(["Yearly", "Hourly"], "Please Select")}</select></div></div></dd></dl>
+          <dl><dt>Veteran status</dt><dd><div><input type=radio id=v1 name=veteran value=1><label for=v1>I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN LISTED ABOVE</label></div>
+          <div><input type=radio id=v2 name=veteran value=2><label for=v2>I AM NOT A PROTECTED VETERAN</label></div><div><input type=radio id=v3 name=veteran value=3><label for=v3>I DO NOT WISH TO IDENTIFY AT THIS TIME</label></div></dd></dl>
+          <dl><dd><div><label>Acceptance</label></div><div>By checking this box, you agree to the terms of the privacy policy.</div><div><input type=checkbox name=accept value="I have read and agree to this statement" required> I have read and agree to this statement </div></dd></dl>
+          <button type=submit id=go>Submit</button></form>"""
+        js = """
+window.pick = e => { const w = e.closest('.qw'); for (const x of w.querySelectorAll('.yb,.nb')) x.classList.remove('selected'); e.classList.add('selected'); V['pre_' + e.id.slice(2)] = e.innerText;
+  if ([...document.querySelectorAll('.qw')].every(q => q.querySelector('.selected'))) $('#cont').classList.remove('disabled'); };
+const main = () => { document.querySelector('#app').innerHTML = FORM;
+  for (const c of document.querySelectorAll('[data-one]')) c.onchange = () => { if (c.checked) document.querySelectorAll('[name=' + c.name + ']').forEach(x => { if (x !== c) x.checked = false; }); V['said' + c.name] = c.checked ? c.value : ''; };
+  document.querySelector('#go').onclick = () => { const o = {...collect(), ...V, resume: $('#rf').files[0] ? $('#rf').files[0].name : ''};
+    if (['first', 'last', 'email', 'mobile', 'address', 'city', 'state', 'zip', 'saida_auth', 'saida_visa', 'pay_in', 'pay', 'pay_per', 'resume', 'accept'].some(k => !o[k])) return;
+    Object.assign(V, o); send(); }; };
+if (PRE) { $('#app').innerHTML = PRE; window.saveIt = () => { if (!$('#cont').classList.contains('disabled')) main(); }; } else main();
+""".replace("FORM;", json.dumps(form) + ";").replace("(PRE)", f"({json.dumps(first)})").replace("= PRE;", "= " + json.dumps(
+            f'<p>In order to apply for this position, please answer the questions below.</p>{ask}<div id=cont class="bb disabled" onclick="saveIt()" title="You will need to answer all questions before continuing.">Continue</div>') + ";")
+        for what, name, want in (("first name", "first", "Alex"), ("last name", "last", "Chen"), ("city", "city", "Springfield"), ("state", "state", "MA"), ("ZIP", "zip", "01101"),
+                                 ("work permission", "saida_auth", "Yes"), ("sponsorship", "saida_visa", "Yes"), ("currency", "pay_in", "USD - $"), ("pay period", "pay_per", "Hourly"), ("pay", "pay", "35"),
+                                 ("veteran", "veteran", "2"), ("agreed", "accept", lambda v: v is True)):
+            self.expect(what, name, want)
+        for n, _, want in pre if first else []:
+            self.expect(f"question first: {n}", "pre_" + n, want)
+        self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
+        return self.html("<style>.bb,.yb,.nb{display:inline-block;border:1px solid #888;padding:5px 9px;cursor:pointer}.selected{background:#cde}.disabled{opacity:.6}</style><div id=app></div>", js)
+
+    # ------------------------------------------------------------ embedded: the form is part of the company's own job page
+    def _embedded(self):
+        r = self.r
+        self.jobs = []
+        ts = lambda n, label, o, slow: (f'<div class=fg><label for="{n}{"-ts-control" if not slow else "_x"}">{label} <small>(required)</small></label><div class=tsw data-n="{n}" data-o=\'{_h.escape(json.dumps(o))}\'{" data-async=1" if slow else ""}>'
+                                        f'<select id="{n}" name="{n}_id" class="form-control tomselected ts-hidden-accessible" style="position:absolute;width:1px;height:1px;opacity:0" required tabindex=-1></select></div></div>')
+        sel = lambda n, label, o, must=True: f'<div class=fg><label for={n}>{label}{" <small>(required)</small>" if must else ""}</label><select id={n} name={n}{" required" if must else ""}><option value=""></option>{"".join(f"<option>{x}</option>" for x in o)}</select></div>'
+        txt = lambda n, label, must=True, more="": f'<div class=fg><label for={n}>{label}{" <small>(required)</small>" if must else ""}</label><input id={n} name={n} {more}{" required" if must else ""}></div>'
+        two = lambda n, label: f'<div class=fg><label for={n}_m>{label} <small>(required)</small></label><div class=dates><input type=number id={n}_m name={n}_m placeholder=MM required><input type=number id={n}_y name={n}_y placeholder=YYYY aria-label=YYYY required></div></div>'
+        races = ["I don't wish to answer", "White", "Hispanic or Latino", "Black or African American", "Asian"]
+        kinds = ["CPT", "OPT", "J-1", "Other", "I don't know", "Not applicable"]
+        r.shuffle(races)
+        body = f"""<div id=ck role=dialog aria-modal=true style="position:fixed;inset:40px;background:#fff;z-index:50"><p>Cookies allow websites to make your experience better. You can block some or all cookies.</p><button type=button onclick="ck.dataset.said='yes';ck.remove()">I accept</button>
+          <button type=button onclick="ck.remove()">I do not accept</button></div>
+          <h1>Perception Intern</h1><p>Boston, MA</p><a href="#apply">Apply now</a><p>{'Acme builds robots that see. You will work on mapping, detection and tests with a small team. ' * 14}</p>
+          <h2 id=apply>Apply for this job</h2><form id=f onsubmit="return false">{txt("first", "First Name")}{txt("last", "Last Name")}{txt("email", "Email", more="type=email")}{txt("phone", "Phone Number", more="type=tel")}
+          <div class=fg><label for=resume>Resume <small>(required)</small></label><input type=file id=resume name=resume required aria-describedby=rh><div id=rh>Accepted formats: PDF, DOC, DOCX</div></div>
+          {txt("web", "Website", False)}{txt("li", "LinkedIn Profile", False)}
+          {sel("needs", "Do you require work authorization?", ["Yes", "No", "Unknown"])}{sel("kind", "If yes, what kind? (If you do not require it, please select Not applicable.)", kinds)}
+          {txt("legal", "Please provide your full legal name")}<h3>Education</h3><div id=edu><div class=eg><button type=button aria-label="Remove education">&times;</button>
+          {ts("school", "School", SCHOOLS, True)}{ts("degree", "Degree", DEGREES, False)}{ts("disc", "Discipline", FIELDS, False)}{two("st", "Start date")}{two("en", "End date")}</div></div><button type=button id=more>+ Add another education</button>
+          {sel("vet", "Please indicate if you are a veteran", ["I am a protected veteran", "I am not a protected veteran", "I don't wish to answer"])}
+          <div class=fg><label>Please indicate your race / ethnic group (choose all that apply)</label>{"".join(f'<div><input type=checkbox id=rc{i} name=race value="{x}"><label for=rc{i}>{_h.escape(x)}</label></div>' for i, x in enumerate(races))}</div>
+          <div class=fg><input type=checkbox id=news name=news><label for=news>Check this box to join the talent community and sign up for job alerts</label></div>
+          <div class=fg><input type=checkbox id=cert name=cert required><label for=cert>By submitting my application, I certify that the information provided is true</label></div>
+          <button type=submit id=go>Submit your application</button></form>"""
+        js = """
+for (const w of document.querySelectorAll('.tsw')) { const n = w.dataset.n, o = JSON.parse(w.dataset.o), slow = w.dataset.async, t = document.createElement('div'); t.className = 'ts-wrapper';
+  t.innerHTML = `<div class="ts-control"><input type=text autocomplete=off role=combobox aria-haspopup=listbox aria-expanded=false aria-controls="${n}-dd" id="${n}-ts-control" placeholder="Start typing your ${n === 'disc' ? 'discipline' : n}'s name…"></div><div class="ts-dropdown menu" hidden><div role=listbox id="${n}-dd"></div></div>`; w.append(t);
+  const i = t.querySelector('input'), dd = t.querySelector('.ts-dropdown'), l = dd.firstElementChild; let timer;
+  const show = () => { const q = i.value.toLowerCase(), m = slow && q.length < 2 ? [] : o.filter(x => x.toLowerCase().includes(q)); l.innerHTML = ''; dd.hidden = !m.length; i.setAttribute('aria-expanded', String(!!m.length));
+    for (const x of m) { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = x; d.onmousedown = e => e.preventDefault(); d.onclick = () => { t.querySelectorAll('.item').forEach(y => y.remove()); const c = document.createElement('div'); c.className = 'item'; c.textContent = x; i.before(c); V[n] = x; i.value = ''; dd.hidden = true; }; l.append(d); } };
+  i.onclick = i.onfocus = show; i.oninput = () => { clearTimeout(timer); timer = setTimeout(show, slow ? 500 : 60); }; i.onkeydown = e => { if (e.key === 'Escape') dd.hidden = true; }; i.onblur = () => setTimeout(() => { dd.hidden = true; }, 200); }
+$('#more').onclick = () => { V.extra = 'yes'; };
+$('#go').onclick = () => { const o = collect(); if (['first', 'last', 'email', 'phone', 'resume', 'needs', 'kind', 'legal', 'school', 'degree', 'disc', 'st_m', 'st_y', 'en_m', 'en_y', 'vet', 'cert'].some(k => !o[k])) return; send(); };
+"""
+        num = lambda w: lambda v: str(v or "").lstrip("0") == str(w)
+        for what, name, want in (("first name", "first", "Alex"), ("full name", "legal", "Alex Chen"), ("needs a permit", "needs", "Yes"), ("school", "school", "Example University"), ("degree", "degree", "Master's Degree"),
+                                 ("discipline", "disc", "Robotics"), ("start month", "st_m", num(8)), ("start year", "st_y", num(2025)), ("end month", "en_m", num(5)), ("end year", "en_y", num(2027)),
+                                 ("veteran", "vet", "I am not a protected veteran"), ("job alerts left alone", "news", lambda v: not v), ("certified", "cert", lambda v: v is True)):
+            self.expect(what, name, want)
+        self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
+        self.job_page = self.html(body, js)
+        return self.job_page
+
+    # ------------------------------------------------------------ sapdoor: SuccessFactors' sign-in and new-account pages, before its form
+    def _sapdoor(self):
+        r = self.r
+        self.jobs = []
+        has = r.random() < .3                                    # there is an account already
+        self.job_page = f"""<!doctype html><html><head><meta charset=utf-8><title>Careers</title>{CSS}</head><body><h1>Perception Intern</h1><p>Boston, MA</p>
+          <div style="position:relative"><button type=button data-toggle=dropdown aria-haspopup=true aria-expanded=false aria-label="Apply now" onclick="mn.hidden=!mn.hidden;this.setAttribute('aria-expanded',String(!mn.hidden))">Apply now</button>
+          <ul id=mn role=menu hidden class=menu><li><a role=menuitem href="/form">Apply Now</a></li><li><a role=menuitem href="#">Start applying with LinkedIn</a></li></ul></div>
+          <p>{'Acme builds robots that see. You will work on mapping, detection and tests with a small team. ' * 14}</p></body></html>"""
+        row = lambda n, label, more="", show="": f'<tr><td><label for={n}>{label}: *</label></td><td><input id={n} name={n} aria-required=true {more}>{show}</td></tr>'
+        eye = "<input type=button value=Show>"
+        sign = f"""<h1>Career Opportunities: Sign In</h1><h2>Already have an account?</h2><p>Enter your email address and password (Credentials are case sensitive).</p><p id=msg role=alert class=err></p><form id=sf><table>{row("username", "Email Address")}{row("password", "Password", "type=password", eye)}</table>
+          <button type=submit>Sign In</button> <a href="#">Forgot your password?</a></form><h2>Not a registered user yet?</h2><p><a href="#" id=mk>Create an account</a> to apply for our career opportunities.</p>"""
+        make = f"""<h1>Career Opportunities: Create an Account</h1><p>Already a registered user? <a href="#" id=si>Please sign in</a></p><p id=msg role=alert class=err></p><form id=cf><table>{row("mail1", "Email Address")}{row("mail2", "Retype Email Address")}
+          {row("pw1", "Choose Password", "type=password", eye)}{row("pw2", "Retype Password", "type=password", eye)}{row("fname", "First Name")}{row("lname", "Last Name")}
+          <tr><td><label for=ctry>Country/Region of Residence:*</label></td><td><select id=ctry name=ctry aria-required=true><option value="">- Select -</option><option>Canada</option><option>India</option><option>United States</option></select></td></tr>
+          <tr><td><label for=n1>Notification:</label></td><td><input type=checkbox id=n1 name=n1><label for=n1>Receive new job posting notifications</label></td></tr>
+          <tr><td></td><td><input type=checkbox id=n2 name=n2><label for=n2>Hear more about career opportunities</label></td></tr>
+          <tr><td><label for=dp>Terms of Use:*</label></td><td><a href="#" id=dp role=button aria-label="Terms of Use Read and accept the data privacy statement. Required">Read and accept the data privacy statement.</a></td></tr></table><button type=submit>Create Account</button></form>"""
+        form = """<h1>Career Opportunities: Perception Intern</h1><table><tr><td><label for=ph>Phone Number *</label></td><td><input id=ph name=phone required></td></tr>
+          <tr><td><label for=au>Are you legally authorized to work in the United States? *</label></td><td><select id=au name=auth required><option value="">No Selection</option><option>Yes</option><option>No</option></select></td></tr></table>
+          <h3>Resume</h3><input type=file name=resume aria-label="Upload Resume"><p><button type=button id=go>Apply</button></p>"""
+        js = f"""
+const ACC = {{}}; let has = {json.dumps(has)}, agreed = false; const app = $('#app'), say = m => {{ $('#msg').textContent = m; }}, val = i => $('#' + i).value;
+const eyes = () => app.querySelectorAll('[value=Show]').forEach(b => b.onclick = () => {{ b.previousElementSibling.type = 'text'; }});
+const sign = () => {{ app.innerHTML = {json.dumps(sign)}; eyes(); $('#mk').onclick = e => {{ e.preventDefault(); make(); }};
+  $('#sf').onsubmit = e => {{ e.preventDefault(); if (!val('username') || !val('password')) return say('Enter your email address and password.'); if (has || ACC[val('username')] === val('password')) {{ V.way = 'signed in'; form(); }} else {{ say('Invalid email or password.'); }} }}; }};
+const make = () => {{ app.innerHTML = {json.dumps(make)}; eyes(); $('#si').onclick = e => {{ e.preventDefault(); sign(); }};
+  $('#dp').onclick = e => {{ e.preventDefault(); const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.innerHTML = '<h2>Data Privacy Statement</h2><p>How we keep and use what you send us.</p><button type=button id=yes>Accept</button> <button type=button id=nay>Decline</button>';
+    document.body.append(d); $('#yes').onclick = () => {{ agreed = true; d.remove(); $('#dp').textContent = 'Data privacy statement accepted.'; }}; $('#nay').onclick = () => d.remove(); }};
+  $('#cf').onsubmit = e => {{ e.preventDefault(); if (['mail1', 'mail2', 'pw1', 'pw2', 'fname', 'lname', 'ctry'].some(k => !val(k))) return say('Please fill in all required fields.'); if (val('mail1') !== val('mail2')) return say('The email addresses do not match.');
+    if (val('pw1') !== val('pw2')) return say('The passwords do not match.'); if (!agreed) return say('You must accept the data privacy statement.');
+    ACC[val('mail1')] = val('pw1'); Object.assign(V, {{way: 'new account', first: val('fname'), last: val('lname'), country: $('#ctry').selectedOptions[0].text, news: $('#n1').checked || $('#n2').checked}}); form(); }}; }};
+const form = () => {{ app.innerHTML = {json.dumps(form)}; $('#go').onclick = () => {{ const o = collect(); if (!o.phone || !o.auth || !o.resume) return; send(); }}; }};
+sign();
+"""
+        self.expect("the way in", "way", "signed in" if has else "new account")
+        for what, name, want in () if has else (("first name", "first", "Alex"), ("last name", "last", "Chen"), ("country", "country", "United States"), ("job alerts left alone", "news", lambda v: not v)):
+            self.expect(what, name, want)
+        self.expect("work permission", "auth", "Yes")
         self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
         return self.html("<div id=app></div>", js)
 # Cups_Y1106

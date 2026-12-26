@@ -35,6 +35,10 @@ def main():
         assert q("Desired salary", FULL, "Base salary: $60,000 to $80,000. $500 stipend.") == "$80,000 per year, flexible"
         assert q("Expected compensation", kind="select", options=["$10 - $25", "$26 - $35", "$36 - $50"]) == "$26 - $35"
         assert q("Salary expectations", required=False) == "SKIP", "never offered where the form doesn't insist"
+        three = [("Desired Compensation - Currency", ["USD - $", "AUD - $", "EUR - €"]), ("Desired Compensation - Frequency", ["Yearly", "Hourly"])]
+        assert [q(l, r, kind="select", options=o) for r in (INTERN, FULL) for l, o in three] == ["USD - $", "Hourly", "USD - $", "Yearly"]
+        assert q("Desired Compensation - Amount", kind="number") == "30" and q("Desired Compensation - Amount", FULL, kind="number") == "90000"
+        assert q("Desired Compensation - Currency", kind="select", options=["CAD", "EUR"]) == "ASK" and q("Current salary - Frequency", kind="select", options=["Yearly", "Hourly"]) == "ASK"
         for label, role, posting in [("Current salary", INTERN, ""), ("Expected annual salary", INTERN, ""), ("Desired hourly rate", FULL, ""), ("Salary expectations", "PhD position PhD", ""),
                                      ("Salary expectations", INTERN, "Pay: 25-30 CAD per hour"), ("Expected salary in EUR", FULL, ""), ("Is the salary range acceptable to you?", INTERN, ""),
                                      ("Minimum salary you would accept", FULL, ""), ("Salary expectations", "", ""), ("Desired pay", "Engineer Contract", "")]:
