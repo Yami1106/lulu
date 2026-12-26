@@ -126,6 +126,7 @@ export interface ModelChoice {
 }
 export interface Status {
   gpa: number | null
+  version?: { name: string; date: string; new: string }
   models: Record<string, string>
   available: Record<string, ModelChoice>
   tasks: Record<string, string>

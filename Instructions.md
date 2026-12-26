@@ -19,6 +19,11 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
+### Standing rule, from 2026-12-26: version numbers
+The owner wants v1, v2, v3 ... instead of commit ids, the same on both computers. Before **every** push that changes Lulu, after
+pulling: `python scripts/version.py "One plain sentence: what is new"`, commit `VERSIONS.md` with the change, push. If the push is
+refused, pull and run it again. Details: *Version numbers* in context.md. Nothing to do now, and no *Result* needed.
+
 ### 2026-12-26: what Lulu needs so that more applications go out by themselves (open: only the stories, and IBM)
 **Why.** On the first real list of 58 jobs, uploading and pressing Submit worked, but many forms stopped on a question whose answer isn't
 saved anywhere. Each answer given once here saves a stop on every later form. **Nothing private goes in this file, in a commit message

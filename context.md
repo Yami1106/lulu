@@ -834,7 +834,19 @@ picks them up by itself: `lulu-update.timer` runs `server/update.sh` every 5 min
    running copy is the old one), so if `update.sh` was the problem, deploy that once by hand:
    `cd ~/lulu && git merge --ff-only origin/main`, rebuild `web/` with Node 22, run the checks,
    `sudo systemctl restart lulu` (done this way for f02706b on 2026-12-21);
-6. sends a low-priority alert on success.
+6. sends a low-priority alert on success: "Lulu is now v12: what is new" (see *Version numbers*). A push without a new number
+   (notes only) says nothing.
+
+**Version numbers (every computer, 2026-12-26).** The owner sees v1, v2, v3 ..., never a commit's id. One push to `main` that
+changes Lulu = one version, whichever computer it comes from. Last thing before the push, after merging or rebasing on
+`origin/main`:
+
+    python scripts/version.py "One plain sentence: what is new"
+
+It puts the next number after GitHub's newest at the top of `VERSIONS.md`; commit that file and push. If the push is refused or
+`VERSIONS.md` conflicts (the other computer was first), merge and run it again: it takes GitHub's list and puts this push on top
+with the next number. Never write a number by hand. The sentence goes to the owner's phone and to a public repository: plain
+words, nothing private. When telling the owner about a version, say "v12", not the commit. `data/.built_version` stays a commit id.
 
 Rules that keep it working:
 

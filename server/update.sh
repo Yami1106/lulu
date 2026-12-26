@@ -97,7 +97,7 @@ if [ -f "$TOKEN_FILE" ] && curl -fs -m 5 -H "X-Lulu-Token: $(cat "$TOKEN_FILE")"
     exit 0
   fi
   log "Lulu has been busy for $((waited / 60)) min; updating anyway."
-  notify "Lulu updated while busy (a task ran over $((MAX_BUSY_WAIT / 60)) min and was interrupted)." low
+  notify "Lulu stopped a task that ran over $((MAX_BUSY_WAIT / 60)) minutes to install an update. Ask her to go on with it." low
 fi
 rm -f "$BUSY_SINCE"
 
@@ -126,6 +126,11 @@ CHANGED="$(git diff --name-only "$OLD" "$NEW")"
 $(git ls-files requirements.txt web)"     # not known what is running: build it all once
 changed() { grep -qE "$1" <<<"$CHANGED"; }
 
+# The names the owner sees: v1, v2 ... from VERSIONS.md (scripts/version.py), never a commit's id.
+name_of() { git show "$1:VERSIONS.md" 2>/dev/null | sed -n 's/^- \*\*\(v[0-9][0-9]*\)\*\*.*/\1/p' | head -1; }
+news_of() { git show "$1:VERSIONS.md" 2>/dev/null | sed -n 's/^- \*\*v[0-9][0-9]*\*\* ([^)]*): //p' | head -1; }
+OLD_V="$(name_of "$OLD")"; NEW_V="$(name_of "$NEW")"
+
 build() {   # rebuild whatever the change touched; returns non-zero on failure
   if changed '^requirements\.txt$'; then "$VENV/bin/pip" install -q -r requirements.txt || return 1; fi
   if changed '^web/'; then
@@ -142,7 +147,7 @@ rollback() {
   remember bad
   build >/dev/null 2>&1 && echo "$OLD" > "$BUILT_FILE"
   sudo -n systemctl restart lulu.service || true
-  notify "Lulu update ${NEW:0:7} failed ($1). Kept the previous version ${OLD:0:7}." high
+  notify "Lulu ${NEW_V:-update} didn't install ($1). She keeps running ${OLD_V:-the version before}." high
   exit 1
 }
 
@@ -156,9 +161,9 @@ rm -f "$HEALTH"
 echo "$NEW" > "$BUILT_FILE"
 
 if changed '^server/(lulu.*\.(service|timer)|setup_ubuntu\.sh)$'; then
-  notify "Lulu updated to ${NEW:0:7}. Server setup files changed: run 'bash server/setup_ubuntu.sh' on the server once." high
-else
-  notify "Lulu updated to ${NEW:0:7}." low
-fi
-log "Updated to ${NEW:0:7}."
+  notify "Lulu is now ${NEW_V:-updated}. Server setup files changed: run 'bash server/setup_ubuntu.sh' on the server once." high
+elif [ -n "$NEW_V" ] && [ "$NEW_V" != "$OLD_V" ]; then
+  notify "Lulu is now $NEW_V: $(news_of "$NEW")" low
+fi                                         # pushed without a new number (notes only): nothing to tell
+log "Updated to ${NEW_V:-no number} (${NEW:0:7})."
 # Cups_Y1106

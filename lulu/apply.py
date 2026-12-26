@@ -117,9 +117,16 @@ _FINE = re.compile(r"\bno\s+(\w+\s+){0,2}(fees?|clearance|citizenship|deadline)\
 _NOT_FINE = re.compile(r"(\bnot|n't|\bnever|\bno longer|\bunlikely to be)\s+(\w+\s+){0,2}(match|align|meet|eligib|valid|satisf|resolv)|\bineligible|\b(only|must|requires?)\b", re.I)
 
 
+_MAY_WORK = re.compile(r"\b(authori[sz]\w*|eligib\w*|right|permitted)\b.{0,30}\bwork\b.{0,20}(united states|\bu\.?s\b)|\bu\.?s\.? work (authori[sz]ation|eligibility)", re.I)
+_MORE_THAN = re.compile(r"sponsor|visa|citizen|permanent|green card|clearance|without|unrestricted|any employer|u\.?s\.? persons?\b|indefinite|future", re.I)
+
+
 def real_concerns(concerns: list[str]) -> list[str]:
-    """The small model also listed what was fine ("no application fee") under a warning sign."""
-    return [c for c in concerns if c.strip() and (_NOT_FINE.search(c) or not _FINE.search(c))]
+    """The small model also listed what was fine ("no application fee") under a warning sign, and "must be authorized to
+    work in the U.S." though the owner's facts say they are (First Solar). Anything about sponsorship stays a concern."""
+    may = str(facts.facts().get("authorized") or "").lower().startswith("yes")
+    return [c for c in concerns if c.strip() and (_NOT_FINE.search(c) or not _FINE.search(c))
+            and not (may and _MAY_WORK.search(c) and not _MORE_THAN.search(c))]
 
 
 def _read(p: Path) -> str:
@@ -530,12 +537,12 @@ class Application:
                     break
         self.watch()                                              # the value appearing
         if not bad:
-            self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
+            self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else "the code you gave" if facts.key_of(f) == "code" else shown, why)
             if f["kind"] != "file":
                 self.kept[self.box(f)] = (value, why, self.shown(f))
             label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
             self.show(f"{'Uploading' if f['kind'] == 'file' else 'Filling'}: {label[:80]}", f,
-                      {"key": f"{f['section']}|{label}", "label": label, "value": ("ticked" if value else "left empty") if f["kind"] == "check" else shown[:1500],
+                      {"key": f"{f['section']}|{label}", "label": label, "value": ("ticked" if value else "left empty") if f["kind"] == "check" else "the code you gave" if facts.key_of(f) == "code" else shown[:1500],
                        "why": why, "file": f["kind"] == "file"})
         return bad
 
@@ -912,7 +919,7 @@ class Application:
         got = ui.form(f"{self.plan.company}: {len(cards)} question{'s' if len(cards) != 1 else ''} for you", cards,
                       detail="Lulu filled the rest of this page. She remembers these answers and offers them next time. "
                              "Not sure what one means? Press Show on page, or ask her in the chat.",
-                      browser=self.pid, tick=self.live.tick)
+                      browser=self.pid, tick=self.live.tick, about={"site": accounts.host(self.page.url), "company": self.plan.company, "job": self.plan.role})
         if got is None:
             raise Stop(f"{len(cards)} question{'s need' if len(cards) != 1 else ' needs'} your answer: " + "; ".join(c["label"][:60] for c in cards[:3]) + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
         blank = []
@@ -934,7 +941,7 @@ class Application:
             if bad:
                 blank.append(f"{c['label'][:120]} ({bad})")
                 continue
-            if f["kind"] not in ("file",):
+            if f["kind"] not in ("file",) and k != "code":        # a code works once: never typed again when the site refuses it
                 self.answered[facts.norm(f["label"])] = v
                 if isinstance(v, str):
                     facts.remember(f, v)

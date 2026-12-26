@@ -136,12 +136,12 @@ def choose(question: str, options: list[str], detail: str = "") -> list[int]:
             if x.isdigit() and 0 < int(x) <= len(options)]
 
 
-def form(question: str, fields: list[dict], detail: str = "", send: str = "Use these answers", browser: str = "", tick=None) -> dict | None:
+def form(question: str, fields: list[dict], detail: str = "", send: str = "Use these answers", browser: str = "", tick=None, about: dict | None = None) -> dict | None:
     """Several questions at once. fields: {id, label, kind: text|long|select|multi, options, value, why, required}.
     Returns {id: answer}, or None if declined / nobody is there."""
     if _window():
         ans = _window().ask({"kind": "form", "question": question, "detail": detail, "fields": fields, "yes": send, "no": "Stop here",
-                             **({"browser": browser} if browser else {})}, tick=tick)
+                             **({"browser": browser} if browser else {}), **({"about": about} if about else {})}, tick=tick)
         if not isinstance(ans, dict):
             return None
         ok = {f["id"] for f in fields}

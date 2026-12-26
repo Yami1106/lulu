@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { enablePush, pushState, syncPush } from './push'
-import { Analytics01Icon, Briefcase01Icon, CheckListIcon, Database01Icon, Globe02Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
+import { Analytics01Icon, Briefcase01Icon, CheckListIcon, Database01Icon, SquareLock02Icon, Globe02Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
   Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
@@ -13,8 +13,9 @@ import { Icon, Kbd, MOD } from './ui'
 import { useLulu } from './useLulu'
 import LiveBrowser from './LiveBrowser'
 import ProgressView from './Progress'
+import CodesView, { useCodes } from './Codes'
 
-type View = 'chat' | 'tasks' | 'memory' | 'apps' | 'digests' | 'progress' | 'settings'
+type View = 'chat' | 'tasks' | 'codes' | 'memory' | 'apps' | 'digests' | 'progress' | 'settings'
 const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; key: string }[] = [
   { id: 'chat', label: 'Chat', icon: Message01Icon, key: '1' },
   { id: 'tasks', label: 'Tasks', icon: CheckListIcon, key: '2' },
@@ -22,9 +23,10 @@ const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; 
   { id: 'apps', label: 'Applications', icon: Briefcase01Icon, key: '4' },
   { id: 'digests', label: 'Digests', icon: News01Icon, key: '5' },
   { id: 'progress', label: 'Progress', icon: Analytics01Icon, key: '6' },
+  { id: 'codes', label: 'Codes', icon: SquareLock02Icon, key: '7' },
 ]
 
-const VIEW_TITLE: Record<View, string> = { chat: 'Chat', tasks: 'Tasks', memory: 'Memory', apps: 'Applications', digests: 'Digests', progress: 'Progress', settings: 'Settings' }
+const VIEW_TITLE: Record<View, string> = { chat: 'Chat', tasks: 'Tasks', codes: 'Codes', memory: 'Memory', apps: 'Applications', digests: 'Digests', progress: 'Progress', settings: 'Settings' }
 
 const PROMPTS: [string, string][] = [
   ['Find jobs & PhD openings', 'Scan for new jobs and PhD openings that fit me.'],
@@ -40,7 +42,16 @@ export default function App() {
 
 function Main({ onUnpaired }: { onUnpaired: () => void }) {
   const lulu = useLulu(onUnpaired)
-  const [view, setView] = useState<View>('chat')
+  const [view, setView] = useState<View>(location.hash === '#codes' ? 'codes' : 'chat')
+  const codes = useCodes(lulu.busy || view === 'codes' || Object.keys(lulu.working).length > 0)
+  useEffect(() => {                                    // a tapped notification opens its page
+    const open = (url: unknown) => { if (typeof url === 'string' && url.endsWith('#codes')) { setView('codes'); void codes.load() } }
+    const tapped = (e: MessageEvent) => open(e.data?.open), hash = () => open(location.hash)
+    if (location.hash) history.replaceState(null, '', location.pathname)
+    navigator.serviceWorker?.addEventListener('message', tapped)
+    window.addEventListener('hashchange', hash)
+    return () => { navigator.serviceWorker?.removeEventListener('message', tapped); window.removeEventListener('hashchange', hash) }
+  }, [codes.load])
   const [palette, setPalette] = useState(false)
   const [drawer, setDrawer] = useState(false)
   // The globe: Lulu's browser in any chat, any time. While an application runs it shows that
@@ -98,7 +109,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
       else if (mod && e.key === ',') { e.preventDefault(); setView('settings') }
-      else if (mod && /^[1-6]$/.test(e.key)) { e.preventDefault(); setView(NAV[Number(e.key) - 1].id) }
+      else if (mod && /^[1-7]$/.test(e.key)) { e.preventDefault(); setView(NAV[Number(e.key) - 1].id) }
       else if (e.key === 'Escape' && !palette && lulu.busy) lulu.abort()
     }
     window.addEventListener('keydown', onKey)
@@ -148,6 +159,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     apps: <ApplicationsView />,
     digests: <DigestsView run={run} />,
     progress: <ProgressView />,
+    codes: <CodesView waiting={codes.waiting} recent={codes.recent} load={() => void codes.load()} />,
     settings: <SettingsView status={status} onStatus={setStatus} />,
   }[view]
 
@@ -157,7 +169,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     <div className="h-full flex max-md:flex-col">
       {/* Desktop: the sidebar is always there. */}
       <aside data-docked-hide className="w-[260px] shrink-0 border-r border-line bg-surface/95 max-md:hidden">
-        <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} onSearch={() => setPalette(true)} onGlobe={() => void toggleGlobe()} globeOn={!!globe} />
+        <Sidebar view={view} go={setView} lulu={lulu} status={status} badge={badge} codes={codes.waiting.length} onSearch={() => setPalette(true)} onGlobe={() => void toggleGlobe()} globeOn={!!globe} />
       </aside>
 
       {/* Phone: the same sidebar slides in from the left (menu button, or swipe from the left edge). */}
@@ -169,7 +181,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
           onTouchEnd={e => { if (swipe.current !== null && swipe.current - e.changedTouches[0].clientX > 60) setDrawer(false); swipe.current = null }}
           className={`absolute inset-y-0 left-0 w-[86vw] max-w-[330px] bg-surface border-r border-line-strong shadow-[0_0_60px_rgba(0,0,0,0.5)] safe-t safe-b
             transition-transform duration-250 ease-out ${drawer ? 'translate-x-0' : '-translate-x-full'}`}>
-          <Sidebar view={view} go={v => { setView(v); setDrawer(false) }} lulu={lulu} status={status} badge={badge}
+          <Sidebar view={view} go={v => { setView(v); setDrawer(false) }} lulu={lulu} status={status} badge={badge} codes={codes.waiting.length}
             onSearch={() => { setDrawer(false); setPalette(true) }} onGlobe={() => { setDrawer(false); void toggleGlobe() }} globeOn={!!globe} phone />
         </aside>
       </div>
@@ -179,7 +191,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
         <div className="h-13 flex items-center gap-1 px-1.5">
           <button onClick={() => setDrawer(true)} aria-label="Open menu" className="relative size-11 grid place-items-center text-ink-2">
             <Icon icon={Menu01Icon} size={22} />
-            {badge > 0 && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-accent ring-2 ring-surface" />}
+            {badge + codes.waiting.length > 0 && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-accent ring-2 ring-surface" />}
           </button>
           <div className="flex-1 min-w-0 flex items-center gap-2">
             <span className="font-semibold text-[17.5px] truncate">{view === 'chat' ? 'Lulu' : VIEW_TITLE[view]}</span>
@@ -193,7 +205,13 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
         </div>
       </header>
 
-      <main className="flex-1 min-w-0 min-h-0">{body}</main>
+      <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {codes.waiting.length > 0 && view !== 'codes' && (
+          <button onClick={() => setView('codes')} className="shrink-0 flex items-center gap-3 px-4 py-2.5 text-left border-b border-accent/40 bg-accent/10 text-[15px] max-md:text-[16px] text-ink">
+            <span className="flex-1 min-w-0">{codes.waiting[0].company || codes.waiting[0].site} is waiting for a code</span>
+            <span className="font-medium text-accent">Enter it</span></button>)}
+        <div className="flex-1 min-h-0">{body}</div>
+      </main>
       {globe && <LiveBrowser key={globe.id} id={globe.id} done={false} watch floating free={globe.kind === 'free'} onClose={() => void toggleGlobe()} />}
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
@@ -216,9 +234,9 @@ function OfflineBanner() {
 /** "Turn on notifications": shown until this device gets Lulu's own push alerts. */
 /** Lulu's menu: new chat, search, the views, recent chats, status and settings.
  *  The same component is the desktop sidebar and the phone's slide-out drawer. */
-function Sidebar({ view, go, lulu, status, badge, onSearch, onGlobe, globeOn = false, phone = false }: {
+function Sidebar({ view, go, lulu, status, badge, codes, onSearch, onGlobe, globeOn = false, phone = false }: {
   view: View; go: (v: View) => void; lulu: ReturnType<typeof useLulu>; status: Status | null
-  badge: number; onSearch: () => void; onGlobe: () => void; globeOn?: boolean; phone?: boolean
+  badge: number; codes: number; onSearch: () => void; onGlobe: () => void; globeOn?: boolean; phone?: boolean
 }) {
   const row = phone ? 'h-11 text-[17px]' : 'h-8 text-[15px]'
   return (
@@ -226,6 +244,7 @@ function Sidebar({ view, go, lulu, status, badge, onSearch, onGlobe, globeOn = f
       <div className={`${phone ? 'h-14' : 'h-12'} shrink-0 flex items-center gap-2.5 px-3.5 border-b border-line`}>
         <img src="/icon-192.png" alt="" className="size-[22px] rounded-[6px]" />
         <span className="font-semibold tracking-[-0.01em]">Lulu</span>
+        {status?.version?.name && <span title={`${status.version.new} (${status.version.date})`} className="font-mono num text-[12.5px] text-faint">{status.version.name}</span>}
         {status?.gpa && <span className="ml-auto font-mono num text-[12.5px] text-mute border border-line rounded px-1.5 py-[1px]">
           GPA <CountUp to={status.gpa} decimals={2} duration={0.8} /></span>}
       </div>
@@ -248,8 +267,8 @@ function Sidebar({ view, go, lulu, status, badge, onSearch, onGlobe, globeOn = f
               view === n.id ? 'bg-raised text-ink' : 'text-mute hover:text-ink hover:bg-raised/60'}`}>
             {view === n.id && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-accent" />}
             <Icon icon={n.icon} size={phone ? 18 : 15} /><span className="flex-1 text-left">{n.label}</span>
-            {n.id === 'tasks' && badge > 0
-              ? <span className="font-mono num text-[12px] text-accent-ink bg-accent rounded px-1">{badge}</span>
+            {(n.id === 'tasks' ? badge : n.id === 'codes' ? codes : 0) > 0
+              ? <span className="font-mono num text-[12px] text-accent-ink bg-accent rounded px-1">{n.id === 'codes' ? codes : badge}</span>
               : !phone && <span className="font-mono text-[12px] text-faint opacity-0 group-hover:opacity-100">{n.key}</span>}
           </button>
         ))}

@@ -461,9 +461,9 @@ def pull_inbox() -> list[dict]:
     return got
 
 
-def notify(text: str, title: str = "Lulu", priority: str = "default") -> None:
+def notify(text: str, title: str = "Lulu", priority: str = "default", url: str = "") -> None:
     """Alert the owner's phone through Lulu's own push notifications (see push.py). No third party."""
     from . import push
-    if not push.send(text, title=title, priority=priority):
+    if not push.send(text, title=title, priority=priority, **({"url": url} if url else {})):
         print(f"[notify] no phone got this alert (turn on notifications in the app): {title}")
 # Cups_Y1106

@@ -149,6 +149,12 @@ def test_concerns():
     real = ["U.S. citizenship is required", "Requires an active security clearance", "Application fee of $50", "The deadline passed on Dec 1", "No visa sponsorship is offered", "F-1 students are not eligible",
             "Degree does not match: asks for a PhD", "Citizenship required: no F-1 visa, clearance needed", "Must be eligible for a security clearance"]
     assert apply.real_concerns(fine) == [] and apply.real_concerns(real) == real, (apply.real_concerns(fine), [c for c in real if c not in apply.real_concerns(real)])
+    may = ["Legal authorization to work in the U.S. is required", "Must be authorized to work in the United States"]
+    not_so = ["Must be authorized to work in the U.S. without sponsorship", "Permanent work authorization in the US is required", "Must be authorized to work in the US for any employer"]
+    with mock.patch.object(apply.facts, "facts", lambda: {"authorized": "Yes"}):
+        assert apply.real_concerns(may + not_so) == not_so, apply.real_concerns(may + not_so)
+    with mock.patch.object(apply.facts, "facts", lambda: {"authorized": "No"}):
+        assert apply.real_concerns(may) == may
 
 
 def test_attached_resume():

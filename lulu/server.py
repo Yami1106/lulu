@@ -224,12 +224,16 @@ class Conversation:
         if self.stop.is_set():
             return _declined(question.get("kind"))
         qid = f"q{secrets.token_hex(4)}"      # unique across chats and restarts
-        slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind")}
+        from . import aside, codes
+        code = bool(aside.wants_code(question))
+        slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind"), "ask": question, "code": code}
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
         p = getattr(self, "patience", None)
-        from . import aside
-        end = time.time() + (p["then"] if p["away"] and not aside.wants_code(question) else p["first"]) if p else None      # a code has to reach their mail first
+        wait = None if not p else (codes.AGAIN if p.get("no_code") else codes.WAIT) if code else p["then"] if p["away"] else p["first"]      # a code has to reach their mail first
+        end = time.time() + wait if p else None
+        if code:
+            codes.opened(qid, question, wait)
         while not slot["done"].is_set() and (tick or end):
             if tick:
                 if tick() is True:                 # the step is plainly done (a sign-in page went away)
@@ -239,13 +243,19 @@ class Conversation:
             if end and time.time() > end and not slot["done"].is_set():      # a list of jobs doesn't stand still for one of them
                 p["missed"] += 1
                 p["away"] = True
+                if code:
+                    p["no_code"] = True
+                    codes.closed(qid, "missed")
                 self.answer(qid, _declined(slot["kind"]))
                 break
         else:
             if p:
                 p["away"] = False
+                p.pop("no_code", None)
         slot["done"].wait()
         self.pending.pop(qid, None)
+        if code:
+            codes.closed(qid, "used" if isinstance(slot["answer"], dict) else "stopped")
         return slot["answer"]
 
     def answer(self, qid: str, answer) -> bool:
@@ -253,7 +263,7 @@ class Conversation:
         if not slot or slot["done"].is_set():
             return False
         slot["answer"] = answer
-        self.emit({"type": "answered", "id": qid, "answer": answer})
+        self.emit({"type": "answered", "id": qid, "answer": "code" if slot.get("code") and isinstance(answer, dict) else answer})      # a code isn't kept
         slot["done"].set()
         return True
 
@@ -293,11 +303,13 @@ class Conversation:
         """A message while a task runs (lulu/aside.py): answered now if it's about what Lulu is
         waiting on, otherwise queued for when she's done. The task is never interrupted."""
         from . import aside
-        self.emit({"type": "user", "text": text, "aside": True})
-        self.save()
         asks = aside.open_questions(self.events)
+        given = aside.code_in(text) and any(a.get("id") in self.pending and aside.wants_code(a) for a in asks)
+        self.emit({"type": "user", "text": "(the code)" if given else text, "aside": True})      # a code isn't kept
+        self.save()
         if getattr(self, "patience", None):          # they're here after all: the next questions wait for them again
             self.patience["away"] = False
+            self.patience.pop("no_code", None)
         code, want = aside.code_in(text), next((a for a in reversed(asks) if a.get("id") in self.pending and aside.wants_code(a)), None)
         fits = aside.code_answers(want, code) if code and want else {}
         if fits:
@@ -450,6 +462,20 @@ class Session:
     def answer(self, qid: str, answer) -> bool:
         return any(c.answer(qid, answer) for c in {id(c): c for c in [self.current, *self.running.values()]}.values() if qid in c.pending)
 
+    def code(self, qid: str, text: str) -> tuple[int, dict]:
+        """A code typed on the Codes page, for whichever chat waits for it: (HTTP status, what to tell the page)."""
+        from . import codes
+        c = next((c for c in {id(c): c for c in [self.current, *self.running.values()]}.values() if qid in c.pending), None)
+        if not c or not c.pending[qid].get("code"):
+            return 409, {"error": "Lulu isn't waiting for this code any more. She comes back to that job at the end of the list and asks for a new one."}
+        ask = c.pending[qid]["ask"]
+        if not (put := codes.fits(ask, text)):
+            n = codes.length(ask)
+            return 400, {"error": f"This site's code has {n} characters." if n else "That doesn't look like a code: letters and numbers only."}
+        if getattr(c, "patience", None):                         # they're here: the next questions wait for them again
+            c.patience["away"] = False
+        return (200, {"ok": True}) if c.answer(qid, put) else (409, {"error": "Lulu had just moved on. She asks for a new code at the end of the list."})
+
     def working(self) -> dict:
         """Chats with a task going, for the list: "working", or "waiting" for the owner's answer."""
         with self.cond:
@@ -484,7 +510,8 @@ def _mtime(p: Path):
 
 def status() -> dict:
     g = store.load("grades") or {}
-    return {"gpa": g.get("gpa"), "models": models.load(),
+    from . import version
+    return {"gpa": g.get("gpa"), "version": version.current(), "models": models.load(),
             "available": models.choices(), "tasks": models.TASKS}
 
 
@@ -628,6 +655,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
+            "/api/codes": lambda: __import__("lulu.codes", fromlist=["x"]).listing(),
             "/api/progress": lambda: __import__("lulu.progress", fromlist=["x"]).overview(),
             "/api/applications": lambda: {"rows": [{**r, **store.tracker_dates(r)} for r in store.tracker_rows()], "today": store.today(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
             "/api/auto-submit": lambda: {"on": __import__("lulu.apply", fromlist=["x"]).auto_submit()},
@@ -808,6 +836,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.send(500, {"error": "Couldn't lock the key: the vault passphrase isn't available on this machine."})
             return self.send(200, gcal.status())
+        if path == "/api/code":                      # typed on the Codes page
+            return self.send(*SESSION.code(str(b.get("id", "")), str(b.get("code", ""))))
         if path == "/api/abort":
             SESSION.abort()
             return self.send(200, {"ok": True})

@@ -80,7 +80,7 @@ def unsubscribe_device(device: str) -> None:
         _save([s for s in _subs() if s.get("device") != device])
 
 
-def send(text: str, title: str = "Lulu", priority: str = "default") -> int:
+def send(text: str, title: str = "Lulu", priority: str = "default", url: str = "") -> int:
     """Push to every subscribed phone; returns how many accepted it. Dead subscriptions are dropped."""
     subs = _subs()
     if not subs:
@@ -91,7 +91,7 @@ def send(text: str, title: str = "Lulu", priority: str = "default") -> int:
     from py_vapid import Vapid
     from pywebpush import WebPushException, webpush
     signer = Vapid.from_pem(keys[0].encode())
-    payload = json.dumps({"title": title, "body": text})
+    payload = json.dumps({"title": title, "body": text, **({"url": url} if url else {})})      # url: the page a tap opens
     sent, dead = 0, []
     for s in subs:
         try:

@@ -29,14 +29,15 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = { title: 'Lulu', body: '' }
   try { d = { ...d, ...e.data.json() } } catch { if (e.data) d.body = e.data.text() }
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: '/icon-192.png', badge: '/icon-192.png' }))
+  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/' } }))
 })
 
 self.addEventListener('notificationclick', e => {
   e.notification.close()
+  const url = e.notification.data?.url || '/'
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if ('focus' in c) return c.focus()
-    return self.clients.openWindow('/')
+    for (const c of list) if ('focus' in c) { c.postMessage({ open: url }); return c.focus() }   // the open app goes to that page itself
+    return self.clients.openWindow(url)
   }))
 })
 // Cups_Y1106
