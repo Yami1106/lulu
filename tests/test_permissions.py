@@ -209,6 +209,19 @@ def folded():
         br.close()
 
 
+def visible():
+    """Who may see the SAP profile: only the recruiters of the jobs applied to, on SAP's sites, when that is offered."""
+    class Page: url = "https://career55.sapsf.eu/career"
+    app = apply.Application.__new__(apply.Application)
+    app.page = Page()
+    wide = ("Any company recruiter worldwide", "Any company recruiter in my country/region of residence")
+    box = q("Make My Profile Visible to:*", (*wide, "Only recruiters managing jobs I apply to"))
+    assert app.visible_to(box).value == "Only recruiters managing jobs I apply to"
+    assert app.visible_to(q("Make My Profile Visible to:*", wide)) is None and app.visible_to(q("Country", ("India", "Canada"))) is None
+    app.page.url = "https://careers.example.com/"
+    assert app.visible_to(box) is None
+
+
 def popped():
     """A sign-in window that opens while the new account is typed: the password never lands in a box that shows it, and she signs in there."""
     from unittest import mock
@@ -342,7 +355,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, popped, notices, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

@@ -1017,7 +1017,7 @@ class Application:
                 if making and self.known_here(login, h, url):
                     return
             elif making:
-                a, bad = facts.answer(f, F, self.context()), ""
+                a, bad = self.visible_to(f) or facts.answer(f, F, self.context()), ""
                 if isinstance(a, facts.Answer):
                     bad = self.put(f, a.value, a.why)
                 elif f["required"] and not f["value"]:            # a security question, say: the owner's
@@ -1077,6 +1077,14 @@ class Application:
     # more than a privacy notice: rights given up, or a statement made in the owner's name (Yazaki's limits the time to go to court)
     BINDING = re.compile(r"\b(certif(y|ies)|waiv\w+|arbitrat\w+|lawsuit|litigation|claims?\b.{0,80}\b(months|days|years)|statute of limitation|at[- ]will|misrepresent\w*|background (check|investigation)|drug (test|screen)\w*|"
                          r"release\b.{0,60}\bliabilit\w+|under penalty|indemnif\w+|jury)\b", re.I | re.S)
+
+    def visible_to(self, f: dict):
+        """SAP asks who may see the new profile. The owner's standing choice (2026-12-26, "Yes, always"): only the recruiters of
+        the jobs they apply to. On SAP's sites only, and only when exactly one choice says that; else they are asked."""
+        if not accounts.standing(self.page.url) or not re.search(r"\bprofile\b.{0,20}\bvisib|\bvisib\w*\b.{0,20}\bprofile\b", f["label"], re.I):
+            return None
+        hits = [o for o in f.get("options") or [] if re.match(r"\s*only\b.{0,20}\brecruiters?\b.{0,30}\bjobs?\b.{0,20}\bappl(y|ied)\b", o, re.I)]
+        return facts.Answer(hits[0], "your standing answer", "visible") if len(hits) == 1 else None
 
     def known_here(self, login: dict, h: str, url: str) -> bool:
         """SAP looks the address up while the new-account form is being filled, and opens a small "Sign In" window when there is an
