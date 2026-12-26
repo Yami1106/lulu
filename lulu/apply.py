@@ -1038,11 +1038,10 @@ class Application:
     BINDING = re.compile(r"\b(certif(y|ies)|waiv\w+|arbitrat\w+|lawsuit|litigation|claims?\b.{0,80}\b(months|days|years)|statute of limitation|at[- ]will|misrepresent\w*|background (check|investigation)|drug (test|screen)\w*|"
                          r"release\b.{0,60}\bliabilit\w+|under penalty|indemnif\w+|jury)\b", re.I | re.S)
 
-    PLAIN_PRIVACY = False                                         # the owner hasn't said she may accept even a plain one when an account is made
-
     def statement(self, h: str) -> None:
-        """SAP's sign-up page has a link "Read and accept the data privacy statement" that opens a window. It is the
-        owner's to accept. Only if they allow it (PLAIN_PRIVACY) does she accept a plain privacy text, never one that says more."""
+        """SAP's sign-up page has a link "Read and accept the data privacy statement" that opens a window. On the
+        SAP sites a plain privacy text is accepted (the owner's yes, 2026-12-26: "plain ones only"). One that says more, one she
+        can't read, or any other site's is the owner's."""
         link = self.page.locator("a,button,[role=button]").filter(has_text=re.compile(r"\bread and (accept|acknowledge)\b", re.I)).filter(has_text=re.compile(r"privacy|data protection", re.I))
         if link.count() != 1 or not link.is_visible():
             return
@@ -1053,7 +1052,7 @@ class Application:
         while not text and time.time() < end:
             self.page.wait_for_timeout(400)
             text = self.page.evaluate(js)
-        if not self.PLAIN_PRIVACY or not text or self.BINDING.search(text) or not re.search(r"privacy|personal (data|information)|data protection", text, re.I):
+        if not accounts.standing(self.page.url) or not text or self.BINDING.search(text) or not re.search(r"privacy|personal (data|information)|data protection", text, re.I):
             return self.person(f"{h} asks you to accept a statement before it makes the account" + (", and it says more than a privacy notice: read it, then accept or leave" if text and self.BINDING.search(text) else ""))
         yes = [x for x in forms.buttons(self.page) if re.fullmatch(r"(i )?(accept|agree|acknowledge)|continue", x["text"].strip(), re.I) and not x["disabled"]]
         if len(yes) != 1:

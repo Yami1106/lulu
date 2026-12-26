@@ -89,8 +89,12 @@ def sap():
         app.page, app.person = b.new_page(), asked.append
         app.page.set_content(page % plain)
         app.statement("x")
-        assert app.page.title() != "yes" and asked.pop()           # the owner's, unless they allow plain ones
-        app.PLAIN_PRIVACY = True
+        assert app.page.title() != "yes" and asked.pop()           # not an SAP site: the owner's
+        b.close()
+        b = p.chromium.launch()
+        app.page = b.new_page()
+        app.page.route("**/*", lambda r: r.fulfill(body="<p></p>", content_type="text/html"))
+        app.page.goto("https://career8.successfactors.com/career")
         app.page.set_content(page % plain)
         app.statement("x")
         assert app.page.title() == "yes" and not asked

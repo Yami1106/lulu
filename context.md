@@ -1093,7 +1093,7 @@ Serving and retraining are automatic (above). `compare.py` (the blind test) stil
    went out is kept in `data/applications/` and notified. Never loosen this without the owner. Switch: Settings → Sending applications.
    **Allowed once for all (owner, 2026-12-26), each with its own limit in code (`tests/test_permissions.py`):** (1) a written answer ("Why us?") goes out unread
    only when `apply.checked_answer` finds every sentence backed by the owner's facts or the posting (`scripts/claim_bench.py`: 16 of 16 false sentences caught; it must stay
-   at all of them); (2) the job-site login, new accounts included, on SAP's sites only (`accounts.STANDING`), for jobs on the owner's list; (3) citizenship *facts*
+   at all of them); (2) the job-site login, new accounts included, on SAP's sites only (`accounts.STANDING`), for jobs on the owner's list, and a plain privacy notice there when the account is made ("plain ones only", `Application.statement`): anything that says more, or can't be read, is the owner's; (3) citizenship *facts*
    (`answers._status`), never a statement to acknowledge or sign, nor a licence question; (4) the same city, state and country spelled differently is a match.
    **By herself, daily (owner, 2026-12-25: "Yes, once it passes"):** `lulu/daily_apply.py` starts up to 10 applications a day from the job links with no yes for the
    list, on the server only. Locked until `crew.second_look` notices 95% of wrong boxes on 100 made-up forms (`scripts/look_bench.py`), for exactly that wording and
