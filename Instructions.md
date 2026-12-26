@@ -68,7 +68,8 @@ document (all of them arrived).
 - 3 nothing to send: "latest, sem 3" is still the newest transcript.
 - 5 cancelled: the owner doesn't want a laptop helper, as the laptop isn't kept on. It is removed from the code; don't watch for it or
   wait for it. `data/helper.json` on the server can be deleted.
-- Part 2: Google Calendar is connected. Skills: the owner's list from their resumes and GitHub README is in the vault (`skills_more`).
+- Part 2: Google Calendar is connected. Skills: the owner's list from their resumes, GitHub README and LinkedIn page is in the vault (`skills_more`),
+  with their current LinkedIn address. The owner opened that page for the laptop's agent once; Lulu and the server still never read LinkedIn.
 - Also fixed: the owner tidied Downloads on the laptop, so Lulu didn't find the resume folder, transcripts and job tracker there, and the
   first `vault push` would have dropped the tracker. `config.find` now finds moved files, and `vault push` keeps the tracker it had.
   Test: `python -m tests.test_moved`. The new vault was compared with the old one: only the profile differs.
