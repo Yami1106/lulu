@@ -348,7 +348,12 @@ class Application:
             last = now
             if self.watching():                                   # the next page arriving, live
                 self.watch()
-            self.page.wait_for_timeout(160)
+            try:
+                self.page.wait_for_timeout(160)
+            except Exception:                                     # this tab closed itself as the next one opened (First Solar)
+                if not (left := [p for p in self.ctx.pages if not p.is_closed()]):
+                    raise
+                self.page = left[-1]
 
     def drawn(self, seconds: float = 10) -> None:
         """Wait until the page has finished drawing: its fields and buttons stop changing. Workday shows
@@ -662,13 +667,9 @@ class Application:
                 tried.add(self.name(f))
                 self.one(f, F, asks)
             self.page.wait_for_timeout(250)
-        if up and ways.host(self.page.url).endswith("lever.co"):
-            self.page.wait_for_timeout(max(0, int(1000 * (put_at + 7 - time.time()))))
-        if up:                                                   # Lever types its guesses four seconds after the upload: looked at once more
-            for g in forms.read(self.page):
-                if g["value"] and not g["required"] and self.box(g) in empty - self.guessed and self.box(g) not in self.kept and g["kind"] in ("text", "url", "textarea"):
-                    self.guessed.add(self.box(g))
-                    self.one(g, F, asks)
+        if up:
+            self.was_empty, self.put_at = empty, put_at
+        self.late_guesses(F, asks)
         if asks:
             self.recheck()                                       # a resume the site read, or a chosen address, rewrites boxes: right again before anyone is asked
             now = {self.name(f): f for f in forms.read(self.page)}
@@ -699,6 +700,15 @@ class Application:
     @staticmethod
     def name(f: dict) -> str:
         return f"{f['section']}|{f['label']}|{f['name'] or f['id']}|{f['kind']}"
+
+    def late_guesses(self, F: dict, asks: list) -> None:
+        """Lever types its guesses four seconds or more after the upload: looked at when the page is filled, and again before it is reviewed."""
+        if not (empty := getattr(self, "was_empty", None)):
+            return
+        for g in forms.read(self.page):
+            if g["value"] and not g["required"] and self.box(g) in empty - self.guessed and self.box(g) not in self.kept and g["kind"] in ("text", "url", "textarea"):
+                self.guessed.add(self.box(g))
+                self.one(g, F, asks)
 
     def unguess(self, f: dict) -> None:
         """An optional box Lulu leaves empty, but the site put something in while it read the resume (Lever: the portfolio under
@@ -1288,6 +1298,9 @@ class Application:
         had = self.captcha()
         if had and not ui.can_show_browser():
             self.person("the form has a CAPTCHA, which only you can do")
+        if (left := getattr(self, "put_at", 0) + 7 - time.time()) > 0:      # the site may still be reading the resume
+            self.page.wait_for_timeout(int(left * 1000))
+        self.late_guesses(facts.facts(), [])
         self.recheck()
         may, found, picture = False, "", _screenshot(self.page)
         if auto_submit():
@@ -1318,6 +1331,7 @@ class Application:
             if any(f["required"] and not f["value"] for f in forms.read(self.page)):
                 return None                                       # reloaded meanwhile: fill it again and ask again
             b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"]), b)
+        self.late_guesses(facts.facts(), [])
         if self.recheck():                                        # what goes out is what the owner said yes to
             self.page.wait_for_timeout(300)
             if self.recheck():

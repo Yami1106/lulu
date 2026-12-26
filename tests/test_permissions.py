@@ -148,6 +148,29 @@ def searched():
         assert app.put({**box, "label": "City"}, "Robot Making", "profile")
 
 
+def new_tab():
+    """Apply opens the form in a new tab and closes its own (First Solar): she goes on in the new one."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.ctx = b.new_context()
+        app.page = app.ctx.new_page()
+        app.mark, app.loading, app.watching = (lambda: app.page.url + app.page.title()), (lambda: False), (lambda: False)
+        app.page.set_content("<p>Job</p>")
+        old = app.page
+        old.evaluate("setTimeout(() => window.open('about:blank'), 200)")
+        real, calls = old.wait_for_timeout, []
+        def closing(ms):                                         # it goes away while she waits
+            calls.append(ms)
+            real(300)
+            old.close()
+            raise RuntimeError("Target page, context or browser has been closed")
+        old.wait_for_timeout = closing
+        app.settle("", seconds=3)
+        assert calls and app.page is not old and not app.page.is_closed()
+        b.close()
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -249,7 +272,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")
