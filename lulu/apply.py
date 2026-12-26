@@ -1063,12 +1063,12 @@ class Application:
         self.agreed.append(f"the privacy statement of {h}, for the new account")
 
     def privacy_notice(self) -> bool:
-        """ADP asks for a yes to its privacy notice before it shows the form. The owner's standing yes covers SAP's sites
-        only, so anywhere else they are shown the words and asked, each time. Named in the report under "You agree to"."""
+        """ADP asks for a yes to its privacy notice before it shows the form. The owner's standing yes covers plain ones on
+        SAP's and ADP's sites (accounts.notice_ok); anywhere else, or when it says more, they are shown the words and asked. Named in the report under "You agree to"."""
         was, h = self.mark(), accounts.host(self.page.url)
         if not (said := forms.privacy_notice(self.page)):
             return False
-        if not accounts.standing(self.page.url) and not ui.confirm(f"Accept the privacy notice of {h}?", yes="Accept it", no="Don't", detail=f"The site asks this before it shows the form: {said[:600]}"):
+        if (not accounts.notice_ok(self.page.url) or self.BINDING.search(said)) and not ui.confirm(f"Accept the privacy notice of {h}?", yes="Accept it", no="Don't", detail=f"The site asks this before it shows the form: {said[:600]}"):
             raise Stop(f"{h} shows its form only after its privacy notice is accepted, and you haven't said yes to it")
         self.page.locator("[data-lulu-notice]").first.click(timeout=5000)
         self.agreed.append(f"the privacy notice of {h}: {said[:160]}")

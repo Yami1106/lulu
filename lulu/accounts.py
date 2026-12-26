@@ -144,6 +144,15 @@ def standing(url: str) -> bool:
     return host(url).endswith(STANDING) and not refuse(url)
 
 
+# Where a plain privacy notice in front of the form is accepted without asking (the owner's yes, 2026-12-26: "Accept on ADP too").
+# Only the notice: signing in or making an account on ADP is still asked. To take it back, empty this.
+NOTICES = (".adp.com",)
+
+
+def notice_ok(url: str) -> bool:
+    return standing(url) or host(url).endswith(NOTICES) and not refuse(url)
+
+
 def allowed(url: str) -> bool:
     return bool(sites().get(host(url)))
 
