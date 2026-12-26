@@ -263,7 +263,7 @@ BUTTONS_JS = r"""
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); if (!text || text.length > 60) continue;
     const id = prefix + (n++); el.setAttribute('data-lulu-btn', id);
     let sec = ''; for (let p = el; p && !sec; p = p.parentElement) for (let s = p.previousElementSibling; s && !sec; s = s.previousElementSibling) { const h = s.matches('h1,h2,h3,h4,[role=heading],legend') ? s : [...s.querySelectorAll('h1,h2,h3,h4,[role=heading]')].pop(); if (h) sec = h.innerText.trim().slice(0, 80); }
-    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit', field: el.hasAttribute('data-lulu') });
+    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit', opened: el.matches('[aria-haspopup],[data-toggle=dropdown],[data-bs-toggle=dropdown],[aria-expanded]') && (el.getAttribute('aria-expanded') === 'true' || !!el.parentElement?.matches('.open,.show')), field: el.hasAttribute('data-lulu') });
   } return out; }
 """
 

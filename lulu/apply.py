@@ -1020,7 +1020,7 @@ class Application:
         if hit:
             order = ("manual", "apply for", "apply now", "apply")
             menu = lambda b: bool(re.search(r"/(job-?)?search(-?(jobs|results))?/?(\?|$)|/(jobs|careers|openings)/?$", b["href"], re.I))      # a menu's "Apply Now" opens the job search, not this job (SPX)
-            return sorted(hit, key=lambda b: (menu(b), next((i for i, w in enumerate(order) if w in b["text"].lower()), 9)))[0]
+            return sorted(hit, key=lambda b: (bool(b.get("opened")) or bool(re.search(r"\bhelp\b", b["text"], re.I)), menu(b), next((i for i, w in enumerate(order) if w in b["text"].lower()), 9)))[0]
         if not real and (b := next((b for b in bs if b["does"] == "sign_in" and re.search(r"e-?mail", b["text"], re.I)), None)):
             return b                                              # "Sign in with Google / LinkedIn / email": email opens the form
         return next((b for b in bs if b["does"] == "sign_in" and len(real) == 1), None)       # email first, password next

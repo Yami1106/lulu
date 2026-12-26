@@ -177,12 +177,17 @@ def definitions():
 
 def menu():
     """The site menu's "Apply Now" opens a job search; this job's own button is the one to press."""
+    from lulu import forms
     with sync_playwright() as p:
         b = p.chromium.launch()
         app = apply.Application.__new__(apply.Application)
         app.page, app.filled = b.new_page(), {}
         app.page.set_content("<a href='https://x.example/search/?q='>Apply Now</a><h1>AI Intern</h1><a href='https://x.example/talentcommunity/apply/12/?locale=en_US'>Apply now »</a>")
         assert "/apply/12/" in app.next_button([])["href"]
+        # Sephora: "Apply now" opens a menu with the real "Apply Now" in it; pressing the first again only closes it
+        app.page.set_content("<div id=g><button data-toggle=dropdown aria-haspopup=true onclick=\"g.className=g.className?'':'open';m.hidden=!m.hidden\">Apply now</button><div id=m hidden><a href='#in'>Apply Now</a></div></div>")
+        forms.press(app.page, app.next_button([]))
+        assert app.next_button([])["href"].endswith("#in")
         b.close()
 
 
