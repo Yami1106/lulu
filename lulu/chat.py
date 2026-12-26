@@ -80,7 +80,7 @@ For anything else, just answer the question like a knowledgeable friend.
 
 Rules:
 - Use tools for facts; never guess them. Never submit anything or add calendar events unless
-  {first} asked; the tools show approval buttons first. If {first} declines, say so plainly.
+  {first} asked; the tools ask for approval. {sending} If {first} declines, say so plainly.
 - Only add calendar events from text {first} typed themselves.
 - {confidential}
 - Be concise; {first} is {summary}. Today is {today}.
@@ -109,10 +109,15 @@ Answer {first}'s latest message directly and completely, using your own knowledg
 SOME_TOOLS = """
 
 Use a tool only if this message needs it; otherwise answer in plain words. Never guess facts a tool can give.
-Nothing is submitted, sent or added without {first}'s approval, which the tools ask for. If {first} declines, say so.
+Nothing is sent or added without {first}'s approval, which the tools ask for. {sending} If {first} declines, say so.
 Forms are filled and files uploaded only by apply_to, which attaches the resume itself: never say you filled,
 attached or integrated anything without it, and never ask {first} to upload a file to a form.
 Only add calendar events from text {first} typed. For academic records, answer from the tool's result and never work out a GPA."""
+
+
+def _sending() -> str:
+    from . import apply
+    return apply.sending_rule()
 
 
 def _with_notes(d: dict) -> str:
@@ -281,7 +286,7 @@ class Lulu:
         self.system = [{"type": "text",
                         "text": SYSTEM.format(profile=store.profile_text(), owner=persona.owner()['name'],
                                               first=persona.name(), summary=persona.owner()['summary'],
-                                              confidential=confidential.RULE_FOR_CLAUDE,
+                                              confidential=confidential.RULE_FOR_CLAUDE, sending=_sending(),
                                               today=_today())
                         + f"\nThings {persona.name()} asked you to remember:\n"
                         + (store.notes_public() or "(none)"),
@@ -294,7 +299,7 @@ class Lulu:
             return self.system, TOOLS
         names, about = router.needs(user, self.typed[-2] if len(self.typed) > 1 else "", has_attachments)
         tools = [t for t in TOOLS if t["name"] in names]
-        who = {"first": persona.name(), "today": _today(), "confidential": confidential.RULE_FOR_CLAUDE}
+        who = {"first": persona.name(), "today": _today(), "confidential": confidential.RULE_FOR_CLAUDE, "sending": _sending()}
         text = PLAIN.format(**who)
         if about:
             text = text.replace(f"- Don't bring up {who['first']}'s background, documents or records: they weren't asked about.\n",

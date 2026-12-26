@@ -25,7 +25,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from . import accounts, answers as facts, confidential, crew, display, doors, forms, llm, printing, store, takeover, ui, ways
-from .config import BROWSER_PROFILE, PLAYWRIGHT_CHANNEL, RESUMES
+from .config import BROWSER_PROFILE, DATA, PLAYWRIGHT_CHANNEL, RESUMES
 
 MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
@@ -173,6 +173,29 @@ return an empty answer.""", Draft, effort="medium", private=True, max_tokens=150
     return text
 
 
+# ---------------------------------------------------------------- sending without asking (the owner's rule, 2026-12-25)
+MIN_RIGHT = 98                   # percent
+OWNERS = {"profile", "you", "remembered", "your standing answer", "consent", "you chose this before", "cover letter"}      # where an answer of the owner's comes from
+SENT = DATA / "applications"     # what went out that way: private, stays on this machine
+
+
+def auto_submit(on: bool | None = None) -> bool:
+    """The owner's switch in Settings. Only code reads it; nothing said on a website or by a model turns it on."""
+    if on is not None:
+        store.save("auto_submit", {"on": bool(on)})
+    return bool((store.load("auto_submit", {"on": True}) or {}).get("on"))
+
+
+def sending_rule() -> str:
+    return (f"If all six of the crew accept and at least {MIN_RIGHT}% checks out against your details, Lulu submits it without asking again. Otherwise she shows you the finished form first."
+            if auto_submit() else "Nothing is submitted until you approve the finished form.")
+
+
+def _owner_text() -> str:
+    from . import purpose
+    return f"{store.profile_text()} {_resume_text()} {purpose.owner_facts()} {(store.load('grades') or {}).get('gpa')}"
+
+
 # ---------------------------------------------------------------- one application
 class Application:
     def __init__(self, ctx, url: str, headless: bool, said: str = ""):
@@ -183,11 +206,15 @@ class Application:
         self.resume: Path | None = None
         self.cover: Path | None = None
         self.tailor, self.tailored = False, None         # make a resume for this job (not when the owner attached one)
+        self.walls: list[str] = []                       # why this job would say no whatever is sent
         self.prepare = False                             # True: preparing was already approved, from a list of links
+        self.letter_doubt = ""                           # why the cover letter needs the owner's eyes
+        self.unlooked = False                            # Lulu's own model couldn't go over the answers
+        self.alone = ""                                  # set when the crew sent it without asking: what they checked
         self.answered: dict[str, object] = {}          # this form's owner answers, by question
         self.placed: dict[str, tuple] = {}              # this page's answers, for Lac's re-read
         self.kept: dict[tuple, tuple] = {}              # box -> (answer, why, what the page showed right after), for Lac
-        self.lac = {"read": {}, "fixed": [], "doubt": {}}
+        self.lac = {"read": {}, "fixed": [], "doubt": {}, "said": set()}
         self.asked_lulu: dict[tuple, str] = {}          # answers already gone over with Lulu
         self.login_tried: set[str] = set()
         self.logged_in: set[str] = set()
@@ -435,8 +462,12 @@ class Application:
                     self.lac["read"][k] = (label, f["value"], self.kept[k][1] if k in self.kept else "already on the page")
                 no = f["error"] or (crew.misfit(f, f["value"]) if f["value"] else "")
                 self.lac["doubt"].pop(k, None)
+                (self.lac["said"].add if f["error"] else self.lac["said"].discard)(k)
                 if no:
                     self.lac["doubt"][k] = f"{label}: {no}"
+            for k in [k for k in self.lac["said"] if k not in count]:      # the site complained, it was put right, and it let the page through
+                self.lac["said"].discard(k)
+                self.lac["doubt"].pop(k, None)
             put += again
             if not again:
                 break
@@ -444,14 +475,20 @@ class Application:
         self.placed.clear()
         return put
 
-    def go_over(self) -> list[str]:
+    def go_over(self, every: bool = False) -> list[str]:
         """Lac and Lulu go over the answers together before the owner is asked. Your own words, plain facts
-        from the profile and declarations aren't questioned; what is odd is shown to the owner, never changed."""
-        rows = [(k, q, v) for k, (q, v, why) in self.lac["read"].items() if why not in ("you", "consent", "profile", "your standing answer", "your documents")
-                and k[3] != "check" and (k, v) not in self.asked_lulu][:40]
+        from the profile and declarations aren't questioned; what is odd is shown to the owner, never changed.
+        every: before sending without asking, those are read too: a true fact can sit in the wrong box."""
+        rows = [(k, q, v) for k, (q, v, why) in self.lac["read"].items() if why not in (("you", "consent") if every else ("you", "consent", "profile", "your standing answer", "your documents"))
+                and k[3] != "check" and (k, v) not in self.asked_lulu]
         if rows:
             self.show("Lac and Lulu are going over the answers", picture=False)
-            odd = dict(crew.second_look([(q, v) for _, q, v in rows], f"{self.plan.role} at {self.plan.company}"))
+            try:
+                odd, self.unlooked = {}, False
+                for at in range(0, len(rows), 20):               # a small model reads a short list better
+                    odd |= {at + i: x for i, x in crew.second_look([(q, v) for _, q, v in rows[at:at + 20]], f"{self.plan.role} at {self.plan.company}", sure=True)}
+            except Exception:                                    # her model is away: not looked at, and not noted as fine
+                rows, odd, self.unlooked = [], {}, True
             for i, (k, q, v) in enumerate(rows):
                 self.asked_lulu[(k, v)] = f"{q}: {odd[i]}" if i in odd else ""
         return list(dict.fromkeys([*self.lac["doubt"].values(), *(x for (k, v), x in self.asked_lulu.items() if x and (self.lac["read"].get(k) or ("", ""))[1] == v)]))
@@ -538,6 +575,7 @@ class Application:
                 return
             if f["value"] and not f["error"] and facts.same_answer(a.value, f["value"]):   # already right (a saved draft)
                 self.filled.setdefault(f"{f['section']}|{f['label']}|", (facts.norm(f["label"])[:140], f["value"][:200], "already on the page"))
+                self.kept.setdefault(self.box(f), (a.value, a.why, f["value"]))      # the owner's own fact, so it counts as one
                 return
             bad = self.put(f, a.value, a.why)
             if bad and f["kind"] == "combo" and (opts := forms.options_of(self.page, f)):      # Haba: now that the list is open to read, answer from it
@@ -928,6 +966,62 @@ class Application:
                 + ("\n\nYou agree to: " + "; ".join(consent) if consent else "")
                 + ("\n\nLeft empty: " + "; ".join(dict.fromkeys(self.left)) if self.left else ""))
 
+    def review(self, b: dict, captcha: bool) -> tuple[bool, str]:
+        """May this go out without asking? The owner's rule (2026-12-25): the whole crew accepts, and 98-100% checks
+        out against what the owner gave. Counted in code: a box is right when its answer comes from the owner
+        and the page still shows it. Anything unclear, or not checked, is a no, and the owner is asked."""
+        read, right, off, no = self.lac["read"], 0, [], {n: [] for n in (*crew.JOBS, "Lulu")}
+        odd = self.go_over(every=True)
+        for k, (value, why, was) in self.kept.items():
+            label = facts.norm(k[1])[:70] or k[2] or "a box"
+            now = "ticked" if k[3] in ("check", "checks") else (read.get(k) or ("", ""))[1]
+            if not (why in OWNERS or all(n in why for n in crew.JOBS) and why.startswith("profile")):
+                no["Cupsy"].append(f"'{label}' isn't from your details ({why})")
+            elif was is None or was in ("", [], False) or not now or now != "ticked" and forms._bare(now) != forms._bare(str(was)) and not facts.same_answer(value, now):
+                no["Haba" if k[3] in ("select", "combo", "radio", "choice", "check", "checks") else "Lac"].append(f"'{label}' couldn't be read back for sure")
+            else:
+                right += 1
+        for k, (label, v, _) in read.items():                    # the site filled these itself, from the resume or an older draft
+            if k not in self.kept:
+                off.append(label[:70])
+                if facts.key_of({"label": k[1], "name": k[2], "kind": k[3], "section": k[0], "options": []}) in facts.LEGAL | facts.OWNER_ONCE | facts.VARIES:
+                    no["Cupsy"].append(f"'{label[:70]}' was filled in by the site, not from your details")
+        files = [v for _, v, why in self.filled.values() if why == "your documents"]
+        right += len(files)
+        total = len(self.kept) + len(files) + len(off)
+        now = forms.read(self.page)
+        if self.left:
+            no["Doomking"].append("left empty: " + "; ".join(dict.fromkeys(self.left))[:200])
+        if any(f["required"] and not f["value"] and not f.get("unseen") for f in now) or forms.problems(self.page):
+            no["Doomking"].append("the page still wants something")
+        if not files:
+            no["Cupsy"].append("no resume was uploaded")
+        if b.get("guess"):
+            no["Spirit"].append(f"nobody is sure what the button '{b['text'][:40]}' does")
+        if captcha:
+            no["Spirit"].append("the form has a CAPTCHA, which only you can do")
+        if self.letter_doubt and (self.cover and self.cover.name in files or any(why == "cover letter" for _, _, why in self.filled.values())):
+            no["Mel"].append(self.letter_doubt)
+        no["Lac"] += odd
+        if self.unlooked:
+            no["Lulu"].append("her own model was away, so nobody read the answers over")
+        if not self.plan.should_apply or self.walls:
+            no["Lulu"].append((self.walls or self.plan.concerns or ["this job may not be a match"])[0])
+        pct = 100 * right / total if total else 0
+        if pct < MIN_RIGHT and not any(no.values()):
+            no["Lulu"].append(f"only {right} of {total} answers come from you; the site filled in: {', '.join(off[:4])}")
+        why = [f"{n}: {x}" for n, xs in no.items() for x in dict.fromkeys(xs)]
+        score = f"{right} of {total} answers checked against your details ({int(pct)}%)"      # rounded down: 97.9 is not 98
+        return not why, f"All six agreed. {score}." if not why else f"{score}. Lulu asks you because:\n" + "\n".join(f"  - {x}" for x in why[:8])
+
+    def keep_record(self, picture: str) -> None:
+        """What went out without the owner looking: the answers and the page, on this machine, to read afterwards."""
+        import base64
+        d = SENT / f"{store.today()}_{re.sub(r'[^A-Za-z0-9]+', '_', f'{self.plan.company}_{self.plan.role}')[:60]}_{self.pid[:4]}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "answers.txt").write_text(f"{self.alone}\n\n{self.report()}\n", encoding="utf-8")
+        (d / "form.jpg").write_bytes(base64.b64decode(picture.split(",", 1)[1]))
+
     def submit(self, b: dict) -> str | None:
         """Ask, then press. Returns the outcome, or None if the page wants something fixed."""
         p = self.plan
@@ -935,9 +1029,21 @@ class Application:
         if had and not ui.can_show_browser():
             self.person("the form has a CAPTCHA, which only you can do")
         self.recheck()
-        self.show("Ready to submit: check it, then decide")
-        if not ui.confirm(f"Submit this application to {p.company}?", detail=self.report(), yes="Submit application", no="Don't submit",
-                          image=_screenshot(self.page), browser=self.pid, tick=self.live.tick):
+        may, found, picture = False, "", _screenshot(self.page)
+        if auto_submit():
+            self.show("The crew is checking every answer before it goes out", picture=False)
+            may, found = self.review(b, bool(had))
+            if may and self.recheck():                            # the page moved while they were reading: not what they agreed to
+                may, found, picture = False, "Lulu asks you because the page changed an answer after the crew had checked it.", _screenshot(self.page)
+        self.alone = found if may else ""
+        if may:
+            if ui.stopped():
+                raise Stop("you stopped it. Nothing was submitted")
+            self.keep_record(picture)                             # first the record, then the sending
+        else:
+            self.show("Ready to submit: check it, then decide")
+        if not may and not ui.confirm(f"Submit this application to {p.company}?", detail=(found + "\n\n" if found else "") + self.report(), yes="Submit application", no="Don't submit",
+                          image=picture, browser=self.pid, tick=self.live.tick):
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
         if had and ui.can_show_browser():                         # after the yes: a solved CAPTCHA expires in two minutes
@@ -979,7 +1085,18 @@ class Application:
                 raise
             except Exception:                                     # mid-navigation
                 continue
+        if self.alone:
+            self.tell(f"{p.company}: Submit was pressed, but the site didn't confirm it. Please check your email or the site.")
         raise Stop("Submit was pressed but the site didn't confirm it. Check your email or the site before trying again")
+
+    @staticmethod
+    def tell(text: str) -> None:
+        """A notification on the owner's phone; not getting one changes nothing about the application."""
+        try:
+            from . import vault
+            vault.notify(text)
+        except Exception:
+            pass
 
     def sure_box(self, b: dict) -> dict | None:
         """The Yes in a pop-up that only asks "submit?" again. A pop-up with boxes to fill, or that asks to
@@ -998,9 +1115,12 @@ class Application:
 
     def sent(self) -> str:
         p = self.plan
-        track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; {f'resume made for this job ({self.tailored.after}% of its skills)' if self.tailored else 'usual resume'}; cover letter {self.cover.name if self.cover else 'none'}")
+        track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; {f'resume made for this job ({self.tailored.after}% of its skills)' if self.tailored else 'usual resume'}; cover letter {self.cover.name if self.cover else 'none'}" + (f". Sent without asking: {self.alone}" if self.alone else ""))
         self.show(f"{p.company} confirmed your application", state="sent")
-        return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
+        if self.alone:
+            ui.say(f"**Sent to {p.company} without asking you.** {self.alone}\n\n{self.report()}")
+            self.tell(f"Applied to {p.company}: {p.role}. {self.alone}")
+        return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker." + (" The crew sent it without asking you." if self.alone else "")
 
     def run(self) -> str:
         page = self.page
@@ -1012,14 +1132,15 @@ class Application:
             return f"That posting is closed: {self.url}"
         self.show("Reading the posting…", url=self.url)
         self.plan = p = make_plan(self.posting, self.url)
+        from . import jobs, tailor
+        self.walls = tailor.knockouts(self.posting)
+        flags, cap = jobs.checks({"role": p.role, "text": self.posting}, p.kind)
+        self.walls += flags if cap < 5 else []
+        p.cover_letter, self.letter_doubt = tailor.true_letter(p.cover_letter, _owner_text(), f"{self.posting} {p.role} {p.company}")
         if self.tailor:
-            from . import tailor
-            walls = tailor.knockouts(self.posting)
+            walls = self.walls
             p.concerns = [*walls, *p.concerns]      # first: these reject before anyone reads a resume
             if self.prepare:                                 # from a list: a sure no isn't worth the owner's time
-                from . import jobs
-                flags, cap = jobs.checks({"role": p.role, "text": self.posting}, p.kind)
-                walls += flags if cap < 5 else []
                 if walls or not p.should_apply:
                     return f"Skipped {p.company} - {p.role}: {[*walls, *p.concerns, 'not a good match'][0]}"
         self.show("Waiting for your go-ahead", company=p.company, role=p.role)
@@ -1027,7 +1148,7 @@ class Application:
         ui.say(f"**{p.role} @ {p.company}** ({p.kind})\n\n{p.fit_summary}" + (f"\n\n{concerns}" if concerns else "")
                + ("\n\n**Lulu recommends NOT applying** (see concerns)." if not p.should_apply else ""))
         if not self.prepare and not ui.confirm(f"Go ahead and prepare the application to {p.company}?", yes="Prepare it", no="Skip",
-                          detail="Lulu fills the form and uploads your resume and cover letter. Some sites save each page as a draft. Nothing is submitted until you approve the finished form."):
+                          detail="Lulu fills the form and uploads your resume and cover letter. Some sites save each page as a draft. " + sending_rule()):
             return f"Skipped {p.company} - {p.role} before filling anything."
         if self.tailor:
             self.show("Making your resume for this job…", picture=False)
@@ -1085,7 +1206,7 @@ class Application:
                 b = self.next_button(forms.read(self.page))
             b = b or self.wake_submit() or (doors.likely_last(forms.buttons(self.page)) if self.filled else None)      # Lac's part
             if b and not b["does"]:
-                b = {**b, "does": doors.meaning(b) or "submit"}
+                b = {**b, "does": doors.meaning(b) or "submit", "guess": True}
             if not b and here not in waited:                     # still drawing? give it time once per page
                 waited.add(here)                                 # (Workday keeps one address for every page)
                 self.arrive(12)
@@ -1094,7 +1215,7 @@ class Application:
                 if not self.filled or not doors.might_send(w):
                     self.go_learning(w)
                     continue
-                b = {**w, "does": "submit"}                      # it may be the last button: the owner is asked first
+                b = {**w, "does": "submit", "guess": True}                      # it may be the last button: the owner is asked first
             if not b:
                 self.person("Lulu couldn't find the application form or the button to go on")
                 continue

@@ -7,7 +7,8 @@ Never LinkedIn or Indeed: their terms forbid programs, and the owner could lose 
 
 Plain rules pick and order the jobs (no model): in the owner's areas, in the US, not senior, not PhD-only, no citizenship
 or sponsorship wall, at most a few per company. Applied, skipped and closed jobs leave the list and new ones take their place.
-`apply(which)` goes through chosen links: the owner says yes once to the named jobs, then to each finished form before it is sent.
+`apply(which)` goes through chosen links: the owner says yes once to the named jobs. Each finished form
+is then sent by the owner's rule (apply.review): the crew alone when everything checks out, else after the owner's own yes.
 """
 from __future__ import annotations
 
@@ -205,7 +206,7 @@ def _finished(url: str) -> None:
 
 
 def apply(which: str) -> str:
-    """Apply to the chosen links, one after another. Every finished form still waits for the owner's own yes."""
+    """Apply to the chosen links, one after another. What happens to each finished form: apply.submit."""
     from . import apply as one
     links = today()["links"]
     chosen = [links[i] for i in pick(which, len(links))]
@@ -214,7 +215,7 @@ def apply(which: str) -> str:
     names = "\n".join(f"- {x['role']} - {x['company']} ({x['location']})" for x in chosen)
     if not ui.confirm(f"Prepare {len(chosen)} application{'s' if len(chosen) > 1 else ''}?", yes="Prepare them", no="Not now",
                       detail=names + "\n\nLulu does them one by one, and skips any that would reject you anyway. Some sites save drafts. "
-                                     "Each finished form is shown to you, and nothing is submitted until you approve it."):
+                                     + one.sending_rule()):
         return "Nothing started (you declined)."
     said = []
     for n, x in enumerate(chosen, 1):

@@ -238,12 +238,13 @@ class Site:
 
 
 @contextmanager
-def applicant(approve=True, login=True, answer=True, older=""):
+def applicant(approve=True, login=True, answer=True, older="", auto=False):
     """The made-up applicant, with their own empty memory, answering Lulu's questions."""
     tmp = Path(tempfile.mkdtemp())
     pdf = tmp / "Resume.pdf"; pdf.write_bytes(b"%PDF-1.4 practice")
     mem = {"documents": [{"id": "a" * 16, "title": "Masters transcript", "name": "Masters transcript.pdf", "kind": "masters"}]}
     (tmp / ("a" * 16)).write_bytes(b"%PDF-1.4 transcript")
+    mem["auto_submit"] = {"on": auto}                   # off: most tests are about the owner's own last look
     log = {"confirm": [], "form": [], "rows": [], "said": [], "preview": [], "looked": [], "notified": [], "pictures": 0}
 
     def preview(update, picture=b""):
@@ -276,7 +277,7 @@ def applicant(approve=True, login=True, answer=True, older=""):
                 (resume, "for_applications", lambda: pdf), (tailor, "for_job", lambda *a: None), (tailor, "knockouts", lambda *a: []), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "notify", lambda text, *a: log["notified"].append(text)), (vault, "passphrase", lambda ask=False: "practice passphrase"),
-                (ui, "confirm", confirm), (ui, "form", form), (crew, "BOARD", tmp / "crew" / "board.json"), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
+                (ui, "confirm", confirm), (ui, "form", form), (crew, "BOARD", tmp / "crew" / "board.json"), (apply, "SENT", tmp / "sent"), (crew, "second_look", lambda rows, job, sure=False: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
                 (helper, "ask", lambda *a, **k: None),          # practice goes the same whether the owner's laptop is on or off
                 (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))

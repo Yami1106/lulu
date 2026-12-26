@@ -48,7 +48,7 @@ def main():
         outs = [f"Submitted: {first[0]['company']}; confirmed", "Stopped before finishing: a CAPTCHA", RuntimeError("boom"), "Skipped x: no visas"]
         with mock.patch.object(ui, "confirm", return_value=True) as ask, mock.patch.object(apply, "run", side_effect=outs) as run, mock.patch.object(ui, "stopped", return_value=False):
             r = leads.apply("1-4")
-        assert ask.call_count == 1 and all(x["company"] in ask.call_args.kwargs["detail"] for x in first) and "nothing is submitted until you approve" in ask.call_args.kwargs["detail"]
+        assert ask.call_count == 1 and all(x["company"] in ask.call_args.kwargs["detail"] for x in first) and apply.sending_rule() in ask.call_args.kwargs["detail"]
         assert [c.args[0] for c in run.call_args_list] == [x["url"] for x in first] and all(c.kwargs == {"prepare": True} for c in run.call_args_list)
         assert r.startswith("1 of 4 submitted.") and "CAPTCHA" in r and "boom" in r, r
         left = [x["url"] for x in leads.today()["links"]]

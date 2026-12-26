@@ -409,6 +409,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
               ))}
             </div>
           </section>
+          <AutoSubmitSettings />
           <GoogleCalendarSettings />
           <JobLoginSettings />
           <HelperSettings />
@@ -449,6 +450,24 @@ function HelperSettings() {
           {data.last ? `, last on ${data.last}` : ''}{data.fell_back ? ` · server took over ${data.fell_back}×` : ''}
         </p>
       )}
+    </section>
+  )
+}
+
+/** The owner's rule for sending applications without a last look. */
+function AutoSubmitSettings() {
+  const { data, reload } = useData<{ on: boolean }>('/api/auto-submit')
+  const [busy, setBusy] = useState(false)
+  if (!data) return null
+  return (
+    <section>
+      <h2 className="text-[15px] font-semibold pb-1">Sending applications</h2>
+      <label className="flex items-start gap-3 text-[14.5px] leading-relaxed max-md:min-h-11">
+        <input type="checkbox" checked={data.on} disabled={busy} className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+          onChange={async e => { setBusy(true); try { await api('/api/auto-submit', { on: e.target.checked }) } finally { reload(); setBusy(false) } }} />
+        <span>Submit without asking when all six of the crew accept and at least 98% checks out against your details</span>
+      </label>
+      <p className="text-mute text-[14px] pt-1.5 leading-relaxed">Otherwise Lulu shows you the finished form first. You get a notification each time one is sent.</p>
     </section>
   )
 }

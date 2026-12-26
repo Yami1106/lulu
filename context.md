@@ -77,7 +77,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   drafted or asked in one card (`ui.form`), remembered in `data/memory/answers.json` and offered next time.
   Declarations are asked unless the owner gave a standing answer (`declare.py`); codes always. Add a rule there when a question is asked too often.
 - `apply.run` walks the pages, creates an account or signs in, uploads the documents asked for, and stops at the
-  review: **nothing is submitted before the owner approves** the screenshot and every answer. CAPTCHAs, email
+  review: **the owner approves** the screenshot and every answer, unless their rule for sending without asking is met (rule 3). CAPTCHAs, email
   codes and unknown dead ends are handed over, never bypassed. One application at a time (`apply._ONE`).
 - **Job-site login:** the owner saves it in Settings → Job-site login. Encrypted in `data/job_login.bin` on that
   machine only (not in the vault, not on GitHub); used only on https job sites the owner said yes to, never on
@@ -503,8 +503,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   files. Protected events reach the model only as "Busy (private)". Nobody is emailed (`sendUpdates=none`).
 - **Job links** (`lulu/leads.py`, 2026-12-25): every morning (`lulu daily`) and on request, up to 60 open jobs that fit the owner, from
   the public SimplifyJobs lists on GitHub and the company boards in `lulu/boards.py`. Plain rules, no model. Shown in Digests → Links;
-  "apply to links 1-10" applies one by one: one yes covers preparing the named jobs, and **each finished form still needs its own yes
-  before it is submitted**. Jobs that would reject the owner anyway are skipped. **Never LinkedIn or Indeed**: their terms forbid
+  "apply to links 1-10" applies one by one: one yes covers preparing the named jobs; each finished form is then sent by rule 3. Jobs that would reject the owner anyway are skipped. **Never LinkedIn or Indeed**: their terms forbid
   programs, and the owner could lose the account.
 - Outlook calendar (**not connected, and not to be**, unless the university's IT says yes; issue #7, `lulu/outlook.py`, Microsoft Graph): chat can add (with a clash
   warning), list, change and delete Outlook events; each change is shown for approval first.
@@ -572,7 +571,7 @@ or docs.
 A personal career and research agent:
 
 - finds jobs and PhD openings and ranks them for you
-- prepares applications and submits **only after you approve**
+- prepares applications and submits after you approve, or by your rule when everything checks out (rule 3)
 - keeps your resume current from GitHub and grades
 - tracks your grades exactly from transcript PDFs
 - sends a daily research digest (newest arXiv papers + project ideas)
@@ -1054,8 +1053,12 @@ Serving and retraining are automatic (above). `compare.py` (the blind test) stil
 2. **Protected work:** anything matching the keywords in `data/private.yaml` → `protected` needs
    the owner's "yes" and then "are you sure?" "yes" before it's read. Never put it in
    applications, cover letters, or the resume. Never copy those keywords into code or docs.
-3. **Approvals:** Lulu never submits an application, adds calendar events, or edits the resume
-   without the owner approving in the app.
+3. **Approvals:** Lulu never adds calendar events or edits the resume without the owner approving in the app. **Applications:** the owner
+   approves which jobs are prepared. A finished form then goes out without asking only by the owner's own rule (2026-12-25), checked in
+   code by `Application.review`: all six of the crew accept, and 98-100% of the filled boxes come from the owner's details and read back
+   right from the page. The 2% can only be harmless boxes the site filled in itself, never one Lulu filled or a legal one. CAPTCHA, unsure
+   button, no-sponsorship posting, untrue letter, or a check that couldn't run (model away): the owner is asked, with the reason. What
+   went out is kept in `data/applications/` and notified. Never loosen this without the owner. Switch: Settings → Sending applications.
 4. **Code convention:** every new source file ends with a one-line comment containing only
    `Cups_Y1106` in that language's comment syntax (skip formats with no comments, like JSON).
 5. **Commits** end with `Co-Authored-By:` lines for any AI that helped. Keep the repo public, with

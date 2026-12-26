@@ -250,6 +250,22 @@ def _honest(base: str, new: str, true: str, want: dict, role: str) -> None:
     confidential.assert_clean(new, "The tailored resume")
 
 
+def true_letter(text: str, owner: str, job: str) -> tuple[str, str]:
+    """A cover letter without the sentences that name a skill or number the owner's own facts don't have.
+    Returns it, and why it still can't go out unread ("" when it can). job: the posting and the role."""
+    nums = set(re.findall(r"\d+(?:\.\d+)?", owner + " " + job + " " + store.today()))
+    def untrue(s: str) -> bool:
+        return any(n not in nums for n in re.findall(r"\d+(?:\.\d+)?", s)) or any(
+            k.found(s) and not k.found(owner) and not any(rx.search(owner) for rx in k.shown) for k in SKILLS)
+    out = "\n\n".join(p for p in ("\n".join(" ".join(s for s in re.split(r"(?<=[.!?])\s+", ln) if not untrue(s)) for ln in para.split("\n")).strip()
+                                  for para in text.split("\n\n")) if p)
+    if len(out.split()) < 60 <= len(text.split()):            # too little left to be a letter
+        return text, "the cover letter says things your profile and resume don't"
+    if re.search(r"\[[^\]]{2,40}\]|\{\{|\blorem ipsum\b", out):
+        return out, "the cover letter has unfinished text"
+    return out, ""
+
+
 # ---------------------------------------------------------------- reading it back
 def pdf_text(p: Path) -> tuple[str, int]:
     r = PdfReader(p)

@@ -145,7 +145,7 @@ SCAN_JS = r"""
     if (seen.has(b)) continue;
     const mates = [...(b.parentElement?.querySelectorAll('button,[role=button]') || [])].filter(x => pair.test(clean(x.innerText)));
     if (mates.length === 2 && !b.closest('[role=dialog][aria-modal=true]')) {
-      const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /\b(active|selected)\b/i.test(m.className));
+      const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /(^|[\s_-])(active|selected)(?=$|[\s_-])/i.test(m.className));
       push(mates, 'choice', groupLabel(mates), { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
     }
   }

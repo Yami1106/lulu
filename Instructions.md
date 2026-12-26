@@ -114,6 +114,16 @@ Answer:
 ## Done
 <!-- Settled questions, with their answers and the date. -->
 
+### 2026-12-25: sending applications without asking (to do, now)
+**The owner's rule, in their words:** if the entire crew accepts, everything follows the details they gave, and it was reviewed with 98-100%
+accuracy, submit without asking. Built on the laptop: `Application.review` in `lulu/apply.py` (see context.md, rule 3). On by default, with a
+switch in Settings. Only made-up sites were tried. On the server:
+1. `python -m tests.test_autosubmit`, `test_apply`, `test_crew` and `test_doors` pass.
+2. Before trusting it, measure the second look with this machine's own model (`crew.second_look`, made-up applicant, practice sites only): out of
+   at least 20 correct forms, how often does it object; and out of at least 20 with one answer put in the wrong box, how often does it notice?
+   Improve its wording if it misses many. **Never loosen the gate** to make it send more: when in doubt, it asks.
+3. Submit nothing real. Write the two numbers here.
+
 ### 2026-12-25: turn on the daily job links (to do, now)
 New from the laptop: `lulu/leads.py` (job links) and `lulu/gcal.py` (Google Calendar); see context.md. Tested there with made-up data, and
 the link list with the live sources. On the server:
@@ -174,8 +184,8 @@ in the nightly practice.
 
 **What this does not mean:** no pretending to be a person to get past a check. No faked typing rhythm or mouse
 movement, no disguising the browser. CAPTCHAs, security checks, email codes and sign-in steps a site marks
-as for people only still go to the owner (`GUARD`, `PEOPLE_ONLY`), and nothing is submitted before the
-owner approves it.
+as for people only still go to the owner (`GUARD`, `PEOPLE_ONLY`), and a finished form goes out only after the
+owner approves it, or by their rule for sending without asking (context.md, rule 3).
 
 When it's done, move this to **Done** and update the "Open: hidden robot boxes" note in context.md.
 

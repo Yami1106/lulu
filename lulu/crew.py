@@ -401,9 +401,10 @@ def misfit(f: dict, value) -> str:
 LEFTOVER = re.compile(r"\[(your|insert|company|name|role|position)\b[^\]]*\]|\{\{|\bundefined\b|\blorem ipsum\b|^(null|none|nan|n/a|select( one)?|choose)$", re.I)
 
 
-def second_look(rows: list[tuple[str, str]], job: str) -> list[tuple[int, str]]:
+def second_look(rows: list[tuple[str, str]], job: str, sure: bool = False) -> list[tuple[int, str]]:
     """Lac takes the finished answers to Lulu: does each one answer its question? Returns (row, what is
-    odd) for the owner to look at. Nothing is changed on her word. Local model only; [] if it's away."""
+    odd) for the owner to look at. Nothing is changed on her word. Local model only; [] if it's away.
+    sure: raise instead when it's away, so that "not looked at" is never taken for "nothing odd"."""
     if not rows:
         return []
     from pydantic import BaseModel
@@ -426,6 +427,8 @@ city is asked), an answer to another question, another company's name, or unfini
 whether an answer is true, wise or well written, and do not list anything you are merely unsure about.
 Most applications have none: then return an empty list.""", Look, effort="low", max_tokens=600, private=True)
     except Exception:
+        if sure:
+            raise
         return []
     return [(o.number - 1, f"“{rows[o.number - 1][1][:70]}” may not answer this") for o in r.odd if 0 < o.number <= len(rows)][:6]
 

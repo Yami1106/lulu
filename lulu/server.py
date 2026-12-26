@@ -603,6 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
             "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
+            "/api/auto-submit": lambda: {"on": __import__("lulu.apply", fromlist=["x"]).auto_submit()},
             "/api/google-calendar": lambda: __import__("lulu.gcal", fromlist=["x"]).status(),
             "/api/helper": lambda: __import__("lulu.helper", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
@@ -757,6 +758,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.send(500, {"error": "Couldn't lock the login: the vault passphrase isn't available on this machine."})
             return self.send(200, accounts.status())
+        if path == "/api/auto-submit":
+            from . import apply
+            if not isinstance(b.get("on"), bool):
+                return self.send(400, {"error": "on or off?"})
+            return self.send(200, {"on": apply.auto_submit(b["on"])})
         if path == "/api/google-calendar":              # write-only: the key never comes back out
             from . import gcal
             try:
