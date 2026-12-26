@@ -613,6 +613,8 @@ class Application:
             return
         if f.get("unseen"):                                      # no person can see it: left empty (Lac)
             return
+        if not f["required"] and facts.norm(f["label"]) and facts.norm(f["label"]).lower() == facts.norm(getattr(self, "company", "") or "").lower():
+            return                                               # an optional box labelled only with the company's name asks nothing: no guessing (Humble Robotics)
         a = facts.answer(f, F, self.context())
         if (a is None or a is facts.ASK) and f["required"] and not f["value"] and f["kind"] != "textarea" and not facts.key_of(f):
             k, for_it = crew.huddle(f, F)                        # no rule, and the six only lean: Lulu reads it too
