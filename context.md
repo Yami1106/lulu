@@ -595,6 +595,7 @@ true go first and in the posting's spelling, the most relevant projects go on to
 - Protected work is removed first, as for the usual resume. A resume the owner attached in the chat is sent as it is.
 - `knockouts()`: no visa sponsorship, 3+ years, PhD only. Said before the form is opened: no resume gets past those.
 - `check()` reads the PDF back as hiring systems do. If anything fails, the usual resume goes and the owner is told.
+- The coverage score leaves out the job title quoted in the summary (fixed 2026-12-25: it counted as a skill). Tried on the server with 4 real postings.
 - Shown in the final approval, and as a card in the chat. Files: `data/resume/tailored/`. Scores: `data/memory/tailored.json`.
 - By hand: `lulu tailor <link|file>`, or "make my resume for <link>".
 

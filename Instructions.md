@@ -15,16 +15,7 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
-### 2026-12-25: check tailored resumes and reply tracking on the server (to do, now)
-Built on the laptop (`lulu/tailor.py`, `lulu/skillwords.py`, `lulu/replies.py`; see context.md, *After applying*). Already tested there
-with made-up jobs and mail. On the server, please only check, and fix what is wrong:
-1. `python -m tests.test_tailor`, `test_replies` and `test_router` pass.
-2. The resume source is there (`data/resume/resume.html`), and `lulu tailor <link>` works for one posting from the latest job radar:
-   one page, "everything reads correctly", nothing on it that isn't true. Never submit anything for this.
-3. **Leave Outlook alone (changed 2026-12-25).** The owner doesn't connect the university account unless its IT department says yes, so
-   don't connect it and don't send the owner a notice asking for it. `lulu outlook status` only: write here whether it was connected.
-   LinkedIn: never sign in there or read it with a program; its terms forbid that and the owner could lose the account.
-4. Write the results here, counts only: no resume text, company names or mail in this public file.
+(none open)
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
@@ -87,6 +78,21 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 
 ## Done
 <!-- Settled questions, with their answers and the date. -->
+
+### 2026-12-25: check tailored resumes and reply tracking on the server (done 2026-12-25, `35a0244`)
+The owner asked the server to check the tailored resumes and the reply tracking built on the laptop, and to fix what is wrong.
+
+**Done** by Claude on the server. Nothing was submitted, and Outlook and LinkedIn were left alone.
+- **Tests:** `test_tailor`, `test_replies` and `test_router` pass. `test_router` first failed in a clean copy of the code, because
+  one part of it needed a real profile on disk; it now uses a made-up one. Lulu herself was not at fault.
+- **Resume source:** there. 5 postings from the latest job radar tried: 4 resumes made, 1 posting no longer online (Lulu said she could not read it).
+- **All 4:** one page, "everything reads correctly". Every line that differs from the usual resume was compared with it: only the summary, the
+  order of skills, the GPA from the transcript, and a few skill words the resume already shows. Nothing untrue found.
+- **Fixed: the coverage score was too high.** The summary names the job applied for, and a skill in that job title was counted as covered: one posting
+  said 29% when the true figure is 0%. The resume itself was right, only the number was wrong.
+- **Coverage now** (usual resume -> made for the job): 0 -> 0%, 37 -> 45%, 76 -> 76%, 88 -> 88%. So the number often stays the same: it only rises when
+  a true skill was not written down yet. Order and the summary change every time. Skills you have but Lulu does not know: tell her "I know ...".
+- **Outlook:** not connected (never set up on the server).
 
 ### 2026-12-25: use the laptop's helper for odd form questions (done 2026-12-25, `ce7a022`; real laptop untested)
 The owner asked that Lulu use the laptop's `qwen3.5:9b` for boxes the six only lean on, while the helper is on, and
