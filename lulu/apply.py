@@ -644,6 +644,7 @@ class Application:
         F, asks, tried = facts.facts(), [], set()
         self.placed.clear()
         forms.no_cookies(self.page)                              # a notice over the boxes: declined, never accepted
+        self.unfold()
         fields = forms.read(self.page)
         up = [f for f in fields if f["kind"] == "file" and facts.key_of(f) == "resume" and not f["value"]]
         up = [f for f in up if f["required"] or not re.search(r"\bauto-?\s?fill\b", f["label"], re.I)] or up      # the real Resume box, not the site's "Autofill from resume" (Ashby)
@@ -700,6 +701,18 @@ class Application:
     @staticmethod
     def name(f: dict) -> str:
         return f"{f['section']}|{f['label']}|{f['name'] or f['id']}|{f['kind']}"
+
+    def unfold(self) -> None:
+        """SAP folds its form into sections: opened, so every question can be seen (Teleflex)."""
+        b = next((b for b in forms.buttons(self.page) if re.fullmatch(r"\W*(expand|show|open) all( sections)?\W*", b["text"], re.I) and not b["disabled"]), None)
+        here = self.page.url.split("#")[0]
+        if b and here not in (done := self.__dict__.setdefault("unfolded", set())):
+            done.add(here)
+            try:
+                forms.press(self.page, b)
+                self.page.wait_for_timeout(1000)
+            except Exception:                                     # it stays folded: what can't be seen is asked for
+                pass
 
     def late_guesses(self, F: dict, asks: list) -> None:
         """Lever types its guesses four seconds or more after the upload: looked at when the page is filled, and again before it is reviewed."""

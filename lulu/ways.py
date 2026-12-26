@@ -22,7 +22,7 @@ from . import store
 KEY = "site_ways"
 NEVER = ("social", "back", "create", "sign_in", "submit")
 NAV = re.compile(r"^(skip to|home$|search( for)? jobs|settings|candidate home|privacy|cookie|accept|reject|follow us|"
-                 r"facebook|twitter|x$|youtube|glassdoor|instagram|menu|language|english|log ?out|sign ?out|select( one)?$|"
+                 r"(options|preferences|help)$|facebook|twitter|x$|youtube|glassdoor|instagram|menu|language|english|log ?out|sign ?out|select( one)?$|"
                  r"choose|view all|benefits|help|faq|about|contact|learn more)|polic(y|ies)|terms|cookie|privacy", re.I)
 
 

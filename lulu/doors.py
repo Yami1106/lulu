@@ -79,10 +79,15 @@ def wordless(b: dict) -> bool:
     return not any(c.isalnum() for c in t) and not re.fullmatch(r"\s*[→›»>⟶➔➜▶]+\s*", t)
 
 
+MENU = re.compile(r"\s*(options|settings|preferences|menu|help|languages?|english\b.*|my (account|profile|jobs)|(sign|log) ?(out|off))\s*", re.I)
+
+
 def meaning(b: dict) -> str:
     """The rule's word, else what it did before, else the learner's when it is sure, else ""."""
     if b.get("does"):
         return b["does"]
+    if MENU.fullmatch(b.get("text", "")):                    # the page's own menu, whatever was learned: "Options" on SAP was taken for "next" (Teleflex, 2026-12-26)
+        return ""
     if (m := seen(b.get("text", ""))):
         return m
     if wordless(b):

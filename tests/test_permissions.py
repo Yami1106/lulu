@@ -171,6 +171,22 @@ def new_tab():
         b.close()
 
 
+def folded():
+    """SAP's form is folded into sections, and "Options" in its menu is not the way on."""
+    from lulu import doors, ways
+    b = lambda t: {"text": t, "does": "", "link": True, "href": "", "disabled": False}
+    assert not any(doors.meaning(b(t)) or ways.usable(b(t)) for t in ("Options", "Sign Out", "English US (English US)"))
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.page = br.new_page()
+        app.page.set_content("<a href='#' onclick='s.hidden=!s.hidden'>Expand all sections</a><div id=s hidden><label for=a>City</label><input id=a></div>")
+        assert not forms.read(app.page)
+        app.unfold(); app.unfold()                               # once per page
+        assert [f["label"] for f in forms.read(app.page)] == ["City"]
+        br.close()
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -275,7 +291,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")
