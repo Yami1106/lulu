@@ -21,6 +21,8 @@ def main():
         pages = [formgen.Form(s + i).page() for s in nights for i in range(60)]
         assert all(b - a > 900_000 for a, b in zip(nights, nights[1:])) and len(set(pages)) == len(pages), "no form comes back on another night"
         assert formgym.sensible("cover_letter", "Application letter") and not formgym.sensible("cover_letter", "Why me?") and formgym.sensible("city", "Town") and formgym.sensible("resume", "Your CV")
+        nm = lambda t: __import__("lulu.answers", fromlist=["x"]).key_of({"label": t, "kind": "text"})
+        assert [nm(t) for t in ("Full name (first and last)", "First and last name", "First name", "Last / family name", "Name - first")] == ["full_name", "full_name", "first_name", "last_name", "first_name"]
         up = lambda t: __import__("lulu.answers", fromlist=["x"]).key_of({"label": t, "kind": "file"})
         assert up("Introduction letter") == "cover_letter" and up("Letter of recommendation") == "lor" and up("Resume/CV") == "resume"
         # practice never writes on the owner's board: its applicant is made up (it did on 2026-12-25)

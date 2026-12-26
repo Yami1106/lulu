@@ -65,6 +65,8 @@ def value_ok(t: dict, v) -> bool:
         return bool(v) == g if not isinstance(v, str) else (v.lower() in ("yes", "true", "on")) == g
     if str(g) in ("Yes", "No") and isinstance(v, str):     # a free-text box: "Yes, through F-1 OPT" says yes
         return v.strip().lower().startswith(str(g).lower())
+    if t["key"] in ("full_name", "signature"):             # "Alex" alone isn't a full name
+        return str(v or "").strip().lower() == str(g).lower()
     if t["key"] in ("phone", "zip"):
         return _digits(v)[-10:] == _digits(g)[-10:]
     if t.get("part") == "month":

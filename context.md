@@ -181,7 +181,7 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   password" doesn't say which, so making the account settles it: "already exists" means the password was wrong.
   A refused password is remembered and not typed there again unasked; three tries at most, or sites lock accounts. Social sign-ins are never pressed; mailed codes, security questions,
   CAPTCHAs and "people only" forms go to the owner. **Lac ends it**: reads every filled box back on each
-  page, puts back what the site changed, then goes over the answers with Lulu (`crew.second_look`, local
+  page, puts back what the site changed, then goes over the answers with Lulu (`crew.second_look`, one box at a time, scored with `scripts/look_bench.py`; local
   model; oddities are shown on the approval card, never changed). After the owner's yes it reads the page
   once more, so what goes out is what was approved, and presses Submit, plus a plain "Submit? Yes/No"
   pop-up. A pop-up that asks to certify or agree is the owner's.

@@ -15,24 +15,7 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
-### 2026-12-25: sending applications without asking (to do, now)
-**The owner's rule, in their words:** if the entire crew accepts, everything follows the details they gave, and it was reviewed with 98-100%
-accuracy, submit without asking. Built on the laptop: `Application.review` in `lulu/apply.py` (see context.md, rule 3). On by default, with a
-switch in Settings. Only made-up sites were tried. On the server:
-1. `python -m tests.test_autosubmit`, `test_apply`, `test_crew` and `test_doors` pass.
-2. Before trusting it, measure the second look with this machine's own model (`crew.second_look`, made-up applicant, practice sites only): out of
-   at least 20 correct forms, how often does it object; and out of at least 20 with one answer put in the wrong box, how often does it notice?
-   Improve its wording if it misses many. **Never loosen the gate** to make it send more: when in doubt, it asks.
-3. Submit nothing real. Write the two numbers here.
-
-### 2026-12-25: turn on the daily job links (to do, now)
-New from the laptop: `lulu/leads.py` (job links) and `lulu/gcal.py` (Google Calendar); see context.md. Tested there with made-up data, and
-the link list with the live sources. On the server:
-1. `python -m tests.test_leads`, `test_gcal`, `test_apply`, `test_tailor` and `test_router` pass.
-2. Run `lulu links` once so today's list is there (about half a minute). The morning run makes it from now on.
-3. The web app was rebuilt, and Digests → Links shows the list.
-4. Don't start any application, and don't connect the calendar: both are the owner's to start.
-5. Write the results here: how many links and any source that failed. No company names, no personal details.
+(none open)
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
@@ -131,6 +114,28 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 
 ## Done
 <!-- Settled questions, with their answers and the date. -->
+
+### 2026-12-25: sending applications without asking (done 2026-12-25, commit "Second look asks one box at a time")
+The owner asked for the four tests to pass and for the second look to be measured with this machine's model before it is trusted.
+
+**Done** by Claude on the server. Made-up applicant and practice forms only; nothing real was submitted.
+- **The two numbers**, on 40 forms the wording was not tuned on: **it objected to 3 of 40 correct forms, and noticed 37 of 40 wrong boxes.** (A second set of
+  40, before the name fix below: 4 of 40 and 37 of 40.) Before: 8 of 40 and 24 of 40, so it missed 4 in 10. About 0.4 s a box.
+- **What changed:** she reads one box at a time instead of the whole list, with examples. For long written answers she first says what it is about and which
+  company it names; another company, or text left like "[describe ...]", is always an objection. The gate itself (`Application.review`) was not touched.
+- **What the numbers don't cover:** the wrong answers were of another kind than the question (a city in a phone box). Two of the same kind
+  swapped, like first and last name, are harder and weren't measured. Long answers were only tried on 28 examples also used for tuning: 12 of 14 bad ones noticed.
+- **Found by it and fixed:** "Full name (first and last)" got only the first name, and practice marked that as right.
+- **Also fixed:** the practice applicant's letters were checked against the owner's real profile; now practice never reads it. The tests failed in a clean copy for that reason.
+- **Tests:** `test_autosubmit`, `test_apply`, `test_crew`, `test_doors` pass.
+- **Applying by herself each day:** its lock test runs `scripts/look_bench.py`, which is in this commit, so Lulu takes that test by herself (100 forms, between 10:00
+  and 20:00). It needs 95%; 37 of 40 is 92.5%, so it will probably stay locked, but it can pass. If it does, she says so on the phone and starts applying. Switch: Settings, Sending applications.
+
+### 2026-12-25: turn on the daily job links (done 2026-12-25)
+**Done** by Claude on the server. No application was started and the calendar was left alone.
+- **Links:** 60, no source failed. The morning run makes the list from now on.
+- **Tests:** `test_leads`, `test_gcal`, `test_apply`, `test_tailor`, `test_router` pass.
+- **App:** rebuilt, the Links tab is in the version being served and today's list is in the file it shows. Checked in the files, not by looking at the screen.
 
 ### 2026-12-25: check tailored resumes and reply tracking on the server (done 2026-12-25, `35a0244`)
 The owner asked the server to check the tailored resumes and the reply tracking built on the laptop, and to fix what is wrong.

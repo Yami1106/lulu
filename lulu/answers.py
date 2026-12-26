@@ -52,6 +52,7 @@ RULES: list[tuple[str, str]] = [
     ("name_pronounce", r"pronounc|pronunc|phonetic|legal name \(if different"), ("pronouns", r"\bpronouns?\b"),
     ("preferred_name", r"\bpreferred (first )?name|\bnickname|goes by|name you (prefer|go by)|like to be called"),
     ("preferred_last", r"preferred last"),
+    ("full_name", r"\bname\W{1,3}(first|given)\W{1,3}(and |& ?)?(last|family)\b|\b(first|given)( name)?\W{1,3}(and |& ?)?(last|family) name\b"),   # one box for both
     ("first_name", r"\b(legal )?(first|given)\b.{0,6}\bname|\bname\W{1,4}first\b|\bforename|^first$"), ("middle_name", r"\bmiddle\b.{0,10}(name|initial)"),
     ("last_name", r"\b(last|family)\b.{0,6}\bname|\bname\W{1,4}last\b|\bsurname|^last$"), ("suffix", r"^(suffix|prefix|title|salutation)\b"),
     ("email", r"\be-?mail\b(?!.*(updates|newsletter|subscribe|receive|opt|future|me about))"),

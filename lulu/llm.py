@@ -199,12 +199,15 @@ def _inline(schema: dict) -> dict:
 
 
 def ask_json(task: str, prompt, model: Type[T], *, system: str | None = None,
-             effort: str = "medium", max_tokens: int = 16000, private: bool = False) -> T:
-    """Ask for output that matches a Pydantic model, validated on return."""
+             effort: str = "medium", max_tokens: int = 16000, private: bool = False,
+             temperature: float | None = None) -> T:
+    """Ask for output that matches a Pydantic model, validated on return. temperature: as in ask()."""
     schema = _inline(model.model_json_schema())
     kw = {"max_tokens": max_tokens,
           "output_config": {"effort": effort,
                             "format": {"type": "json_schema", "schema": schema}}}
+    if temperature is not None:
+        kw["temperature"] = temperature
     if system:
         kw["system"] = system
     r = _create(task, messages=[{"role": "user", "content": prompt}], private=private, **kw)

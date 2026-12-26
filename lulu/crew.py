@@ -400,36 +400,70 @@ def misfit(f: dict, value) -> str:
 LEFTOVER = re.compile(r"\[(your|insert|company|name|role|position)\b[^\]]*\]|\{\{|\bundefined\b|\blorem ipsum\b|^(null|none|nan|n/a|select( one)?|choose)$", re.I)
 
 
+FITS = """Question: Town -> Answer: Riverton : fits
+Question: Town -> Answer: Dana Wood : wrong box (a person's name, not a town)
+Question: Mobile -> Answer: Wood : wrong box (a name, not a phone number)
+Question: Are you over 21? -> Answer: No : fits (whether it is true doesn't matter)
+Question: Blog -> Answer: Yes : wrong box (not a link)
+Question: Blog -> Answer: https://dana.example : fits
+Question: Sex -> Answer: Prefer not to say : fits (a personal question may be declined)
+Question: Town -> Answer: Prefer not to say : wrong box (this one asks for a town)
+Question: Where did you see this job? -> Answer: A friend : fits
+Question: College -> Answer: 3 March 2020 : wrong box (a date, not a college)
+Question: Hired on -> Answer: 3 March 2020 : fits
+Question: Sign here -> Answer: Dana Wood : fits (people sign with their name)
+Question: Surname -> Answer: Wood : fits
+Question: Which permit do you have? -> Answer: J-1 : fits
+Question: Unit number -> Answer: Unit 9 : fits"""
+
+
 def second_look(rows: list[tuple[str, str]], job: str, sure: bool = False) -> list[tuple[int, str]]:
     """Lac takes the finished answers to Lulu: does each one answer its question? Returns (row, what is
     odd) for the owner to look at. Nothing is changed on her word. Local model only; [] if it's away.
-    sure: raise instead when it's away, so that "not looked at" is never taken for "nothing odd"."""
-    if not rows:
-        return []
+    sure: raise instead when it's away, so that "not looked at" is never taken for "nothing odd".
+    One box at a time (about 0.4 s each): given the whole list, the 4B model missed 4 wrong boxes in 10
+    (2026-12-25). Measure any change to the wording: scripts/look_bench.py."""
     from pydantic import BaseModel
     from . import llm
 
-    class Odd(BaseModel):
-        number: int
-
     class Look(BaseModel):
-        odd: list[Odd]
+        fits: bool
 
-    listing = "\n".join(f"{i}. {q[:160]} -> {a[:400]}" for i, (q, a) in enumerate(rows, 1))
-    try:
-        r = llm.ask_json("apply", f"""This is a filled-in job application for: {job[:120]}.
-Each line is a question and the answer given:
-{listing}
+    class Read(BaseModel):                                       # filled in this order (the alphabet's): first what it says, then the verdict
+        about: str
+        company_wanted: str
+        fits: bool
 
-List only the lines where the answer plainly does not answer its question: the wrong kind of thing (a name where a
-city is asked), an answer to another question, another company's name, or unfinished text. Do not judge
-whether an answer is true, wise or well written, and do not list anything you are merely unsure about.
-Most applications have none: then return an empty list.""", Look, effort="low", max_tokens=600, private=True)
-    except Exception:
-        if sure:
-            raise
-        return []
-    return [(o.number - 1, f"“{rows[o.number - 1][1][:70]}” may not answer this") for o in r.odd if 0 < o.number <= len(rows)][:6]
+    unfilled = re.compile(r"\[[A-Za-z][^\]\d]{2,60}\]|\{\{|<(your|company|insert)\b", re.I)
+    odd = []
+    always_same = {"temperature": 0} if llm.local_configured() else {}
+    words = lambda t: set(re.findall(r"[a-z0-9]{3,}", t.lower()))
+    for i, (q, a) in enumerate(rows):
+        if len(a) <= 60:
+            shape, prompt = Look, f"""Boxes of a job application form, and what was typed in each. Sometimes an answer ended up in the wrong box. An answer fits when it is the kind of thing its question asks for; whether it is true doesn't matter. Examples:
+{FITS}
+
+Now this one:
+Question: {q[:160]} -> Answer: {a}
+fits: true or false."""
+        else:
+            shape, prompt = Read, f"""One question of a job application, and the written answer.
+Question: {q[:160]}
+Answer: {a[:400]}
+
+about: what the answer talks about, in 3-8 words.
+company_wanted: the company the answer says the writer wants to join, copied from the answer, or "none".
+fits: true when an answer about that can be a reply to this question, false when it replies to some other question. Don't judge whether it is true or well written."""
+        try:
+            r = llm.ask_json("apply", prompt, shape, effort="low", max_tokens=300, private=True, **always_same)
+        except Exception:
+            if sure:
+                raise
+            return []
+        other = words(getattr(r, "company_wanted", "")) & words(a) - {"none", "the", "company", "team", "and"}
+        if not r.fits or unfilled.search(a) or other and not other & words(job):
+            odd.append((i, f"“{a[:70]}” may not answer this"))
+    return odd[:6]
 
 
 # ---------------------------------------------------------------- learning from the owner

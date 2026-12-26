@@ -101,8 +101,14 @@ def main():
 
     # Lac and Lulu: only shown to the owner, never changed; no model, no claims
     rows = [("City", "Perception Intern"), ("Why us?", "I like robots.")]
-    with mock.patch.object(llm, "ask_json", lambda task, prompt, model, **k: model(odd=[{"number": 1}, {"number": 9}])):
+    with mock.patch.object(llm, "ask_json", lambda task, prompt, model, **k: model(fits="City -> Answer: Perception" not in prompt)):
         assert [i for i, _ in crew.second_look(rows, "x")] == [0]
+    reads = lambda who: mock.patch.object(llm, "ask_json", lambda task, prompt, model, **k: model(about="work", company_wanted=who, fits=True))
+    long = "I have wanted to work at Globex for years, since it builds the robots I like best."
+    with reads("Globex"):                                        # she says it fits, but it names another company
+        assert crew.second_look([("Why us?", long)], "Intern at Acme") and not crew.second_look([("Why us?", long)], "Intern at Globex")
+    with reads("none"):                                          # or it was never finished
+        assert crew.second_look([("Why us?", long + " I made [describe a project].")], "Intern at Acme") and not crew.second_look([("Why us?", long)], "Intern at Acme")
     with mock.patch.object(llm, "ask_json", side_effect=RuntimeError("away")):
         assert crew.second_look(rows, "x") == []
     assert crew.misfit({"kind": "text", "label": "City"}, "undefined") and crew.misfit({"kind": "textarea", "label": "Why us?"}, "I admire [Company Name].") and not crew.misfit({"kind": "text", "label": "Suffix"}, "None")

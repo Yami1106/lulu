@@ -272,7 +272,8 @@ def applicant(approve=True, login=True, answer=True, older="", auto=False):
     plan = apply.Plan(company="Acme", role="Perception Intern", kind="Internship", fit_summary="Good fit.", concerns=[], cover_letter="Dear team,\n\nI'd like to join.", should_apply=True)
     with ExitStack() as cm:
         for target, name, new in [
-                (store, "profile", lambda: PROFILE), (store, "load", lambda n, default=None: mem.get(n, default)), (store, "save", lambda n, o: mem.__setitem__(n, o)),
+                (store, "profile", lambda: PROFILE), (store, "profile_text", lambda: json.dumps(PROFILE)), (resume, "plain_text", lambda redact=True: ""),   # never the owner's own
+                (store, "load", lambda n, default=None: mem.get(n, default)), (store, "save", lambda n, o: mem.__setitem__(n, o)),
                 (store, "today", lambda: "2026-12-22"), (store, "tracker_add", log["rows"].append), (answers, "_history", lambda: JOBS), (library, "FILES", tmp),
                 (resume, "for_applications", lambda: pdf), (tailor, "for_job", lambda *a: None), (tailor, "knockouts", lambda *a: []), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
