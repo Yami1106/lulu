@@ -226,6 +226,9 @@ def page():
         assert pg.title() == "on"
         pg.set_content("<form><p>Our cookies policy</p><input name=a><button type=button onclick=\"document.title='bad'\">Decline</button></form>")
         assert not forms.no_cookies(pg) and pg.title() != "bad"
+        # Paycor marks the chosen one "isSelected"; "not-selected" is not a choice
+        pg.set_content("<div><p>Will you require sponsorship?</p><div><div class='x isValid isSelected' onclick='1'>Yes</div></div><div><div class='x isValid not-selected' onclick='1'>No</div></div></div>")
+        assert [(f["options"], f["value"]) for f in forms.read(pg)] == [(["Yes", "No"], "Yes")], forms.read(pg)
         # Workable: each choice is named "<question> YES"
         pg.set_content("<div role=radiogroup aria-labelledby=q><p id=q>Are you authorized to work here?</p><div role=radio tabindex=0 aria-checked=true aria-labelledby='q y'><span id=y>YES</span></div><div role=radio tabindex=0 aria-labelledby='q n'><span id=n>NO</span></div></div>")
         f = forms.read(pg)[0]

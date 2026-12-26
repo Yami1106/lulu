@@ -162,7 +162,7 @@ SCAN_JS = r"""
     let home = b.parentElement, mates = [];
     for (let k = 0; home && k < 3; home = home.parentElement, k++) { mates = [...home.querySelectorAll(press)].filter(x => pair.test(clean(x.innerText))); if (mates.length > 1 || b.matches('button,[role=button]')) break; }
     if (mates.length === 2 && !b.closest('[role=dialog][aria-modal=true]')) {
-      const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /(^|[\s_-])(active|selected)(?=$|[\s_-])/i.test(m.className));
+      const on = mates.find(m => m.getAttribute('aria-pressed') === 'true' || /(^|[\s_-])(is)?(active|selected|checked|chosen)(?=$|[\s_-])/i.test(m.className) && !/(^|[\s_-])(not|un|de)[_-]?(active|selected|checked|chosen)/i.test(m.className));
       push(mates, 'choice', groupLabel(mates), { options: mates.map(m => clean(m.innerText)), value: on ? clean(on.innerText) : '' });
     }
   }
