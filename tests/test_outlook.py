@@ -108,7 +108,7 @@ def main():
         ev = calendar_tool.Event(title="Lab sync", start="2026-12-22T15:30", end="2026-12-22T16:30", location="", notes="")
         with mock.patch.object(calendar_tool, "parse", return_value=[ev]):
             r = calendar_tool.add("lab sync tomorrow 3:30")
-        assert "Added 1 event" in r and "overlaps Advisor meeting" in confirms[-1][1]
+        assert "Added to your Outlook" in r and "overlaps Advisor meeting" in confirms[-1][1]
         assert any(e["subject"] == "Lab sync" for e in ms.events.values())
         with mock.patch.object(llm, "ask_json", return_value=calendar_tool.Change(
                 title="", start="2026-12-23T10:00", end="", location="", notes="")):

@@ -122,7 +122,7 @@ def main():
         ev = calendar_tool.Event(title="Lab sync", start="2026-12-22T15:30", end="2026-12-22T16:30", location="", notes="")
         with mock.patch.object(calendar_tool, "parse", return_value=[ev]):
             r = calendar_tool.add("lab sync at 3:30")
-        assert "to Google Calendar" in r and asked[-1][0] == "Add these to your Google Calendar?" and "overlaps Advisor meeting" in asked[-1][1]
+        assert "to your Google Calendar" in r and asked[-1][0] == "Add these to your Google Calendar?" and "overlaps Advisor meeting" in asked[-1][1]
         assert any(e["summary"] == "Lab sync" and e["start"]["dateTime"].startswith("2026-12-22T15:30") for e in g.events.values())
         ch = lambda **k: mock.patch.object(llm, "ask_json", return_value=calendar_tool.Change(**{"title": "", "start": "", "end": "", "location": "", "notes": "", **k}))
         with ch(start="2026-12-23T10:00"):

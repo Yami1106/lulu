@@ -34,6 +34,17 @@ NO_WEB = ("You are running as a local model on the owner's own machine: you cann
           "browse the web here. If an answer needs fresh web results, say so instead of guessing.")
 
 
+def _written_call(text: str, tools: set[str]) -> tuple[str, dict] | None:
+    """A tool call the model typed out as its answer instead of making it: {"name": ..., "arguments": {...}}</tool_call>.
+    Only when that is the whole answer, and only a tool it was given."""
+    m = re.fullmatch(r"\s*(?:<tool_call>)?\s*(\{.*\})\s*(?:</tool_call>)?\s*", text, re.S)
+    try:
+        d = json.loads(m[1]) if m else {}
+    except ValueError:
+        return None
+    return (d["name"], d["arguments"]) if set(d) == {"name", "arguments"} and d["name"] in tools and isinstance(d["arguments"], dict) else None
+
+
 class LocalError(RuntimeError):
     pass
 
@@ -303,6 +314,8 @@ class OllamaBackend:
         msg = r.get("message") or {}
         content: list[Block] = []
         text = _EMPTY_TAGS.sub("", msg.get("content") or "")
+        if not msg.get("tool_calls") and (call := _written_call(text, {t["function"]["name"] for t in otools or []})):
+            msg, text = {**msg, "tool_calls": [{"function": {"name": call[0], "arguments": call[1]}}]}, ""
         if text:
             content.append(Block(type="text", text=text))
         for c in msg.get("tool_calls") or []:

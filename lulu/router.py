@@ -225,6 +225,16 @@ def denies(text: str) -> bool:
     return bool(_DENIES.search(text[:600]))
 
 
+_SAYS_DONE = re.compile(r"\b(?:events?|appointments?|meetings?|reminders?)\b[^.?!\n]{0,40}\b(?:added|created|scheduled|deleted|removed|moved|updated)\b"
+                        r"|\b(?:added|created|scheduled|deleted|removed|moved|updated)\b[^.?!\n]{0,60}\b(?:calendar|events?|appointments?|meetings?)\b", re.I)
+_NOT_DONE = re.compile(r"\b(?:not|never|n't|nothing|no|can|could|will|would|if|once|before|to be|want|unable|failed)\b|n't\b|\?", re.I)
+
+
+def says_calendar_done(text: str) -> bool:
+    """She says a calendar event was added, moved or deleted (checked in code: only a tool can do that)."""
+    return any(_SAYS_DONE.search(s) and not _NOT_DONE.search(s) for s in re.split(r"(?<=[.!?])\s+|\n", text))
+
+
 def document_reply(out: str) -> str:
     """What the chat says after send_document ran (no model): the file card shows the file."""
     if out.startswith("Shown to the owner"):

@@ -297,7 +297,7 @@ class Lulu:
         only what this message needs (router.needs), or it recites the profile and misuses tools."""
         if llm.route_for("chat", {"messages": self.messages, "system": self.system}).backend != "local":
             return self.system, TOOLS
-        names, about = router.needs(user, self.typed[-2] if len(self.typed) > 1 else "", has_attachments)
+        names, about = router.needs(user, self._before(), has_attachments)
         tools = [t for t in TOOLS if t["name"] in names]
         who = {"first": persona.name(), "today": _today(), "confidential": confidential.RULE_FOR_CLAUDE, "sending": _sending()}
         text = PLAIN.format(**who)
@@ -310,6 +310,10 @@ class Lulu:
         if tools:
             text += SOME_TOOLS.format(**who)
         return [{"type": "text", "text": text}], tools
+
+    def _before(self) -> str:
+        """What the owner asked before this message, past any "yes" and "try again" in between."""
+        return next((t for t in reversed(self.typed[:-1]) if len(t.split()) > 3), self.typed[-2] if len(self.typed) > 1 else "")
 
     def turn(self, user: str, hooks: Hooks, attachments: list[dict] | None = None) -> None:
         self.typed = [*self.typed[-3:], user]
@@ -356,6 +360,11 @@ class Lulu:
                 self.messages.pop()                  # not true, and it would believe it on the next turn
                 self._say(router.CAN_APPLY, hooks)
                 return
+            if text and any(t["name"] == "add_calendar_events" for t in tools) and router.says_calendar_done(text) \
+                    and not any(b.type == "tool_use" for b in r.content) and not self._calendar_ran():
+                self.messages.pop()                  # "Event added", and nothing was (2026-12-25)
+                self._say("I haven't changed your calendar. Tell me the event in one message, like: add dentist on December 26 at 8 AM.", hooks)
+                return
             if text:
                 hooks.text(text)
             calls = [b for b in r.content if b.type == "tool_use"]
@@ -377,6 +386,9 @@ class Lulu:
                         args = c.input or {}
                         if c.name == "draft_in_my_style":      # in the owner's words, not only the model's
                             args = compose.with_own_words(args, self.typed[-1] if self.typed else "")
+                        if c.name == "add_calendar_events":    # the model tends to pass on only the time
+                            own = self.typed[-1] if self.typed and len(self.typed[-1].split()) > 3 else self._before()
+                            args = {"text": own + ("" if args.get("text", "") in own else f"\n(In other words: {args.get('text', '')})")}
                         out, err = str(_run_tool(c.name, args)), False
                 except Exception as e:
                     out, err = f"{type(e).__name__}: {e}", True
@@ -387,11 +399,19 @@ class Lulu:
             if [c.name for c in calls] == ["apply_to"]:
                 self._say(_application_reply(results[0]["content"], results[0]["is_error"]), hooks)
                 return
+            if [c.name for c in calls] == ["add_calendar_events"]:       # said as it happened, not as the model tells it
+                self._say("I couldn't add that: something went wrong on my side, not with your date. Nothing was added." if results[0]["is_error"] else results[0]["content"], hooks)
+                return
             if all(c.name in compose.WRITER_TOOLS for c in calls) and not any(x["is_error"] for x in results):
                 # The writer's text goes to the owner as it came out: the chat model used to retype
                 # it, putting back em dashes and dropping the check line (lulu/compose.py).
                 self._say("\n\n".join(compose.reply(x["content"]) for x in results), hooks)
                 return
+
+    def _calendar_ran(self) -> bool:
+        """A calendar change went through in this chat, so she may talk about it."""
+        return any(str(b.get("content", "")).startswith(("Added to your", "Changed:", "Deleted:")) for m in self.messages if isinstance(m.get("content"), list)
+                   for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result")
 
     def _say(self, text: str, hooks: Hooks) -> None:
         self.messages.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
