@@ -289,6 +289,10 @@ def popped():
             assert app.known_here(login, "h", "u") and pg.title() == "dana@example.testtrue" and made == ["u"] and not asked
             pg.set_content(page)
             assert app.known_here(login, "h", "u") and len(asked) == 1       # tried once: then it's the owner's
+            wrong = []                                           # the window says so itself, seconds later (Hubbell)
+            app.wrong_password, app.login_tried = lambda *a: wrong.append(a), set()
+            pg.set_content("<div role=dialog><b>Sign In</b><p>Enter your email and password.</p><p id=no></p><input id=e><input type=password><button onclick=\"setTimeout(()=>no.textContent='Invalid email address or password.',1500)\">Sign In</button></div>")
+            assert app.known_here(login, "h", "u") and wrong == [("h", "u")] and len(asked) == 1 and made == ["u"]
         b.close()
 
 

@@ -1118,10 +1118,24 @@ class Application:
         if forms.secret(self.page, win.locator("input[type=password]").first, login["password"]):
             self.person(f"{h} needs you to sign in")
             return True
+        lines = set(win.inner_text(timeout=3000).splitlines())      # what it said before ("enter your email and password") is no answer
         go.click(timeout=5000)
-        self.settle(was)
-        if doors.WRONG.search(self.text()):
+        said, end = "", time.time() + 12
+        while time.time() < end:                                  # the answer takes a few seconds, and stands in the window itself, often scrolled out of sight (Hubbell)
+            self.page.wait_for_timeout(250)
+            try:
+                if not win.count():
+                    break
+                said = "\n".join(x for x in win.inner_text(timeout=1500).splitlines() if x not in lines)
+            except Exception:                                     # the page is changing: signed in, or drawn anew
+                continue
+            if doors.WRONG.search(said) or doors.EITHER.search(said):
+                break
+        self.settle(was, seconds=4)
+        if doors.WRONG.search(said) or doors.EITHER.search(said):
             self.wrong_password(h, url)
+        elif win.count():
+            self.person(f"{h} says you have an account there already, but its sign-in window didn't answer")
         elif not self.page.locator("input[type=password]").filter(visible=True).count():
             accounts.created(url)
         return True
