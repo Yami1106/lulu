@@ -1105,7 +1105,12 @@ class Application:
     def go(self, b: dict) -> None:
         was = self.mark()
         self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
-        forms.press(self.page, b)
+        try:
+            forms.press(self.page, b)
+        except Exception as e:                                    # something lies over it (ADP, 2026-12-26): the page is looked at again,
+            if type(e).__name__ != "TimeoutError":                # and one that keeps coming back is the owner's. Submit never comes through here
+                raise
+            self.show(f"{b['text'][:40]} can't be clicked yet", picture=False)
         self.settle(was)
 
     def find_way(self, fields: list[dict], here: str) -> dict | None:
