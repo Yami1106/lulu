@@ -125,6 +125,13 @@ def covered():
         b.close()
 
 
+def autofill():
+    box = lambda label, req: {**q(label, (), "file"), "required": req}
+    c = {"resume": "/x/r.pdf"}
+    assert A.answer(box("Autofill from resume Upload your resume here to autofill key application fields.", False), F, c) is A.SKIP
+    assert A.answer(box("Resume", True), F, c) is not A.SKIP
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -204,7 +211,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

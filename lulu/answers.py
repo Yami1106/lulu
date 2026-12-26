@@ -540,6 +540,8 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
             return None if k not in OWNER_ONCE and k not in ("authorized", "sponsor", "citizen", "clearance") else ASK
         return Answer(v, why, k)
 
+    if kind == "file" and not req and re.search(r"\bauto-?\s?fill\b", lab, re.I):
+        return SKIP                                      # the site would type its own reading of the resume, and empty the real Resume box (Primordiant, 2026-12-26)
     if kind == "file":
         files = (ctx.get("files") or {}).get(k) if k in ("resume", "cover_letter") else None    # anything else: the owner picks
         return Answer(files, "your documents", k) if files else (ASK if req else SKIP)
