@@ -36,7 +36,7 @@ the link list with the live sources. On the server:
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
-### 2026-12-25: send the server what it still needs (open: only step 5, the helper test)
+### 2026-12-25: send the server what it still needs (done 2026-12-25)
 The owner asked for this list, and has everything on this laptop. **Nothing private goes in this file, in a commit message or in git
 as it is**: the repository is public. Private facts and files travel only in the encrypted vault (`vault/`) or are typed into Lulu's app.
 
@@ -66,7 +66,9 @@ document (all of them arrived).
 **Result (2026-12-25, laptop):**
 - 2 done: the start month is in the profile, confirmed by the owner; `lulu check` lists nothing missing. It is in the new vault.
 - 3 nothing to send: "latest, sem 3" is still the newest transcript.
-- 5 waits for the owner to start the helper.
+- 5 cancelled: the owner doesn't want a laptop helper, as the laptop isn't kept on. It is removed from the code; don't watch for it or
+  wait for it. `data/helper.json` on the server can be deleted.
+- Part 2: Google Calendar is connected. Skills: the owner's list from their resumes and GitHub README is in the vault (`skills_more`).
 - Also fixed: the owner tidied Downloads on the laptop, so Lulu didn't find the resume folder, transcripts and job tracker there, and the
   first `vault push` would have dropped the tracker. `config.find` now finds moved files, and `vault push` keeps the tracker it had.
   Test: `python -m tests.test_moved`. The new vault was compared with the old one: only the profile differs.

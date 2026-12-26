@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lulu import accounts, answers, apply, crew, helper, library, resume, store, tailor, ui, vault, ways
+from lulu import accounts, answers, apply, crew, library, resume, store, tailor, ui, vault, ways
 
 LOGIN = {"email": "alex.chen@example.test", "password": "Practice-Only-1!"}
 PROFILE = {
@@ -278,7 +278,6 @@ def applicant(approve=True, login=True, answer=True, older="", auto=False):
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "notify", lambda text, *a: log["notified"].append(text)), (vault, "passphrase", lambda ask=False: "practice passphrase"),
                 (ui, "confirm", confirm), (ui, "form", form), (crew, "BOARD", tmp / "crew" / "board.json"), (apply, "SENT", tmp / "sent"), (crew, "second_look", lambda rows, job, sure=False: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),
-                (helper, "ask", lambda *a, **k: None),          # practice goes the same whether the owner's laptop is on or off
                 (ways, "guess", lambda url, text, btns, fields, skip=frozenset(): next(({**b, "way": "guessed"} for b in btns if "going" in b["text"]), None))]:
             cm.enter_context(mock.patch.object(target, name, new))
         if login:

@@ -605,7 +605,6 @@ class Handler(BaseHTTPRequestHandler):
             "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
             "/api/auto-submit": lambda: {"on": __import__("lulu.apply", fromlist=["x"]).auto_submit()},
             "/api/google-calendar": lambda: __import__("lulu.gcal", fromlist=["x"]).status(),
-            "/api/helper": lambda: __import__("lulu.helper", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
         if url.path == "/api/events":
