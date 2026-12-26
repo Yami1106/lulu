@@ -306,7 +306,20 @@ def read(page) -> list[dict]:
             out += [{**f, "frame": i} for f in fr.evaluate(SCAN_JS, f"f{i}-")]
         except Exception:                                  # a frame that went away while reading
             continue
-    return blocks([picked(f) for f in out])
+    return blocks([bare_options(picked(f)) for f in out])
+
+
+def bare_options(f: dict) -> dict:
+    """Workable names each choice "<the whole question> YES": only "YES" is the choice (Evolv, 2026-12-26)."""
+    q = " ".join(re.sub(r"[*✱]", " ", f.get("label") or "").split())
+    opts = f.get("options") or []
+    cut = lambda o: o[len(q):].strip() if len(q) > 12 and o.startswith(q) else ""
+    if len(opts) < 2 or not all(cut(" ".join(o.split())) for o in opts):
+        return f
+    new = {o: cut(" ".join(o.split())) for o in opts}
+    if len(set(new.values())) < len(set(opts)):
+        return f
+    return {**f, "options": [new[o] for o in opts], "value": " | ".join(new.get(v, v) for v in f["value"].split(" | ")) if f.get("value") else ""}
 
 
 _PICKED = re.compile(r"^\s*\d+ items? selected,?\s*(.+)$", re.I)

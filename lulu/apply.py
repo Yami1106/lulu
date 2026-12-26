@@ -284,6 +284,7 @@ class Application:
         self.company = ""                                # what the list of links calls the company
         self.title = ""                                  # what the list of links calls this job
         self.prepare = False                             # True: preparing was already approved, from a list of links
+        self.wandered = False                           # a button she worked out herself was pressed on the way to the form
         self.guessed: set[tuple] = set()                # boxes the site filled itself while it read the resume
         self.letter_doubt = ""                           # why the cover letter needs the owner's eyes
         self.unlooked = False                            # Lulu's own model couldn't go over the answers
@@ -656,7 +657,12 @@ class Application:
         if asks:
             self.recheck()                                       # a resume the site read, or a chosen address, rewrites boxes: right again before anyone is asked
             now = {self.name(f): f for f in forms.read(self.page)}
-            asks = [(now.get(self.name(f), f), why) for f, why in asks]                                # their ids may be new
+            like: dict[tuple, list] = {}
+            for g in now.values():
+                like.setdefault((g["section"], g["label"], g["kind"]), []).append(g)
+            alone = lambda f: next(iter(same), None) if len(same := like.get((f["section"], f["label"], f["kind"]), [])) == 1 else None
+            asks = [(now.get(self.name(f)) or alone(f) or f, why) for f, why in asks]                  # their ids may be new, and on Workable their names too
+            asks = list({f["id"]: (f, why) for f, why in asks}.values())                               # the same box once
             asks = [(f, why) for f, why in asks if not (why and f["value"] and not f["error"] and isinstance(a := facts.answer(f, F, self.context()), facts.Answer)
                                                         and isinstance(a.value, str) and facts.same_answer(a.value, str(f["value"])))]
         if asks:
@@ -967,9 +973,9 @@ class Application:
             if f.get("unseen"):
                 continue
             if f["kind"] == "password":
-                bad = forms.fill(self.page, f, login["password"], facts.choose)
+                bad = self.fill(f, login["password"])
             elif facts.key_of(f) == "email" or re.search(r"e-?mail|user ?(name|id)\b", f["label"], re.I) and f["kind"] in ("text", "email"):
-                bad = forms.fill(self.page, f, login["email"], facts.choose)
+                bad = self.fill(f, login["email"])
             elif making:
                 a, bad = facts.answer(f, F, self.context()), ""
                 if isinstance(a, facts.Answer):
@@ -982,6 +988,8 @@ class Application:
                 return self.person(f"Lulu couldn't fill '{f['label'][:60]}' on the sign-in page")
         if asks:
             self.ask_owner(asks)
+        if making:
+            self.statement(h)
         want = ("create", "next", "submit") if making else ("sign_in", "next", "submit")
         now = [{**b, "does": doors.meaning(b)} for b in forms.buttons(self.page)]
         now = [b for b in now if not b["disabled"] and not b["link"] and b["does"] != "social"]
@@ -992,7 +1000,8 @@ class Application:
         self.go(b)
         errs = " ".join(forms.problems(self.page))
         still = self.login_page(forms.read(self.page))
-        there = lambda does: next((x for x in forms.buttons(self.page) if not x["disabled"] and doors.meaning(x) == does), None)
+        plain = lambda x: (not re.search(r"\baccount\b|\bprofile\b|register|sign ?up", x["text"], re.I), forms.does(x["text"]) != doors.meaning(x))      # "Opens in a new tab." is learned, "Create an account" is said (SAP)
+        there = lambda does: next(iter(sorted((x for x in forms.buttons(self.page) if not x["disabled"] and doors.meaning(x) == does and not re.search(r"talent community|new (tab|window)", x["text"], re.I)), key=plain)), None)
         if kind == "email":
             return                                                # the password is on the next page
         if making and EXISTS.search(errs):
@@ -1024,6 +1033,33 @@ class Application:
             doors.learned(b["text"], "create" if making else "sign_in")
             if making:
                 ui.say(f"Created your account on {h}.")
+
+    # more than a privacy notice: rights given up, or a statement made in the owner's name (Yazaki's limits the time to go to court)
+    BINDING = re.compile(r"\b(certif(y|ies)|waiv\w+|arbitrat\w+|lawsuit|litigation|claims?\b.{0,80}\b(months|days|years)|statute of limitation|at[- ]will|misrepresent\w*|background (check|investigation)|drug (test|screen)\w*|"
+                         r"release\b.{0,60}\bliabilit\w+|under penalty|indemnif\w+|jury)\b", re.I | re.S)
+
+    PLAIN_PRIVACY = False                                         # the owner hasn't said she may accept even a plain one when an account is made
+
+    def statement(self, h: str) -> None:
+        """SAP's sign-up page has a link "Read and accept the data privacy statement" that opens a window. It is the
+        owner's to accept. Only if they allow it (PLAIN_PRIVACY) does she accept a plain privacy text, never one that says more."""
+        link = self.page.locator("a,button,[role=button]").filter(has_text=re.compile(r"\bread and (accept|acknowledge)\b", re.I)).filter(has_text=re.compile(r"privacy|data protection", re.I))
+        if link.count() != 1 or not link.is_visible():
+            return
+        forms.no_cookies(self.page)
+        link.click(timeout=5000)
+        js = "() => { const d = [...document.querySelectorAll('[role=dialog],.sfDialogBox,[class*=dialogBoxWrapper]')].filter(e => e.getClientRects().length && e.innerText.trim().length > 80)[0]; return d ? d.innerText : ''; }"
+        text, end = "", time.time() + 8
+        while not text and time.time() < end:
+            self.page.wait_for_timeout(400)
+            text = self.page.evaluate(js)
+        if not self.PLAIN_PRIVACY or not text or self.BINDING.search(text) or not re.search(r"privacy|personal (data|information)|data protection", text, re.I):
+            return self.person(f"{h} asks you to accept a statement before it makes the account" + (", and it says more than a privacy notice: read it, then accept or leave" if text and self.BINDING.search(text) else ""))
+        yes = [x for x in forms.buttons(self.page) if re.fullmatch(r"(i )?(accept|agree|acknowledge)|continue", x["text"].strip(), re.I) and not x["disabled"]]
+        if len(yes) != 1:
+            return self.person(f"{h} asks you to accept its privacy statement, and Lulu isn't sure which button does that")
+        forms.press(self.page, yes[0])
+        self.page.wait_for_timeout(800)
 
     def wrong_password(self, h: str, url: str) -> None:
         """The site has the account but not this password. Tell the owner's phone; an older password goes in
@@ -1089,6 +1125,7 @@ class Application:
 
     def go_learning(self, w: dict) -> None:
         was, url = self.mark(), self.page.url
+        self.wandered = True
         self.show(f"Going on: {w['text'][:40]} ({ {'remembered': 'learned on this site', 'elsewhere': 'Spirit saw it work at other companies'}.get(w['way'], 'worked out from the page') })", picture=False)
         self.go(w)
         if self.mark() != was and ways.host(self.page.url) == ways.host(url):   # moved on, still on the site: learned
@@ -1180,6 +1217,8 @@ class Application:
             no["Cupsy"].append("no resume was uploaded")
         if b.get("guess"):
             no["Spirit"].append(f"nobody is sure what the button '{b['text'][:40]}' does")
+        if getattr(self, "wandered", False) and facts.norm(self.plan.role).lower() not in " ".join(self.text().split()).lower():
+            no["Spirit"].append("Lulu found her own way to this form, and it doesn't name the job")
         if captcha:
             no["Spirit"].append("the form has a CAPTCHA, which only you can do")
         if self.letter_doubt and (self.cover and self.cover.name in files or any(why == "cover letter" for _, _, why in self.filled.values())):

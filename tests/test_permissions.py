@@ -69,6 +69,41 @@ def blocks():
         b.close()
 
 
+def ways_on():
+    """With no Apply button she never goes back to the list or into a general-interest form."""
+    from lulu import ways
+    b = lambda t: {"text": t, "does": "", "link": False, "href": "", "disabled": False}
+    for t in ["Go back to the job list", "clicking here.", "View all jobs", "Join our talent community", "Search other openings", "General application"]:
+        assert not ways.usable(b(t), "https://x.example/job/1"), t
+    for t in ["I want this job", "Start", "Complete profile", "To the application form"]:
+        assert ways.usable(b(t), "https://x.example/job/1"), t
+
+
+def sap():
+    """A plain privacy text is accepted when the account is made; anything that gives up rights, or can't be read, is the owner's."""
+    page = "<a role=button onclick='d.hidden=false'>YOU MUST CLICK HERE TO READ and ACCEPT the data privacy statement BEFORE you click Create Account</a><div role=dialog id=d hidden><p>%s</p><button onclick=\"document.title='yes';d.remove()\">Accept</button><button>Cancel</button></div>"
+    plain = "Privacy notice. We store your personal data to handle your application, share it with our recruiters and delete it after a year. You may ask us to correct or delete it."
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app, asked = apply.Application.__new__(apply.Application), []
+        app.page, app.person = b.new_page(), asked.append
+        app.page.set_content(page % plain)
+        app.statement("x")
+        assert app.page.title() != "yes" and asked.pop()           # the owner's, unless they allow plain ones
+        app.PLAIN_PRIVACY = True
+        app.page.set_content(page % plain)
+        app.statement("x")
+        assert app.page.title() == "yes" and not asked
+        for more in ("I agree that any claim must be brought within 6 months of the action.", "I certify that this is true.", "Disputes go to arbitration."):
+            app.page.set_content(page % (plain + " " + more))
+            app.statement("x")
+            assert app.page.title() != "yes" and asked.pop(), more
+        app.page.set_content("<button>Create Account</button>")
+        app.statement("x")
+        assert not asked
+        b.close()
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -124,6 +159,10 @@ def page():
         assert pg.title() == "on"
         pg.set_content("<form><p>Our cookies policy</p><input name=a><button type=button onclick=\"document.title='bad'\">Decline</button></form>")
         assert not forms.no_cookies(pg) and pg.title() != "bad"
+        # Workable: each choice is named "<question> YES"
+        pg.set_content("<div role=radiogroup aria-labelledby=q><p id=q>Are you authorized to work here?</p><div role=radio tabindex=0 aria-checked=true aria-labelledby='q y'><span id=y>YES</span></div><div role=radio tabindex=0 aria-labelledby='q n'><span id=n>NO</span></div></div>")
+        f = forms.read(pg)[0]
+        assert f["options"] == ["YES", "NO"] and f["value"] == "YES", f
         # Lever fills an optional box from the resume: emptied, but not what was there before or what Lulu put
         pg.set_content("<label>Acme <input name=x value=guess></label><label>Blog <input name=y value=mine></label>")
         app = apply.Application.__new__(apply.Application)
@@ -144,7 +183,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

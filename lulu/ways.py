@@ -26,6 +26,12 @@ NAV = re.compile(r"^(skip to|home$|search( for)? jobs|settings|candidate home|pr
                  r"choose|view all|benefits|help|faq|about|contact|learn more)|polic(y|ies)|terms|cookie|privacy", re.I)
 
 
+# away from this job: the list, other jobs, or a form for "general interest" (Atlas Oil's page had no Apply button, and
+# "clicking here" on its job list opened that form, 2026-12-26)
+AWAY = re.compile(r"^(go |return |take me )?back\b|\b(job|jobs|position|positions|career|careers|openings|vacancies) (list|board|search|home)\b|\b(all|other|more|similar|open|current) (open )?(jobs|positions|openings|roles|vacancies)\b|"
+                  r"^click(ing)? here\W*$|^here\W*$|general (application|interest)|talent (community|network|pool)|(job|email) alert", re.I)
+
+
 def host(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
 
@@ -38,7 +44,7 @@ def usable(b: dict, url: str = "") -> bool:
     """A button that may move an application on: not risky, not a menu or policy link, not off to another site."""
     t = (b.get("text") or "").strip()
     away = bool(url and b.get("link") and b.get("href", "").startswith("http") and host(b["href"]) != host(url))
-    return bool(t) and len(t) <= 60 and not b.get("disabled") and not b.get("field") and b.get("does") not in NEVER and not NAV.search(t) and not away
+    return bool(t) and len(t) <= 60 and not b.get("disabled") and not b.get("field") and b.get("does") not in NEVER and not NAV.search(t) and not AWAY.search(t) and not away
 
 
 def known(url: str) -> list[dict]:
