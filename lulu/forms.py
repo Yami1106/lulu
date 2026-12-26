@@ -75,7 +75,7 @@ SCAN_JS = r"""
     for (let p = el.parentElement, k = 0; p && k < 7; p = p.parentElement, k++) {
       if (!els.every(e => p.contains(e))) continue;
       const c = p.cloneNode(true); let t = clean(c.textContent);
-      for (const e of els) t = t.replace(own(e) || clean(e.innerText), '');
+      for (const e of [...els].reverse()) { const o = own(e) || clean(e.innerText), k = o ? t.lastIndexOf(o) : -1; if (k >= 0) t = t.slice(0, k) + t.slice(k + o.length); }      // the last one is the option: "No" is also in "North Korea"
       t = clean(t); if (t.length > 2) return t.slice(0, 600);
     }
     return '';

@@ -153,6 +153,8 @@ def definitions():
         page = b.new_page()
         page.set_content(form("Race", "Asian (not X) - a person from Asia. White (not X) - a person from Europe.", ["Asian (not X)", "White (not X)"]))
         assert forms.read(page)[0]["label"] == "Race"
+        page.set_content("<div><div>Are you a national of North Korea?</div><div><label><input type=radio name=n>Yes</label><label><input type=radio name=n>No</label></div></div>")
+        assert forms.read(page)[0]["label"] == "Are you a national of North Korea?", forms.read(page)[0]["label"]
         page.set_content(form("Acknowledgement", "I certify that everything here is true.", ["Yes", "No"]))
         assert "I certify" in forms.read(page)[0]["label"]
         b.close()
