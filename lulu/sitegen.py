@@ -24,7 +24,7 @@ import json
 import random
 import re
 
-FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo", "oracle", "paycor", "embedded", "sapdoor"]
+FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo", "oracle", "paycor", "embedded", "sapdoor", "adpdoor"]
 MONTHS = "January February March April May June July August September October November December".split()
 
 POOL = [   # made-up jobs: (title, company, place, what they did)
@@ -635,4 +635,35 @@ sign();
         self.expect("work permission", "auth", "Yes")
         self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
         return self.html("<div id=app></div>", js)
+
+    def _adpdoor(self):
+        """ADP's way in, as far as a blank page shows it: a privacy notice, then name, email and phone, behind buttons that
+        are web components. ADP then checks the email or phone with a code; that page was never seen, so it isn't copied
+        (nor is the robot check on Continue: that is the owner's). What follows here is a plain short form."""
+        self.jobs = []
+        part = """<script>customElements.define('x-button', class extends HTMLElement { connectedCallback() { if (this.shadowRoot) return; this.setAttribute('role', 'button'); this.tabIndex = 0;
+          this.attachShadow({mode: 'open'}).innerHTML = '<style>:host{display:inline-block;padding:8px 14px;border:1px solid #46b;border-radius:6px;cursor:pointer}</style><div class=button><div><slot></slot></div></div>'; } });</script>"""
+        self.job_page = f"""<!doctype html><html><head><meta charset=utf-8><title>Career Center | Recruitment</title>{CSS}{part}</head><body><x-button>Join Our Talent Community</x-button>
+          <h1>Perception Intern</h1><p>Boston, MA</p><x-button class=ap>Apply</x-button><p>{'Acme builds robots that see. You will work on mapping, detection and tests with a small team. ' * 14}</p><x-button onclick="history.back()">Back</x-button> <x-button class=ap>Apply</x-button>
+          <div id=pp hidden style="position:fixed;inset:0;background:#0008"><div style="background:#fff;margin:120px auto;width:480px;padding:20px"><h2>Privacy Policy</h2><p>Some places require us to tell you how we use and protect your personal information. For more, please read our <a href="#" target=_blank>Privacy Policy</a>.</p>
+          <x-button id=ok>Consent &amp; Continue</x-button> <x-button id=no>Decline &amp; Close</x-button></div></div>
+          <script>document.querySelectorAll('.ap').forEach(b => b.onclick = () => {{ pp.hidden = false; }}); no.onclick = () => {{ pp.hidden = true; }}; ok.onclick = () => {{ location.href = '/form'; }};</script></body></html>"""
+        box = lambda i, label, more="type=text": f'<div><div><label class=req>{label}</label></div><input id={i} aria-label="{label}" aria-required=true {more}><p id={i}E role=alert class=err></p></div>'
+        door = f"""<div><b>Tell us about yourself.</b></div><div role=alert>The email or mobile number you give here should be yours alone.</div>
+          {box("gF", "First Name")}{box("gL", "Last Name")}{box("gE", "Email", "type=text name=Email")}
+          <div><div><label class=req id=mL>Mobile Number</label></div><div role=group><select name=phoneCountry aria-label="United States"><option value=CA>Canada</option><option value=IN>India</option><option value=US selected>United States</option></select>
+          <button type=button tabindex=-1 aria-hidden=true aria-label="United States">&#9662;</button><input type=tel id=gP aria-label="Mobile Number" placeholder="Phone Number" value="+1"></div><p id=gPE role=alert class=err></p></div>
+          <p><x-button id=go aria-label=Continue>Continue</x-button></p><p>or</p><p>You can also sign in with a social media account.</p><x-button aria-label="Sign in with LinkedIn" class=so>in</x-button> <x-button aria-label="Sign in with Google" class=so>G</x-button>"""
+        form = """<h1>Perception Intern</h1><p><label for=au>Are you legally authorized to work in the United States? *</label> <select id=au name=auth required><option value="">Select</option><option>Yes</option><option>No</option></select></p>
+          <h3>Resume *</h3><input type=file name=resume aria-label="Upload Resume"><p><x-button id=end>Submit Application</x-button></p>"""
+        js = f"""
+const app = $('#app'); app.innerHTML = {json.dumps(door)}; app.querySelectorAll('.so').forEach(b => b.onclick = () => {{ V.social = true; }});
+$('#go').onclick = () => {{ let bad = false; for (const [i, ok] of [['gF', /./], ['gL', /./], ['gE', /.+@.+/], ['gP', /^[+]1(?:[^0-9]*[0-9]){{10}}$/]]) {{ const w = !ok.test($('#' + i).value.trim()); $('#' + i + 'E').textContent = w ? 'This field is required.' : ''; bad = bad || w; }}
+  if (bad) return; Object.assign(V, {{first: $('#gF').value, last: $('#gL').value, email: $('#gE').value, phone: $('#gP').value.replace(/[^0-9]/g, '')}});
+  app.innerHTML = {json.dumps(form)}; $('#end').onclick = () => {{ const o = collect(); if (!o.auth || !o.resume) return; send(); }}; }};
+"""
+        for what, name, want in (("first name", "first", "Alex"), ("last name", "last", "Chen"), ("email", "email", "alex.chen@example.test"), ("phone", "phone", "15550104477"),
+                                 ("no social sign-in", "social", lambda v: not v), ("work permission", "auth", "Yes"), ("resume", "resume", lambda v: str(v or "").endswith(".pdf"))):
+            self.expect(what, name, want)
+        return self.html(part + "<div id=app></div>", js)
 # Cups_Y1106

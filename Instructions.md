@@ -19,7 +19,7 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
-### 2026-12-26: what Lulu needs so that more applications go out by themselves (open: only the stories, and two sites)
+### 2026-12-26: what Lulu needs so that more applications go out by themselves (open: only the stories, and IBM)
 **Why.** On the first real list of 58 jobs, uploading and pressing Submit worked, but many forms stopped on a question whose answer isn't
 saved anywhere. Each answer given once here saves a stop on every later form. **Nothing private goes in this file, in a commit message
 or in git as it is** (the repository is public): the answers go in `data/profile.yaml` and travel only in the encrypted vault.
@@ -75,7 +75,8 @@ Lulu practises each night on made-up copies of application sites (`lulu/sitegen.
   and offers "I'm not sure", so it stays the owner's. New in the code: an answer can differ by kind of job, and `major_also` (see context.md).
 - Part 1, stories: **still open**, the owner has been asked for them.
 - Part 2: three copies made: `paycor`, `embedded` (Greenhouse inside a company's page) and `sapdoor` (SuccessFactors sign-in and new account). They share fixes in
-  `forms.py`, so they are one commit. **Not made:** ADP and IBM. ADP's form opens only after accepting a privacy notice (or an email sign-in), IBM's only after signing in.
+  `forms.py`, so they are one commit. With the owner's yes to its privacy notice, ADP's way in is copied too (`adpdoor`): the notice and the first page. What
+  comes after its code check was not seen, so it isn't copied. **Not made:** IBM, which shows nothing before signing in.
 - **Found, and important:** Enter in a slow search box could send a half-filled form without the owner's yes. Fixed (`forms._enter`). Server: update before the
   next real application, and look in today's log for one that was sent earlier than expected.
 - **For the owner to decide:** SAP also uses `career41.sapsf.com`, which `accounts.STANDING` leaves out on purpose, so she asks there each time. **Decided 2026-12-26: yes, same rules** (added on the server).

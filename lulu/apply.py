@@ -277,6 +277,7 @@ class Application:
         self.page = ctx.pages[0] if ctx.pages else ctx.new_page()
         self.plan: Plan | None = None
         self.posting, self.filled, self.left = "", {}, []
+        self.agreed: list[str] = []                              # notices she said yes to on the way in
         self.resume: Path | None = None
         self.cover: Path | None = None
         self.tailor, self.tailored = False, None         # make a resume for this job (not when the owner attached one)
@@ -1059,6 +1060,21 @@ class Application:
             return self.person(f"{h} asks you to accept its privacy statement, and Lulu isn't sure which button does that")
         forms.press(self.page, yes[0])
         self.page.wait_for_timeout(800)
+        self.agreed.append(f"the privacy statement of {h}, for the new account")
+
+    def privacy_notice(self) -> bool:
+        """ADP asks for a yes to its privacy notice before it shows the form. The owner's standing yes covers SAP's sites
+        only, so anywhere else they are shown the words and asked, each time. Named in the report under "You agree to"."""
+        was, h = self.mark(), accounts.host(self.page.url)
+        if not (said := forms.privacy_notice(self.page)):
+            return False
+        if not accounts.standing(self.page.url) and not ui.confirm(f"Accept the privacy notice of {h}?", yes="Accept it", no="Don't", detail=f"The site asks this before it shows the form: {said[:600]}"):
+            raise Stop(f"{h} shows its form only after its privacy notice is accepted, and you haven't said yes to it")
+        self.page.locator("[data-lulu-notice]").first.click(timeout=5000)
+        self.agreed.append(f"the privacy notice of {h}: {said[:160]}")
+        self.show("Spirit: accepting the site's privacy notice", picture=False)
+        self.settle(was)
+        return True
 
     def wrong_password(self, h: str, url: str) -> None:
         """The site has the account but not this password. Tell the owner's phone; an older password goes in
@@ -1183,7 +1199,7 @@ class Application:
         n, fixed, odd = len(self.lac["read"]), len(self.lac["fixed"]), self.go_over()
         lac = (f"Lac read {n} box{'es' if n != 1 else ''} back from the page" + (f" and put {fixed} right that the site had changed" if fixed else "") + "."
                + ("\n\nPlease look at:\n" + "\n".join(f"  ⚠ {x}" for x in odd) if odd else ""))
-        consent = [label for label, _, why in self.filled.values() if why == "consent"]
+        consent = self.agreed + [label for label, _, why in self.filled.values() if why == "consent"]
         made = f"{self.tailored.report()}\n\n" if self.tailored else ""
         return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n{lac}\n\n{made}" + "\n".join(rows)
                 + ("\n\nYou agree to: " + "; ".join(consent) if consent else "")
@@ -1421,6 +1437,8 @@ class Application:
                         "applications to this company skip it") if login else "fill in this page and go on"
                 self.person(f"{accounts.host(self.page.url)} wants a person to do this step: {what}"
                             + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
+                continue
+            if not self.filled and self.privacy_notice():
                 continue
             self.mail_check(fields)
             if (door := doors.gate(fields, forms.buttons(self.page), self.text())):      # Spirit's part

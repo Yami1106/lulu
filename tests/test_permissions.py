@@ -86,7 +86,7 @@ def sap():
     with sync_playwright() as p:
         b = p.chromium.launch()
         app, asked = apply.Application.__new__(apply.Application), []
-        app.page, app.person = b.new_page(), asked.append
+        app.page, app.person, app.agreed = b.new_page(), asked.append, []
         app.page.set_content(page % plain)
         app.statement("x")
         assert app.page.title() != "yes" and asked.pop()           # not an SAP site: the owner's
@@ -204,6 +204,15 @@ def page():
         pg.set_content("<button onclick=\"document.title='go'\">Apply now</button><div role=dialog style='position:fixed;inset:0'><p>Cookies help us.</p><button onclick=\"document.title='bad'\">I accept</button><button onclick='this.parentElement.remove()'>I do not accept</button></div>")
         forms.press(pg, forms.buttons(pg)[0])
         assert pg.title() == "go"
+        # a plain privacy notice is found, for the owner to be asked; one that asks for more, or for cookies, is left alone
+        for more, want in (("", True), (" You also agree to arbitration.", False), (" We use cookies.", False), (" We may send you marketing.", False)):
+            pg.set_content(f"<p>Job</p><div style='position:fixed;inset:0'><p>Please read our Privacy Policy.{more}</p><button onclick=\"document.title='yes'\">Consent &amp; Continue</button><button>Decline &amp; Close</button></div>")
+            pg.evaluate("document.title = ''")
+            assert bool(forms.privacy_notice(pg)) == want and pg.title() == "", more       # found, never pressed: that needs the owner's yes
+        # a phone box that starts with its country code is empty, and keeps the code
+        pg.set_content("<label for=p>Mobile Number</label><input type=tel id=p value='+1'>")
+        box = forms.read(pg)[0]
+        assert box["value"] == "" and forms.fill(pg, box, "555-010-4477", A.choose) == "" and pg.input_value("#p") == "+15550104477"
         # Enter searches a slow list; it never sends the form it is in, and Submit still works afterwards
         pg.set_content("<form id=f><label for=s>School*</label><input id=s role=combobox aria-expanded=false><button type=submit>Submit</button></form><script>window.sent=0;f.onsubmit=e=>{e.preventDefault();sent++}</script>")
         box = forms.read(pg)[0]

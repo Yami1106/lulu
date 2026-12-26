@@ -9,7 +9,7 @@ import sys
 
 from lulu import formgym, sitegen
 
-CASES = [("workday", 2), ("greenhouse", 3), ("smartrec", 7), ("successf", 4), ("icims", 5), ("taleo", 6), ("paycor", 1), ("paycor", 2), ("embedded", 1), ("sapdoor", 1), ("sapdoor", 2)]
+CASES = [("workday", 2), ("greenhouse", 3), ("smartrec", 7), ("successf", 4), ("icims", 5), ("taleo", 6), ("paycor", 1), ("paycor", 6), ("embedded", 1), ("sapdoor", 1), ("sapdoor", 2), ("adpdoor", 1)]
 
 
 def main():

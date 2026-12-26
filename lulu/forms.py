@@ -347,6 +347,8 @@ def picked(f: dict) -> dict:
     m = _PICKED.match(f.get("help") or "")
     if f["kind"] in ("combo", "text", "select") and m and not f.get("value"):
         f = {**f, "value": m.group(1).strip()[:200], "help": "", "error": "" if f.get("error") in ("", None) else f["error"]}
+    if f["kind"] == "tel" and re.fullmatch(r"\+\d{1,3}", str(f.get("value") or "").strip()):      # ADP's phone box starts with "+1": still empty, and the number goes behind it
+        f = {**f, "value": "", "dial": f["value"].strip()}
     return f
 
 
@@ -409,6 +411,28 @@ def no_cookies(page) -> bool:
     except Exception:                                        # a page on its way out
         pass
     return False
+
+
+NOTICE_JS = r"""() => {                                          // a privacy notice lying over the job page, with a yes and a no (ADP): its yes button, tagged, and its words
+  const words = e => (e.innerText || '').replace(/\s+/g, ' ').trim(), up = e => e.parentElement || e.getRootNode().host;
+  const yes = /^(i )?(consent|accept|agree|acknowledge)( (&|and) (continue|proceed))?$/i, no = /^(i )?(decline|cancel|close|disagree|do not (accept|agree|consent))( (&|and) (close|exit))?$/i;
+  const btns = [...document.querySelectorAll('button,[role=button]')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden');
+  for (const b of btns.filter(b => yes.test(words(b)))) {
+    const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (!top || !b.contains(top)) continue;
+    for (let p = up(b), k = 0; p && p !== document.body && k < 8; p = up(p), k++) {
+      if (p.querySelector('input:not([type=hidden]),select,textarea')) break;
+      const t = words(p); if (t.length > 1200) break;
+      if (!btns.some(x => p.contains(x) && no.test(words(x))) || !/\bprivacy\b/i.test(t)) continue;
+      if (/cookie|arbitrat|background check|text messag|\bsms\b|marketing|talent (community|network|pool)|artificial|\bai\b|waive|certif|perjury/i.test(t)) break;      // more than a privacy notice: the owner's
+      b.setAttribute('data-lulu-notice', '1'); return t; }
+  }
+  return ''; }"""
+
+
+def privacy_notice(page) -> str:
+    """The words of a plain privacy notice over the page, its yes button tagged [data-lulu-notice]; "" when there is none. Presses nothing."""
+    return page.evaluate(NOTICE_JS)
 
 
 def press(page, button: dict) -> None:
@@ -558,6 +582,8 @@ def fill(page, f: dict, value, choose) -> str:
     """Answer one field. choose(value, options) -> index or None. Returns "" when the page shows the
     answer afterwards, else what went wrong."""
     kind, val = f["kind"], value if isinstance(value, str) else ""
+    if f.get("dial") == "+1" and len(re.sub(r"\D", "", val)) == 10:
+        val = "+1" + re.sub(r"\D", "", val)
     try:
         if kind == "file":
             _loc(page, f).set_input_files([str(v) for v in (value if isinstance(value, list) else [value])], timeout=8000)
