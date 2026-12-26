@@ -31,7 +31,7 @@ MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
                   r"successfully (submitted|applied)|we('ve| have) received your|your application was", re.I)
 CLOSED = re.compile(r"no longer (accepting|available|open)|(?<!until the )(?<!when the )(?<!once the )(?<!until this )(?<!until )position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
-GUARD = re.compile(r"security check|support id\b|incident id|access denied|request (unsuccessful|blocked)|checking (your|the) browser|just a moment|pardon our interruption|are you a (robot|human)", re.I)
+GUARD = re.compile(r"access is temporarily restricted|detected unusual activity|security check|support id\b|incident id|access denied|request (unsuccessful|blocked)|checking (your|the) browser|just a moment|pardon our interruption|are you a (robot|human)", re.I)
 BLOCKED = ("the site shows a security check instead of the job, and Lulu doesn't get around those. Open the Lulu app and send her the link there: "
            "she shows you the page and you do the check yourself")
 PEOPLE_ONLY = re.compile(r"\brobots? only|do not (enter|fill)\b.{0,60}\bhuman", re.I)      # a trap field: this step is meant for a person
@@ -366,7 +366,7 @@ class Application:
                 size, named = len(now.strip()), self.names_job(now)
                 there = CLOSED.search(now[:6000]) or len(real) >= 3 or size > 1200 and (named or not self.title) or (
                     (named if self.title else True) and any(b["does"] in ("apply", "submit") for b in forms.buttons(self.page)))
-                if there and now == was or self.guarded():
+                if there and now == was and (size > 2500 or time.time() - since > 3) or self.guarded():      # a short one may be only its first half (IBM)
                     return now
                 was = now
             except Exception:                                     # mid-navigation
