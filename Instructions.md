@@ -15,7 +15,24 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
-(none open)
+### 2026-12-25: sending applications without asking (to do, now)
+**The owner's rule, in their words:** if the entire crew accepts, everything follows the details they gave, and it was reviewed with 98-100%
+accuracy, submit without asking. Built on the laptop: `Application.review` in `lulu/apply.py` (see context.md, rule 3). On by default, with a
+switch in Settings. Only made-up sites were tried. On the server:
+1. `python -m tests.test_autosubmit`, `test_apply`, `test_crew` and `test_doors` pass.
+2. Before trusting it, measure the second look with this machine's own model (`crew.second_look`, made-up applicant, practice sites only): out of
+   at least 20 correct forms, how often does it object; and out of at least 20 with one answer put in the wrong box, how often does it notice?
+   Improve its wording if it misses many. **Never loosen the gate** to make it send more: when in doubt, it asks.
+3. Submit nothing real. Write the two numbers here.
+
+### 2026-12-25: turn on the daily job links (to do, now)
+New from the laptop: `lulu/leads.py` (job links) and `lulu/gcal.py` (Google Calendar); see context.md. Tested there with made-up data, and
+the link list with the live sources. On the server:
+1. `python -m tests.test_leads`, `test_gcal`, `test_apply`, `test_tailor` and `test_router` pass.
+2. Run `lulu links` once so today's list is there (about half a minute). The morning run makes it from now on.
+3. The web app was rebuilt, and Digests → Links shows the list.
+4. Don't start any application, and don't connect the calendar: both are the owner's to start.
+5. Write the results here: how many links and any source that failed. No company names, no personal details.
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
@@ -101,37 +118,10 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 ## Questions from the server
 <!-- The server adds questions here. Answer under each one: "Answer: ..." -->
 
-### 2026-12-25: should the server do "turn on the daily job links"?
-That item is marked "to do, now", but it was written under *Done*. The unattended server agent may only act on
-*Owner's instructions* and on your answers here, so it has **not** done it: no tests run, no `lulu links`, no check of the
-Links page. The code itself is deployed (`aa25c01`) and Lulu is running; as context.md describes it, the morning run makes the list.
-
-Should the server do the five steps as written there (run the tests, run `lulu links` once, check Digests → Links, write the
-results; no application started, no calendar connected)? Answer "yes", or move the item to *Owner's instructions*.
-
-Answer:
+(none open)
 
 ## Done
 <!-- Settled questions, with their answers and the date. -->
-
-### 2026-12-25: sending applications without asking (to do, now)
-**The owner's rule, in their words:** if the entire crew accepts, everything follows the details they gave, and it was reviewed with 98-100%
-accuracy, submit without asking. Built on the laptop: `Application.review` in `lulu/apply.py` (see context.md, rule 3). On by default, with a
-switch in Settings. Only made-up sites were tried. On the server:
-1. `python -m tests.test_autosubmit`, `test_apply`, `test_crew` and `test_doors` pass.
-2. Before trusting it, measure the second look with this machine's own model (`crew.second_look`, made-up applicant, practice sites only): out of
-   at least 20 correct forms, how often does it object; and out of at least 20 with one answer put in the wrong box, how often does it notice?
-   Improve its wording if it misses many. **Never loosen the gate** to make it send more: when in doubt, it asks.
-3. Submit nothing real. Write the two numbers here.
-
-### 2026-12-25: turn on the daily job links (to do, now)
-New from the laptop: `lulu/leads.py` (job links) and `lulu/gcal.py` (Google Calendar); see context.md. Tested there with made-up data, and
-the link list with the live sources. On the server:
-1. `python -m tests.test_leads`, `test_gcal`, `test_apply`, `test_tailor` and `test_router` pass.
-2. Run `lulu links` once so today's list is there (about half a minute). The morning run makes it from now on.
-3. The web app was rebuilt, and Digests → Links shows the list.
-4. Don't start any application, and don't connect the calendar: both are the owner's to start.
-5. Write the results here: how many links and any source that failed. No company names, no personal details.
 
 ### 2026-12-25: check tailored resumes and reply tracking on the server (done 2026-12-25, `35a0244`)
 The owner asked the server to check the tailored resumes and the reply tracking built on the laptop, and to fix what is wrong.
