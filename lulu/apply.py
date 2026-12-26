@@ -1278,9 +1278,10 @@ class Application:
             if (door := doors.gate(fields, forms.buttons(self.page), self.text())):      # Spirit's part
                 self.account(fields, door)
                 continue
-            if DONE.search(self.text()[:4000]) and not fields and self.helped:
+            receipt = bool(DONE.search(self.text()[:4000])) and not fields and not any(x["does"] == "apply" for x in forms.buttons(self.page))      # "Thank you for your interest in SLAC" above an Apply button is the job
+            if receipt and self.helped:
                 return self.sent()                                # the owner pressed Submit while they had the browser
-            if DONE.search(self.text()[:4000]) and not fields:
+            if receipt:
                 raise Stop("the site says an application was already received")
             here = self.page.url + "|" + "|".join(sorted(self.name(f) for f in fields))
             seen[here] = seen.get(here, 0) + 1
