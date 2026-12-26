@@ -243,6 +243,26 @@ def code_sent():
         b.close()
 
 
+def errored():
+    """SAP's bare error page (another company's sign-in in the same browser): that site's cookies go, the job is opened again, once."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        ctx = b.new_context()
+        ctx.add_cookies([{"name": "s", "value": "old", "domain": "sap.example", "path": "/"}, {"name": "k", "value": "keep", "domain": "other.example", "path": "/"}])
+        ctx.route("**/*", lambda r: r.fulfill(content_type="text/html", body="<a href=/x>SuccessFactors</a><b>An error occurred while processing your request. Then try your request again.</b>"
+                                              if "sap.example" in r.request.url else "<h1>Robotics Intern</h1><button>Apply now</button>"))
+        app = apply.Application.__new__(apply.Application)
+        app.ctx, app.page, app.url, app.filled, app.login_tried, app.show, app.arrive = ctx, ctx.new_page(), "https://jobs.example/1", {}, set(), lambda *a, **k: None, lambda *a: None
+        app.page.goto("https://sap.example/careers")
+        assert app.site_error() and app.page.url == "https://jobs.example/1" and [c["name"] for c in ctx.cookies()] == ["k"]
+        assert not app.site_error()                               # a job's page is no error
+        app.page.goto("https://sap.example/careers")
+        assert not app.site_error(), "once"
+        app.login_tried, app.filled = set(), {"a": 1}
+        assert not app.site_error(), "never when something was filled"
+        b.close()
+
+
 def popped():
     """A sign-in window that opens while the new account is typed: the password never lands in a box that shows it, and she signs in there."""
     from unittest import mock
@@ -376,7 +396,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, code_sent, popped, notices, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, code_sent, errored, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

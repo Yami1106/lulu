@@ -216,6 +216,7 @@ Sentence: {sentence}
 supported: true or false.""", Proof, effort="low", private=True, max_tokens=60, **same).supported
 
 
+SITE_ERROR = re.compile(r"\b(an? )?(unexpected )?error (has )?occurred\b|\bsession (has )?(expired|timed out)|\btry your request again\b", re.I)
 WHERE_CODE = re.compile(r"\b(where|how)\b.{0,30}\b(receive|get|send)\b.{0,30}\b(verification|security|one-?time|access) (code|passcode)", re.I)
 SEND_CODE = re.compile(r"^\s*send( (me )?(the |a )?(verification )?code)?\s*$", re.I)
 NOT_ESSAY = re.compile(r"\b(salary|compensation|visa|citizen|sponsor|authori[sz]|convict|criminal|disabilit|accommodat|medical|references?|signature|passcode|code|social security|date of birth)\b", re.I)
@@ -1183,6 +1184,23 @@ class Application:
         if (b := next((b for b in forms.buttons(self.page) if doors.meaning(b) == "sign_in" and not b["submit"]), None)) and doors.creating(forms.read(self.page), forms.buttons(self.page)):
             self.go(b)
 
+    def site_error(self) -> bool:
+        """The site's bare error page instead of its form (SAP, after another company's sign-in in the same browser: Komatsu).
+        Once: that site's cookies are dropped, and the job is opened again from its link. Never after anything was filled."""
+        h = accounts.host(self.page.url)
+        text = self.text().strip()
+        if self.filled or len(text) > 400 or not SITE_ERROR.search(text) or "site-error" in self.login_tried:
+            return False
+        self.login_tried.add("site-error")
+        self.show(f"{h} showed an error, so I'm opening the job again")
+        try:
+            self.ctx.clear_cookies(domain=re.compile(rf"^\.?{re.escape(h)}$"))
+            self.page.goto(self.url, wait_until="domcontentloaded", timeout=45000)
+        except Exception:                                         # the next look at the page decides
+            pass
+        self.arrive()
+        return True
+
     def send_code(self) -> bool:
         """"Where would you like to receive a verification code?" (ADP, before its form): the owner's own email, once per site.
         The code itself is theirs to read and type (the Codes page)."""
@@ -1554,6 +1572,8 @@ class Application:
                             + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue
             if not self.filled and self.privacy_notice():
+                continue
+            if not fields and self.site_error():
                 continue
             if self.send_code():
                 continue
