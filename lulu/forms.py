@@ -530,9 +530,51 @@ def fill(page, f: dict, value, choose) -> str:
                 if _bare(got) != _bare(text) and not same_number and not (kind == "tel" and _bare(got)[-10:] == _bare(text)[-10:]):
                     return f"the page kept '{got[:40]}'"
         loc.blur()
+        if kind == "text":
+            page.wait_for_timeout(150)
+            if val.strip() and not loc.evaluate("e => e.value ?? e.innerText").strip():      # it wants one of its own suggestions
+                return _suggested(page, f, val, choose)
         return ""
     except Exception as e:
         return f"{type(e).__name__}"
+
+
+SUGGESTED_JS = r"""([sel, q]) => {
+  const el = document.querySelector(sel); if (!el) return [];
+  document.querySelectorAll('[data-lulu-opt]').forEach(e => e.removeAttribute('data-lulu-opt'));
+  const top = el.getBoundingClientRect().bottom - 2; let box = el; for (let i = 0; i < 4 && box.parentElement; i++) box = box.parentElement;
+  return [...box.querySelectorAll('*')].filter(e => !e.children.length && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+      && !/^(input|textarea|label|option|script|style)$/i.test(e.tagName) && e.getBoundingClientRect().top >= top
+      && (e.textContent || '').trim().toLowerCase().startsWith(q)).slice(0, 40).map((e, i) => (e.setAttribute('data-lulu-opt', i), e.textContent.trim()));
+}"""
+
+
+def _suggested(page, f: dict, val: str, choose) -> str:
+    """A plain box that only keeps what is picked from the suggestions under it (Lever's location), though
+    nothing in the page says it is a list. Picks only the suggestion that means the same."""
+    from .answers import same_place
+    fr, loc = page.frames[f["frame"]], _loc(page, f)
+    for q in dict.fromkeys([val, val.split(",")[0].strip()]):
+        loc.click(timeout=2000)
+        loc.fill("", timeout=2000)
+        loc.press_sequentially(q, delay=20)
+        was, end = None, time.time() + 4
+        while time.time() < end:
+            page.wait_for_timeout(300)
+            opts = fr.evaluate(SUGGESTED_JS, [f'[data-lulu="{f["id"]}"]', q.split(",")[0].strip().lower()])
+            if opts and opts == was:                          # the list has settled
+                break
+            was = opts
+        i = choose(val, opts) if opts else None
+        i = same_place(val, opts) if i is None and opts else i
+        if i is not None:
+            fr.locator(f'[data-lulu-opt="{i}"]').click(timeout=2000)
+            page.wait_for_timeout(400)
+            loc.blur()
+            page.wait_for_timeout(150)
+            return "" if loc.input_value().strip() else f"the page didn't keep '{opts[i]}'"
+    loc.fill("", timeout=2000)
+    return f"nothing in the list matches '{val}'"
 
 
 def _bare(s: str) -> str:

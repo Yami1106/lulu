@@ -124,6 +124,26 @@ def posting():
         b.close()
 
 
+PICKY = """<label for=c>Where are you based? *</label><div><input id=c required><div id=d></div></div><script>
+let ok = ''; c.oninput = () => { ok = ''; d.innerHTML = ''; setTimeout(() => { d.innerHTML = '';
+  for (const t of ['Boston, NY, USA', 'Boston, MA, USA'].filter(t => c.value && t.startsWith(c.value))) {
+    const o = document.createElement('div'); o.textContent = t; o.onmousedown = () => { ok = c.value = t; }; d.append(o); } }, 500) };
+c.onblur = () => { if (!ok) c.value = ''; };</script>"""
+
+
+def picky():
+    """A plain box that wipes what isn't picked from the suggestions under it (Lever's location)."""
+    from lulu import answers, forms
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        page = b.new_page()
+        page.set_content(PICKY)
+        for v, want in (("Boston, Massachusetts, United States", "Boston, MA, USA"), ("Boston, Texas, United States", "")):
+            bad = forms.fill(page, forms.read(page)[0], v, answers.choose)
+            assert page.locator("#c").input_value() == want and bool(bad) == (not want), (v, bad)
+        b.close()
+
+
 def oracle():
     for seed in (1, 13):                                     # both failed on 2026-12-26's code
         s = sitegen.Site(seed, "oracle")
@@ -133,7 +153,7 @@ def oracle():
 
 
 if __name__ == "__main__":
-    for t in (words, street, page, posting, waiting, title, oracle):
+    for t in (words, street, page, posting, picky, waiting, title, oracle):
         t()
         print("ok", t.__name__)
     print("surprise: ok")

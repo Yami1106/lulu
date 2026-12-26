@@ -673,6 +673,19 @@ def own_street(F: dict):
     return pick
 
 
+def same_place(value: str, options: list[str]) -> int | None:
+    """"Boston, Massachusetts, United States" is "Boston, MA, USA": the same city, state and country, or None."""
+    def parts(s: str) -> list[str]:
+        out = [_n(x) for x in s.split(",") if x.strip()]
+        out = [_n(STATES.get(x.upper(), x)) for x in out]
+        return ["usa" if x in ("us", "usa", "united states", "united states of america") else x for x in out]
+    want = parts(value)
+    if len(want) < 2:
+        return None
+    hits = [i for i, o in enumerate(options) if (got := parts(o)) and got[0] == want[0] and len(got) > 1 and set(want[1:]) <= {*got, "usa"} and set(got[1:]) <= {*want, "usa"}]
+    return hits[0] if len(hits) == 1 else None
+
+
 def choose(value: str, options: list[str]) -> int | None:
     """The option that means `value`, or None when it isn't clear. Never picks a near miss."""
     v, os_ = _n(value), [_n(o) for o in options]
