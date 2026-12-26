@@ -19,7 +19,7 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
-### 2026-12-26: what Lulu needs so that more applications go out by themselves (open)
+### 2026-12-26: what Lulu needs so that more applications go out by themselves (open: only the stories, and two sites)
 **Why.** On the first real list of 58 jobs, uploading and pressing Submit worked, but many forms stopped on a question whose answer isn't
 saved anywhere. Each answer given once here saves a stop on every later form. **Nothing private goes in this file, in a commit message
 or in git as it is** (the repository is public): the answers go in `data/profile.yaml` and travel only in the encrypted vault.
@@ -70,7 +70,15 @@ Lulu practises each night on made-up copies of application sites (`lulu/sitegen.
 
 **Not needed:** anything that keeps the laptop on, a helper model, downloads, or the job-site login.
 
-**Result:** not run yet
+**Result (2026-12-26, laptop):**
+- Part 1, standing answers: done, in the vault. The owner answered every question. The export-licence one is left out for now: the form asks about its own circumstances
+  and offers "I'm not sure", so it stays the owner's. New in the code: an answer can differ by kind of job, and `major_also` (see context.md).
+- Part 1, stories: **still open**, the owner has been asked for them.
+- Part 2: three copies made: `paycor`, `embedded` (Greenhouse inside a company's page) and `sapdoor` (SuccessFactors sign-in and new account). They share fixes in
+  `forms.py`, so they are one commit. **Not made:** ADP and IBM. ADP's form opens only after accepting a privacy notice (or an email sign-in), IBM's only after signing in.
+- **Found, and important:** Enter in a slow search box could send a half-filled form without the owner's yes. Fixed (`forms._enter`). Server: update before the
+  next real application, and look in today's log for one that was sent earlier than expected.
+- **For the owner to decide:** SAP also uses `career41.sapsf.com`, which `accounts.STANDING` leaves out on purpose, so she asks there each time. Not changed.
 
 ### 2026-12-25: send the server what it still needs (done 2026-12-25)
 The owner asked for this list, and has everything on this laptop. **Nothing private goes in this file, in a commit message or in git

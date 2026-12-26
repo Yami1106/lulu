@@ -962,6 +962,8 @@ class Application:
                 bad = ""
             if bad and f["required"]:
                 return self.person(f"Lulu couldn't fill '{f['label'][:60]}' on the sign-in page")
+        if making:
+            self.terms_link()
         if asks:
             self.ask_owner(asks)
         want = ("create", "next", "submit") if making else ("sign_in", "next", "submit")
@@ -1006,6 +1008,19 @@ class Application:
             doors.learned(b["text"], "create" if making else "sign_in")
             if making:
                 ui.say(f"Created your account on {h}.")
+
+    def terms_link(self) -> None:
+        """SAP's new-account page has no box to tick for its terms: a link opens them, with Accept below. The same yes as
+        ticking the box, and only while making an account the owner agreed to."""
+        links = [b for b in forms.buttons(self.page) if not b["disabled"] and re.search(r"^(read and )?(accept|agree)( to)?\b.{0,30}\b(privacy|terms|data protection)\b", b["text"], re.I)]
+        if len(links) != 1:
+            return
+        before = {b["text"] for b in forms.buttons(self.page)}
+        self.show("Spirit: reading and accepting the site's privacy statement for the new account", picture=False)
+        self.go(links[0])
+        yes = [b for b in forms.buttons(self.page) if b["text"] not in before and not b["disabled"] and re.fullmatch(r"(i )?(accept|agree)( and continue)?", b["text"], re.I)]
+        if len(yes) == 1:
+            self.go(yes[0])
 
     def wrong_password(self, h: str, url: str) -> None:
         """The site has the account but not this password. Tell the owner's phone; an older password goes in
