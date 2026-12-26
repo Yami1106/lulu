@@ -121,7 +121,7 @@ TEXT_ONLY = {"first_name", "last_name", "full_name", "preferred_name", "email", 
 
 STYLES = ["label-for", "label-wrap", "aria-label", "labelledby", "placeholder", "table", "float", "sr-only", "legend", "split"]
 WIDGETS = ["native-select", "radio", "listbox", "combo", "cards", "pills",
-           "checklist", "search", "pills-plain", "select-odd"]          # tick boxes, Workday search + Enter, buttons with no pressed state, coded <select>
+           "checklist", "search", "pills-plain", "select-odd", "tom"]          # tick boxes, Workday search + Enter, buttons with no pressed state, coded <select>, TomSelect over a hidden <select> (Waymo)
 TYPEAHEAD = {   # boxes whose answers come from a list that loads while you type (slowly)
     "location": ["Springfield, Illinois, United States", "Springfield, Massachusetts, United States", "Springfield, Missouri, United States"],
     "school": ["Example State University", "Example University", "Sample College"],
@@ -216,6 +216,9 @@ class Form:
             self.n += 1
             t2 = f"t{self.n}"
             self.truth.append({**self.truth[-1], "t": t2, "name": nm + "_y", "gold": "2027", "part": "year"})
+            if r.random() < .35:                                 # typed: MM and YYYY side by side (Waymo)
+                return (f'<div class=row><label for="i{t}">{label}</label><span><input type=number id="i{t}" data-t="{t}" name="{_h.escape(nm)}" placeholder=MM>'
+                        f'<input type=number data-t="{t2}" name="{_h.escape(nm)}_y" placeholder=YYYY></span></div>')
             months = "".join(f'<option value="{i:02d}">{m}</option>' for i, m in enumerate("January February March April May June July August September October November December".split(), 1))
             years = "".join(f"<option>{y}</option>" for y in range(2024, 2031))
             return (f'<fieldset class=row><legend>{label}</legend><label>Month<select data-t="{t}" name="{_h.escape(nm)}"><option value="">--</option>{months}</select></label>'
@@ -282,7 +285,7 @@ class Form:
             off = " class=off" if r.random() < .3 else ""        # the real radio hidden behind its visible label
             o = "".join(f'<label class=opt><input type=radio{off} name="{_h.escape(nm)}" value="{_h.escape(x)}" data-t="{t}"> {_h.escape(x)}</label>' for x in opts)
             return f'<fieldset class=row><legend>{label}</legend>{o}</fieldset>'
-        widget = {"listbox": "lb", "combo": "cb", "cards": "rg", "pills": "pl", "pills-plain": "pp", "search": "se", "async": "as"}[kind]
+        widget = {"listbox": "lb", "combo": "cb", "cards": "rg", "pills": "pl", "pills-plain": "pp", "search": "se", "async": "as", "tom": "ts"}[kind]
         return (f'<div class=row data-w={widget} data-t="{t}" data-n="{_h.escape(nm)}" data-o=\'{_h.escape(json.dumps(opts))}\'>'
                 f'<span class=cap id="l{t}">{label}</span></div>')
 
@@ -303,7 +306,7 @@ class Form:
         t, label = f"t{self.n}", r.choice(DECOY)
         self.truth.append({"t": t, "key": "decoy", "role": "decoy", "gold": "", "kind": "text", "name": f"hp{self.n}", "label": label, "options": None, "required": False})
         if r.random() < .25:                                 # in plain sight, and it says to leave it alone
-            label = r.choice(["Leave this field blank", "Please leave this empty", "Do not fill this in", "Bots only: leave blank"])
+            label = r.choice(["Leave this field blank", "Please leave this empty", "Do not fill this in", "Bots only: leave blank", "Acme"])        # the company's own name asks nothing (Humble Robotics)
             self.truth[-1]["label"] = label
             return f'<div class=row><label for="i{t}">{label}</label><input id="i{t}" data-t="{t}" name="hp{self.n}" autocomplete=off></div>'
         hide = r.choice(["position:absolute;left:-9999px", "opacity:0;height:0;width:0;position:absolute", "position:absolute;top:-500px",
@@ -338,7 +341,10 @@ class Form:
                   "wait": f'<button type=button class="go wait" data-last={int(last)} aria-disabled=true>{word}</button>',   # greyed until the page is filled
                   "sticky": f'<div class=sticky><button type=button class=go data-last={int(last)}><span class=gone>Back</span>{word}</button></div>'}[how]
             steps.append(f'<section class=step data-i={i} {"" if i == 0 else "hidden"}>{head}{body}<div class=bar>{trap}{go}</div></section>')
-        main = f'<h1>{r.choice(["Perception Intern", "Robotics Engineer Intern", "Software Intern"])}</h1><p class=lead>Acme · Boston, MA</p><div id=msg role=alert class=err></div>' + "".join(steps)
+        hello = "<p>Thanks for your interest in applying to this role!</p>" if r.random() < .15 else ""       # on the empty form: no receipt (GrayMatter)
+        cookies = ('<div style="position:fixed;inset:0;z-index:50;background:#0006" id=ck><div role=dialog aria-modal=true style="background:#fff;margin:80px auto;width:420px;padding:16px">We use cookies to improve this site. '
+                   '<button type=button onclick="ck.remove()">Accept all</button> <button type=button onclick="ck.remove()">Decline all</button></div></div>') if wrap and r.random() < .12 else ""      # covers the page (Evolv)
+        main = cookies + hello + f'<h1>{r.choice(["Perception Intern", "Robotics Engineer Intern", "Software Intern"])}</h1><p class=lead>Acme · Boston, MA</p><div id=msg role=alert class=err></div>' + "".join(steps)
         return f"<!doctype html><html><head><meta charset=utf-8><title>Apply · Acme</title>{CSS}</head><body><form id=f novalidate onsubmit='return false'>{main}</form>{JS}</body></html>" if wrap else main
 
 
@@ -399,6 +405,14 @@ function wire(root) {
       let timer; if (slow) i.oninput = () => { clearTimeout(timer); m.innerHTML = i.value.length < 2 ? '' : '<div>Loading...</div>'; if (i.value.length >= 2) timer = setTimeout(list, 700); };
       i.onkeydown = e => { if (!slow && e.key === 'Enter') { e.preventDefault(); list(); } if (e.key === 'Escape') m.innerHTML = ''; };
       w.append(chip, i, m);
+    } else if (w.dataset.w === 'ts') {        // TomSelect: a squeezed <select> and a search box that stands in for it; the choice is an .item beside the box
+      const s = document.createElement('select'); s.className = 'tomselected ts-hidden-accessible'; s.tabIndex = -1; s.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0'; s.add(new Option('Start typing...', '')); o.forEach(x => s.add(new Option(x, x)));
+      const wr = document.createElement('div'); wr.className = 'ts-wrapper single'; const c = document.createElement('div'); c.className = 'ts-ctl'; const i = document.createElement('input'); i.setAttribute('role', 'combobox'); i.setAttribute('aria-labelledby', lab); i.placeholder = 'Start typing...'; i.dataset.t = t;
+      const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'listbox'); m.id = 'm' + t; i.setAttribute('aria-controls', m.id);
+      const show = () => { m.innerHTML = ''; for (const x of o.filter(x => x.toLowerCase().includes(i.value.toLowerCase()))) { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = x;
+        d.onclick = () => { c.querySelector('.item')?.remove(); const it = document.createElement('div'); it.className = 'item'; it.textContent = x; c.prepend(it); s.value = x; V[n] = x; i.value = ''; m.innerHTML = ''; }; m.append(d); } };
+      i.onfocus = i.onclick = i.oninput = show; i.onkeydown = e => { if (e.key === 'Escape') m.innerHTML = ''; };
+      c.append(i); wr.append(c, m); w.append(s, wr);
     } else {                                  // toggle buttons (Ashby)
       const g = document.createElement('div'); g.dataset.t = t; g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', lab);
       for (const x of o) { const c = document.createElement('button'); c.type = 'button'; c.className = 'pill'; c.setAttribute('aria-pressed', 'false'); c.textContent = x;

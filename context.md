@@ -127,6 +127,12 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **A picture is never the way on** (2026-12-26, `doors.wordless`): since fb06d66 the button learner took the calendar and pencil icons for "next", so
   every Workday and SmartRecruiters copy failed in the night's practice (0 of 13). Buttons without words now get no learned meaning, and a
   button a rule knows comes before a learned one. `tests/test_sites.py` covers it: run it after any change to `doors.py`.
+- **The second pass, causes fixed in general** (2026-12-26; tests: `tests/test_permissions.py`, `tests/test_surprise.py`): only words that appear *after* Submit are a
+  receipt (a blank form can thank people for their interest: GrayMatter); a posting already applied to is skipped however its link ends; TomSelect dropdowns and MM/YYYY
+  pairs (Waymo); a cookie notice over the page is always declined, never accepted (Evolv); an upload box that disappears because the file is attached (Stanford); slow
+  server-side lists (First Solar); a menu behind "Apply" (Sephora); an emailed code is waited for 3 minutes. The model is no longer told *what* it must not mention: a small
+  one repeats it. Practice forms have these too (`formgen`). `standing_answers` and `stories` in the profile hold the owner's own answers and stories
+  ("For the Windows laptop" in Instructions.md).
 - **First real batch, stopped by the owner, and what it taught** (2026-12-26; tests: `tests/test_surprise.py`):
   - *Wrong home.* Oracle's street box suggests addresses; she took the same street in another state. Now only a suggestion with
     the owner's ZIP, or their city and state, counts (`answers.own_street`); with none, the street stays as typed.
@@ -1085,6 +1091,10 @@ Serving and retraining are automatic (above). `compare.py` (the blind test) stil
    right from the page. The 2% can only be harmless boxes the site filled in itself, never one Lulu filled or a legal one. CAPTCHA, unsure
    button, no-sponsorship posting, untrue letter, or a check that couldn't run (model away): the owner is asked, with the reason. What
    went out is kept in `data/applications/` and notified. Never loosen this without the owner. Switch: Settings → Sending applications.
+   **Allowed once for all (owner, 2026-12-26), each with its own limit in code (`tests/test_permissions.py`):** (1) a written answer ("Why us?") goes out unread
+   only when `apply.checked_answer` finds every sentence backed by the owner's facts or the posting (`scripts/claim_bench.py`: 16 of 16 false sentences caught; it must stay
+   at all of them); (2) the job-site login, new accounts included, on SAP's sites only (`accounts.STANDING`), for jobs on the owner's list; (3) citizenship *facts*
+   (`answers._status`), never a statement to acknowledge or sign, nor a licence question; (4) the same city, state and country spelled differently is a match.
    **By herself, daily (owner, 2026-12-25: "Yes, once it passes"):** `lulu/daily_apply.py` starts up to 10 applications a day from the job links with no yes for the
    list, on the server only. Locked until `crew.second_look` notices 95% of wrong boxes on 100 made-up forms (`scripts/look_bench.py`), for exactly that wording and
    model. Everything above still holds for each form, and any question means the job is left to the owner. Never lower the bar, retry a wording or skip a question to send more.

@@ -135,6 +135,15 @@ def refuse(url: str) -> str:
     return ""
 
 
+# The owner's yes once for all of these (2026-12-26): SAP's application sites, only for a job on their own list of links.
+# To take it back, empty this; the sites already said yes to are listed in Settings.
+STANDING = (".successfactors.com", ".successfactors.eu", ".sapsf.eu")
+
+
+def standing(url: str) -> bool:
+    return host(url).endswith(STANDING) and not refuse(url)
+
+
 def allowed(url: str) -> bool:
     return bool(sites().get(host(url)))
 

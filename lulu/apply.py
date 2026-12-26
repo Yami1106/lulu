@@ -68,7 +68,7 @@ def make_plan(posting: str, url: str, title: str = "") -> Plan:
     plan = llm.ask_json("apply",
         f"""The owner wants to apply to this posting ({url}). Today is {store.today()}.
 {f"The job is: {title}. Use that role, not another one the page mentions." if title else ""}
-{confidential.RULE_FOR_CLAUDE}
+Never write that some work is confidential, restricted or left out.
 
 <profile>
 {store.profile_text()}
@@ -179,9 +179,77 @@ return an empty answer.""", Draft, effort="medium", private=True, max_tokens=150
     return text
 
 
+class Proof(BaseModel):                                          # no free text: the small model runs on until it is cut off
+    supported: bool
+
+
+PROOFS = """Facts: Lee Park. BA in History, Hill College. Cook at Blue Cafe (2023): made a stock list in Excel, cut waste by 9%. Project: a bird feeder with a Raspberry Pi. Posting: Corner Bakery makes bread for schools.
+Sentence: At Blue Cafe I made a stock list in Excel. -> supported: true (made a stock list in Excel at Blue Cafe)
+Sentence: I ran the kitchen at Blue Cafe. -> supported: false (ran the kitchen at Blue Cafe (the facts only say cook))
+Sentence: Making bread for schools appeals to me. -> supported: true (nothing about Lee, and the posting says bread for schools)
+Sentence: My bird feeder was shown at a fair. -> supported: false (feeder shown at a fair (not in the facts))
+Sentence: At Blue Cafe I built a bird feeder with a Raspberry Pi. -> supported: false (built the feeder at Blue Cafe (it was a project, not at the cafe))
+Sentence: My work with stock lists fits what you need. -> supported: true (worked with stock lists)
+Sentence: I speak fluent French. -> supported: false (speaks French (not in the facts))
+Sentence: Corner Bakery won awards for its bread. -> supported: false (the bakery won awards (not in the posting))
+Sentence: I hope to learn how bread is made at scale. -> supported: true (only a hope)"""
+
+
+def proven(sentence: str, known: str, posting: str) -> bool:
+    """One sentence of an answer against the owner's facts and the posting. One at a time: a small model given the whole
+    answer calls everything unsupported. Measure any change to the wording: scripts/claim_bench.py."""
+    same = {"temperature": 0} if llm.local_configured() else {}
+    return llm.ask_json("apply", f"""Sentences from job applications, checked against the facts. A sentence is supported when everything it says the person did, has or knows, and where, is in the facts, and everything it says about the company is in the posting. Examples:
+{PROOFS}
+
+Now this one.
+Facts: {known}
+Posting: {posting[:2000]}
+Sentence: {sentence}
+supported: true or false.""", Proof, effort="low", private=True, max_tokens=60, **same).supported
+
+
+NOT_ESSAY = re.compile(r"\b(salary|compensation|visa|citizen|sponsor|authori[sz]|convict|criminal|disabilit|accommodat|medical|references?|signature|passcode|code|social security|date of birth)\b", re.I)
+
+
+def is_essay(f: dict) -> bool:
+    """A question for the owner's own words ("Why us?"), and nothing legal, private or factual that only sounds like one."""
+    from . import declare
+    lab = facts.norm(f["label"])
+    if f.get("options") or f["kind"] not in ("text", "textarea") or (facts.key_of(f) or "open") != "open" or NOT_ESSAY.search(lab) or declare.OPEN.search(lab):
+        return False
+    if any(rx.search(lab) for n, rx in declare.TOPICS.items() if n != "ai") or re.search(r"\b(ai|chatgpt|llms?)\b.{0,60}\b(this|your) (application|answer|response|form)", lab, re.I):
+        return False
+    return bool(re.search(r"\b(why|what (interests|excites|motivates|draws)|describe|tell us|share|explain|how (are|do|did|would|have) you|(coolest|proud|impressive|interesting)|interested in)\b", lab, re.I))
+
+
+def checked_answer(question: str, plan: Plan, posting: str, limit: int = 0) -> str:
+    """Mel's draft when it may go out without the owner reading it, else "". Every number and skill in it is in the owner's
+    own facts (code), and a second read finds no claim about them that the facts don't support (model). A check
+    that couldn't run is a no: the owner then gets the draft to read, as before."""
+    from . import purpose, tailor
+    text = draft_answer(question, plan, posting, limit)
+    if len(text.split()) < 15:
+        return ""
+    text, doubt = tailor.true_letter(text, _owner_text(), f"{posting} {question} {plan.role} {plan.company}")
+    if doubt or len(text.split()) < 15 or limit and len(text) > limit:
+        return ""
+    try:
+        known = purpose.owner_facts()
+        said = [x for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
+        kept = [x for x in said if proven(x, known, posting)]
+        if len(kept) == len(said):
+            return text
+        # one or two unproven sentences are left out, as in a cover letter; the rest must still be an answer from its first sentence on
+        return " ".join(kept) if len(said) - len(kept) <= 2 and kept[:1] == said[:1] and sum(len(x.split()) for x in kept) >= 35 else ""
+    except Exception:
+        return ""
+
+
 # ---------------------------------------------------------------- sending without asking (the owner's rule, 2026-12-25)
+CHECKED = "Mel's draft, checked against your details"      # may go out unread (the owner's yes, 2026-12-26): see checked_answer
 MIN_RIGHT = 98                   # percent
-OWNERS = {"profile", "you", "remembered", "your standing answer", "consent", "you chose this before", "cover letter"}      # where an answer of the owner's comes from
+OWNERS = {"profile", "you", "remembered", "your standing answer", "consent", "you chose this before", "cover letter", CHECKED}      # where an answer of the owner's comes from
 SENT = DATA / "applications"     # what went out that way: private, stays on this machine
 
 
@@ -472,6 +540,8 @@ class Application:
             same = [g for g in forms.read(self.page) if self.box(g) == self.box(f)]
         except Exception:
             return bad
+        if not same and f["kind"] == "file" and isinstance(value, list) and all(Path(v).name in self.text() for v in value):
+            return ""                                             # the box is gone and the page shows the file: it's attached (Stanford)
         if len(same) != 1:
             return bad
         g = same[0]
@@ -560,6 +630,7 @@ class Application:
     def fill_page(self) -> None:
         F, asks, tried = facts.facts(), [], set()
         self.placed.clear()
+        forms.no_cookies(self.page)                              # a notice over the boxes: declined, never accepted
         fields = forms.read(self.page)
         up = [f for f in fields if f["kind"] == "file" and facts.key_of(f) == "resume" and not f["value"]]
         if not up and len(files := [f for f in fields if f["kind"] == "file"]) == 1 and facts.key_of(files[0]) == "file" and files[0]["required"]:
@@ -666,6 +737,10 @@ class Application:
             return
         if a is None and f["kind"] in ("text", "textarea") and not f["required"] and not facts.norm(f["label"]):
             return
+        if a is None and not f["value"] and is_essay(f):
+            self.show("Mel is writing an answer and checking it against your details", picture=False)
+            if (text := checked_answer(facts.norm(f["label"])[:500], self.plan, self.posting, f["max"])) and not self.put(f, text, CHECKED):
+                return
         asks.append((f, "only you can answer this" if a is facts.ASK else ""))
 
     def add_blocks(self, F: dict) -> None:
@@ -837,6 +912,9 @@ class Application:
                 self.show("Spirit: applying as a guest")
                 return self.go(b)
             return self.person(f"{h} needs an account, and no job-site login is saved (Settings → Job-site login)")
+        if self.prepare and not accounts.allowed(url) and accounts.standing(url):
+            accounts.allow(url)
+            ui.say(f"{self.plan.company} takes applications on {h}. You said your job-site login may be used on SAP's sites, so I'm using it there.")
         if not accounts.allowed(url):
             if ui.is_alone():
                 raise Stop(f"it needs an account on {h}, and you haven't said yet that your job-site login may be used there")

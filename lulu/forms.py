@@ -205,6 +205,8 @@ SCAN_JS = r"""
         { value: [...(el.files || [])].map(f => f.name).join(', '), accept: el.accept || '' }); continue;
     }
     const inner = el.querySelector?.('input[role=combobox],input[aria-autocomplete]'); if (inner) continue;
+    // TomSelect / Selectize (Waymo): the real <select> is squeezed to a dot and a search box stands in for it. One question, not two.
+    if (el.tagName === 'SELECT' && /\b(tomselected|selectized|ts-hidden-accessible)\b/.test(el.className) && [...(el.parentElement?.querySelectorAll('.ts-wrapper input,.selectize-control input') || [])].some(shown)) continue;
     if (!shown(el) || el.readOnly && !el.hasAttribute('aria-haspopup') && el.getAttribute('role') !== 'combobox') continue;
     if (/^(g-|h-)?captcha|recaptcha/i.test(el.name || el.id)) continue;
     if (el.closest('header,nav,[role=banner],[role=navigation]')) continue;     // the site's menus (Workday's Settings), not the form
@@ -217,6 +219,11 @@ SCAN_JS = r"""
     if (/^\s*(select one|choose one|select|please select|choose)\b/i.test(label)) {     // "Select One Required": the question is the box's legend
       const lg = el.closest('fieldset')?.querySelector('legend'), q = clean(lg?.innerText || '');
       if (q) label = q + (/\brequired\b/i.test(label) && !/\*\s*$/.test(q) ? '*' : '');
+    }
+    const mmyy = /^\s*(mm|yyyy)\s*$/i.exec(el.getAttribute('placeholder') || '');      // a month box and a year box under one "Start date" (Waymo)
+    if (mmyy && el.tagName === 'INPUT' && !/\b(month|year)\b/i.test(label)) {
+      const end = /\b(start|from|begin)/i.test(label) ? 'Start date' : /\b(end|to|until|graduat)/i.test(label) ? 'End date' : { start: 'Start date', end: 'End date' }[range(el)];
+      label = (end || label.replace(/[*✱\s]+$|\s*\(required\)\s*$/i, '')) + (/^mm$/i.test(mmyy[1]) ? ' month' : ' year') + (/[*✱]|\(required\)/i.test(label) ? '*' : '');
     }
     if (type === 'select') {
       push([el], 'select', label, { options: [...el.options].filter(o => o.value !== '' && !/^(select|choose|please select|--)/i.test(clean(o.text))).map(o => clean(o.text)).filter(Boolean).slice(0, 400),
@@ -232,7 +239,7 @@ SCAN_JS = r"""
       const chip = () => { const home = el.parentElement?.querySelectorAll('input:not([type=hidden]),select,textarea').length === 1 ? el.parentElement : null;
         const c = home && [...home.querySelectorAll('[data-automation-id=selectedItemList],[class*=chip],[class*=token],[class*=selected-item],[class*=selectedItem]')].find(e => !e.contains(el) && !e.closest('[role=listbox],[role=option],label') && shown(e) && clean(e.innerText));
         return c ? clean(c.innerText).replace(/\s*[×✕✖]\s*$/, '') : ''; };
-      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) || pill || chip() || '' : clean(el.innerText);
+      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) || pill || chip() || clean(el.closest('.ts-wrapper,.selectize-control')?.querySelector('.item')?.innerText) || '' : clean(el.innerText);
       if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
       push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
     }
@@ -315,7 +322,7 @@ def picked(f: dict) -> dict:
 
 
 _JOB = re.compile(r"^(job|position) ?title|^title$", re.I)
-_SCHOOL = re.compile(r"^(school|university|college|institution)\b", re.I)
+_SCHOOL = re.compile(r"^(start typing your )?(school|university|college|institution)\b", re.I)
 
 
 def blocks(fields: list[dict]) -> list[dict]:
@@ -353,7 +360,30 @@ def shorten(text: str, most: int) -> str:
     return cut[:cut.rstrip().rfind(" ")].rstrip(" ,;:-") if " " in cut else cut
 
 
+COOKIES_JS = r"""() => {                                          // a cookie notice lying over the page: "no" to all but the necessary ones, never yes
+  const no = /^(decline|reject|refuse|deny|disagree|i disagree|i decline|(use |allow |accept )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)( all| all cookies| cookies| optional cookies| non-essential( cookies)?)?$/i;
+  for (const b of document.querySelectorAll('button,[role=button]')) {
+    if (!b.getClientRects().length || !no.test((b.innerText || '').replace(/\s+/g, ' ').trim())) continue;
+    for (let p = b.parentElement, k = 0; p && p !== document.body && k < 7; p = p.parentElement, k++) {
+      if (p.querySelector('input:not([type=checkbox]):not([type=hidden]),select,textarea')) break;      // part of a form: not a notice
+      if (/\bcookies?\b/i.test(p.innerText || '')) { b.click(); return true; }
+    }
+  }
+  return false; }"""
+
+
+def no_cookies(page) -> bool:
+    try:
+        if page.main_frame.evaluate(COOKIES_JS):
+            page.wait_for_timeout(600)
+            return True
+    except Exception:                                        # a page on its way out
+        pass
+    return False
+
+
 def press(page, button: dict) -> None:
+    no_cookies(page)                                         # Workable's covers the whole page (Evolv, 2026-12-26)
     loc = page.frames[button["frame"]].locator(f'[data-lulu-btn="{button["id"]}"]')
     if button.get("does") != "add":                          # anything that moves on or sends gets one plain click, nothing cleverer
         loc.click(timeout=8000)
@@ -501,7 +531,7 @@ def fill(page, f: dict, value, choose) -> str:
     kind, val = f["kind"], value if isinstance(value, str) else ""
     try:
         if kind == "file":
-            _loc(page, f).set_input_files([str(v) for v in (value if isinstance(value, list) else [value])])
+            _loc(page, f).set_input_files([str(v) for v in (value if isinstance(value, list) else [value])], timeout=8000)
             return ""
         if kind == "check":
             loc, want = _loc(page, f), val.lower() in ("yes", "true", "agree")
@@ -618,6 +648,35 @@ def _click(page, loc) -> None:
             loc.dispatch_event("click")
 
 
+def _by_keys(page, f: dict, loc, text: str) -> bool:
+    """The click didn't take (a long list that redraws as it scrolls): search for its first words and choose it with
+    the arrow keys. True only when the page then shows it; otherwise the box is left empty again."""
+    try:
+        loc.click(timeout=1500)
+        loc.fill("", timeout=1500)
+        loc.press_sequentially(text.split(",")[0], delay=30)
+        page.wait_for_timeout(900)
+        opts = [t for t, _ in _wait_options(page, f, 3)]
+        if text not in opts or opts.count(text) > 1 or opts.index(text) > 30:
+            loc.fill("", timeout=1500)
+            return False
+        for n in range(opts.index(text) + 1):
+            loc.press("ArrowDown", timeout=1500)
+        loc.press("Enter", timeout=1500)
+        page.wait_for_timeout(700)
+        now = next((x["value"] for x in read(page) if x["id"] == f["id"]), "")
+        if now and _bare(now) != _bare(text.split(",")[0]) and (_bare(now)[:12] in _bare(text) or _bare(text)[:12] in _bare(now)):
+            return True
+        if now and not _options_open(page, f) and _bare(now) in _bare(text) and "," in text:      # the list closed and the box keeps the first part (a ZIP code)
+            loc.blur()
+            page.wait_for_timeout(400)
+            return bool(next((x["value"] for x in read(page) if x["id"] == f["id"]), ""))
+        loc.fill("", timeout=1500)
+    except Exception:
+        pass
+    return False
+
+
 def _fill_combo(page, f: dict, val: str, choose) -> str:
     loc = _loc(page, f)
     stale = [t for t, _ in _options_open(page, f)]          # another field's list left open: not this one's
@@ -634,7 +693,7 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
             opts = _wait_options(page, f, 1.2, unlike=before)
             if not opts:                                        # Workday searches when Enter is pressed
                 loc.press("Enter")
-                opts = _wait_options(page, f, 0.6 if offered else 5.0, unlike=before)
+                opts = _wait_options(page, f, 5.0 if not offered else 3.0 if q == val else 0.6, unlike=before)      # a list that searches on the server is slow the first time (First Solar)
                 now = next((x for x in read(page) if x["id"] == f["id"]), None) if not opts else None
                 if now and now["value"] and choose(val, [now["value"]]) is not None and _bare(loc.input_value()) != _bare(q):
                     return ""                                   # one result: Workday chose it on Enter (not just our own typing still in the box)
@@ -675,6 +734,6 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
         if not now or now["value"] and _bare(now["value"])[:12] in _bare(text) or _bare(text)[:12] in _bare(now["value"]):
             return ""
         if time.time() > end:
-            return f"the list closed without choosing '{text}'"
+            return "" if f.get("typing") and _by_keys(page, f, loc, text) else f"the list closed without choosing '{text}'"
         page.wait_for_timeout(150)
 # Cups_Y1106

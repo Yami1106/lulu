@@ -238,10 +238,10 @@ def facts() -> dict:
             "linkedin": re.sub(r"^(https?://)?(www\.)?linkedin\.com", "https://www.linkedin.com", links.get("linkedin") or "") or None, "github": links.get("github"), "portfolio": links.get("portfolio"), "website": links.get("portfolio"),
             "authorized": yn(wa.get("authorized_to_work_in_us")), "sponsor": yn(wa.get("requires_sponsorship_now_or_future")),
             "visa_type": wa.get("us_visa"), "citizenship": me.get("citizenship"), "citizen": "No" if me.get("citizenship") and "United States" not in str(me["citizenship"]) else "",
-            "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")),
+            "clearance": "No" if yn(wa.get("us_person_itar_ear")) == "No" else "", "export_person": yn(wa.get("us_person_itar_ear")), "homes": _homes(me),
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
             "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "latino": eeo.get("hispanic_latino"), "age18": "Yes" if edu else "",
-            "declarations": p.get("declarations") or {}, "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
+            "declarations": p.get("declarations") or {}, "told": p.get("standing_answers") or [], "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
             "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "skills_more": store.more_skills(), "referred": "No", "marketing": "No", "sms": None}
 
 
@@ -420,13 +420,71 @@ def still_there(f: dict, F: dict) -> bool:
     return bool(job) and job["end"] == "Present"
 
 
+COUNTRIES = r"afghanistan|belarus|burma|myanmar|china|crimea|cuba|donetsk|iran|iraq|lebanon|libya|luhansk|north korea|pakistan|russian? ?(federation)?|sudan|syria|ukraine|venezuela|yemen|zimbabwe"
+_US_STATUS = re.compile(r"u\.?s\.? citizen|united states citizen|citizen of the (u\.?s|united states)", re.I)
+
+
+def _homes(me: dict) -> list[str]:
+    """The countries the owner's saved details tie them to: citizenship and both addresses."""
+    out = [str(me.get("citizenship") or "")]
+    for k in ("current_address", "permanent_address"):
+        a = me.get(k)
+        out.append(str(a.get("country") or "") if isinstance(a, dict) else str(a or "").split(",")[-1])
+    return [norm(x).lower().strip(" .") for x in out]
+
+
+def _told(f: dict, F: dict, k: str):
+    """profile.yaml `standing_answers`: [{questions: [...], answer: ...}], the owner's own answers to questions that come back
+    on many forms. Used only for the same question (every word, capitals and punctuation aside), and only when the
+    form offers that answer. Agreements, signatures and criminal-record questions aren't answered from here."""
+    if k in ("consent", "signature", "never", "code", "blank_box", "marketing") or f["kind"] in ("file", "check", "password"):
+        return None
+    plain = lambda s: " ".join(re.findall(r"[a-z0-9]+", norm(str(s)).lower()))
+    lab = plain(f["label"])
+    hit = next((x for x in F.get("told") or [] if isinstance(x, dict) and x.get("answer") not in (None, "") and lab and lab in [plain(q) for q in x.get("questions") or []]), None)
+    if not hit:
+        return None
+    v = {True: "Yes", False: "No"}.get(hit["answer"], hit["answer"]) if isinstance(hit["answer"], bool) else hit["answer"]
+    opts = f.get("options") or []
+    if isinstance(v, list):
+        picks = [opts[i] for x in v if (i := choose(str(x), opts)) is not None]
+        return picks if f["kind"] == "checks" and picks and len(picks) == len(v) else None
+    if opts:
+        return opts[i] if (i := choose(str(v), opts)) is not None else None
+    return str(v)
+
+
+def _status(f: dict, F: dict) -> str:
+    """Plain facts about citizenship that need no signature: "Are you a U.S. citizen, permanent resident, refugee or
+    asylee?" and "Are you a citizen or resident of Cuba, Iran, ...?". "" = not this, or not sure. Statements to
+    acknowledge or sign, licences and "when did you obtain it" stay with the owner."""
+    lab = " ".join(norm(f["label"]).split())
+    if not f.get("options") or not re.match(r"(are|do) you\b", lab, re.I) or len(lab) > 420 or lab.count("?") > 1 \
+            or re.search(r"\b(licen[cs]e|certif|acknowledg|agree|understand|not|except|other than|unless|sponsor|obtain|ever|dual)\b", lab, re.I):
+        return ""
+    if _US_STATUS.search(lab) and re.search(r"permanent resident|green card", lab, re.I) and re.search(r"refugee|asyl", lab, re.I):
+        return "No" if F.get("export_person") == "No" else ""        # exactly what a U.S. person is
+    m = re.match(r"are you (currently )?an? [\w ,/]*\b(citizen|national|resident)\b[\w ,/]* of (?P<where>.+)$", lab, re.I)
+    if not m:
+        return ""
+    where, homes = m["where"], F.get("homes") or []
+    left = re.sub(rf"\b({COUNTRIES})\b|\b(any of|the|following|countries|region|regions|of|or|and|in|so-called|people'?s republic|republic)\b|[^\w]", " ", where, flags=re.I)
+    if left.strip() or not re.search(COUNTRIES, where, re.I) or len(homes) != 3 or not all(homes):
+        return ""                                            # a country this doesn't know, or a fact that isn't saved
+    if re.search(rf"\b{re.escape(homes[0])}\b", where, re.I):
+        return "Yes"
+    if any(re.search(rf"\b{re.escape(h)}\b", where, re.I) for h in homes[1:]):
+        return ""                                            # lives or lived there: the owner says which status
+    return "No"
+
+
 def _repeated(f: dict, F: dict) -> object | None:
     """Fields inside a "Work experience" or "Education" block."""
     sec, lab = (f.get("section") or "").lower(), norm(f["label"]).lower()
     job = _entry(f, F["history"]) if re.search(r"experience|employment|work history", sec) else None
     edu = _entry(f, F["education"]) if re.search(r"education|school|academic", sec) else None
     b = f.get("block")
-    if not (job or edu) and b and re.fullmatch(r"(month|year|from|to|start date|end date)", lab):   # by the box above it
+    if not (job or edu) and b and re.fullmatch(r"(month|year|from|to|(start|end) date( (month|year))?)", lab):   # by the box above it
         items = F.get(b[0]) or []
         e = items[b[1]] if 0 <= b[1] < len(items) else None
         job, edu = (e, None) if b[0] == "history" else (None, e)
@@ -478,6 +536,10 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         from . import declare
         if (v := declare.say(f, F, D)) and (put := declare.pick(v, f)):
             return Answer(put, "your standing answer", k)
+    if (v := _told(f, F, k)) is not None:                    # the owner answered this very question once for all jobs
+        return Answer(v, "your standing answer", k)
+    if (v := _status(f, F)):                             # citizenship, from the saved facts (the owner's yes, 2026-12-26)
+        return give(v)
     if k == "blank_box":                                 # it says to leave it empty: a person would
         return SKIP
     if k in ("start_date", "grad_date", "end_date", "") and (v := _repeated(f, F)) is not None:
@@ -645,6 +707,8 @@ def same_answer(value, have: str) -> bool:
     dv, dh = re.sub(r"\D", "", v), re.sub(r"\D", "", h)
     if len(dv) >= 10 and len(dh) >= 10 and dv[-10:] == dh[-10:] and not re.search(r"[a-z]", v + h, re.I):
         return True                                          # (508) 502-8692 = 5085028692
+    if "," in v and "," in h and same_place(v, [h]) is not None:
+        return True                                          # "Boston, MA, USA": the same city, state and country (the owner's yes, 2026-12-26)
     code = re.compile(r"\(\s*\+?\s*(\d{1,4})\s*\)|^\+(\d{1,4})$")
     a, b = code.search(v.strip()), code.search(h.strip())
     return bool(a and b and (a.group(1) or a.group(2)) == (b.group(1) or b.group(2)))

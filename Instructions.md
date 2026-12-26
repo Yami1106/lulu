@@ -19,6 +19,59 @@ needs a private fact, answer "I'll put it in the profile".
 
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
+### 2026-12-26: what Lulu needs so that more applications go out by themselves (open)
+**Why.** On the first real list of 58 jobs, uploading and pressing Submit worked, but many forms stopped on a question whose answer isn't
+saved anywhere. Each answer given once here saves a stop on every later form. **Nothing private goes in this file, in a commit message
+or in git as it is** (the repository is public): the answers go in `data/profile.yaml` and travel only in the encrypted vault.
+
+**Part 1: with the owner there (about 20 minutes)**
+1. `git pull`. Read "Keeping another machine in step" and the rules in context.md. Run `python -m tests.test_permissions`: it must pass.
+2. **Standing answers.** Ask the owner each question below and write their own answer; never guess one from files. No answer: leave it out.
+   Put them in `data/profile.yaml` like this (made-up example). Lulu uses an answer only when the form asks the same question word for word,
+   so list the wordings a form may use, the ones below included:
+   ```yaml
+   standing_answers:
+     - questions: ["Are you willing to work onsite?", "Are you able to work onsite?", "Are you willing to work in the office?"]
+       answer: "Yes"
+     - questions: ["Please select the areas in which you have prior hands-on experience"]
+       answer: ["Mapping", "Control"]      # a list for "select all that apply"
+   ```
+   - Are you willing to work onsite? And five days a week in the office?
+   - Current company, and current job title. If there is none now: what should the box say?
+   - County (of the current address).
+   - Will you be in your final undergraduate year in the coming academic year?
+   - Do you require work authorization? If yes, what kind? (the choices are usually CPT, OPT, J-1, Other, Not applicable)
+   - Would you require an export license? If the owner isn't sure, leave it out: it stays theirs.
+   - Which countries are you a citizen or permanent resident of, and since when?
+   - Are you proficient with these ML frameworks: PyTorch, TensorFlow, both?
+   - Which areas have you worked in: perception, mapping, autolabeling, behavior, prediction, motion planning, control? Which interest you most?
+   - Discipline, when a list has no "Robotics Engineering": which of Engineering, Computer Science, Mechanical Engineering, Electrical
+     Engineering or Other is right?
+   Agreements, signatures and criminal-record questions are never answered from this list; don't add them.
+3. **Stories in the owner's own words.** Lulu may send a written answer unread only when every sentence is backed by saved facts, so more
+   true facts mean better answers. Ask the owner to tell each of these in 3 to 6 sentences and write down what they say, with real names,
+   numbers and results. Correct spelling only; add nothing. Each is one entry under `stories:` in the profile (at most 8, about 600 characters each):
+   the project they are proudest of; the most impressive thing they built; a hard bug or failure and how they solved it; working in a team;
+   something interesting about them outside work; why robotics; how they use AI tools or agents when they program; a project with a real
+   camera or sensor on hardware. **Leave out the protected work** (rule 2 in context.md): if a story touches it, ask for another one.
+4. `.\lulu.cmd check`, then `.\lulu.cmd vault push` (the owner types the passphrase themselves; never ask for it in the chat). `git status`
+   must show only files in `vault/`. Commit those and push. The server takes them in by itself.
+
+**Part 2: more practice forms (the agent alone, any time)**
+Lulu practises each night on made-up copies of application sites (`lulu/sitegen.py`), but has no copy of these: **ADP** (Hendrickson, Valley),
+**Paycor** (Atlas Oil), **IBM's careers site**, **SAP SuccessFactors sign-in and account pages**, and **careers pages that embed Greenhouse** (Waymo).
+1. For each, open one public, blank form in a browser and look at how it is built: the kinds of boxes, dropdowns, date boxes, "add another",
+   upload, error messages, page order. **Fill in nothing, create no account, send nothing**, and stop at any sign-in or CAPTCHA.
+2. Write a made-up copy as a new family in `lulu/sitegen.py`, in the way the others are written: same structure and quirks, but your own
+   text, no company names, logos or copied pages. Never copy a CAPTCHA or a check for robots.
+3. `python -m tests.test_sites` runs her on the copies. If she fails on one, fix the cause in general (never a rule for one company), and
+   never change `Application.review`, `CHECKED`, `accounts.STANDING` or the crew's `BANNED` list: those are the owner's decisions.
+4. One commit per family, only with all tests passing. `git pull --rebase` before each push: the server's agent works on the same files.
+
+**Not needed:** anything that keeps the laptop on, a helper model, downloads, or the job-site login.
+
+**Result:** not run yet
+
 ### 2026-12-25: send the server what it still needs (done 2026-12-25)
 The owner asked for this list, and has everything on this laptop. **Nothing private goes in this file, in a commit message or in git
 as it is**: the repository is public. Private facts and files travel only in the encrypted vault (`vault/`) or are typed into Lulu's app.

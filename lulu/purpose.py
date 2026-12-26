@@ -93,6 +93,7 @@ def owner_facts() -> str:
         if p.get("research_interests"):
             out.append("Research interests: " + " ".join(str(p["research_interests"]).split()))
         out += ["Publication: " + re.sub(r"\s*\([^)]*to add[^)]*\)", "", str(x)) for x in p.get("publications") or []]
+        out += ["In the owner's words: " + " ".join(str(x).split()) for x in (p.get("stories") or [])[:8]]
     except Exception:
         pass
     try:
@@ -103,7 +104,7 @@ def owner_facts() -> str:
         out += [l for l in lines if len(l.split()) >= 4][:12]
     except Exception:
         pass
-    return "\n".join("- " + (l if len(l) <= 260 else l[:260].rsplit(" ", 1)[0]) for l in out if l and not confidential.is_confidential(l))[:2600]
+    return "\n".join("- " + (l if len(l) <= (n := 700 if l.startswith("In the owner's words") else 260) else l[:n].rsplit(" ", 1)[0]) for l in out if l and not confidential.is_confidential(l))[:6500]
 
 
 def plan(b: Brief, name: str) -> str:

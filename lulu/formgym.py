@@ -149,6 +149,7 @@ def _fill_chunk(args) -> list[dict]:
                 form = formgen.Form(seed)
                 try:
                     page.set_content(form.page(), wait_until="domcontentloaded", timeout=8000)
+                    forms.no_cookies(page)
                     page.wait_for_timeout(5)
                     trouble = {}
                     for f in forms.read(page):
@@ -218,6 +219,7 @@ def _drill_chunk(args) -> list[dict]:
                 form = surprise.Form(seed) if part == "unseen" else formgen.Form(seed, part=part)
                 try:
                     page.set_content(form.page(), wait_until="domcontentloaded", timeout=8000)
+                    forms.no_cookies(page)
                     page.wait_for_timeout(5)
                     read = forms.read(page)
                     where: dict = {}

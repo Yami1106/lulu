@@ -1,0 +1,111 @@
+"""The four things the owner allowed once for all on 2026-12-26, and how far each one goes. Made-up people only.
+
+    python -m tests.test_permissions
+"""
+from types import SimpleNamespace as N
+from unittest import mock
+
+from playwright.sync_api import sync_playwright
+
+from lulu import accounts, answers as A, apply, forms
+
+F = {"export_person": "No", "homes": ["freedonia", "united states", "freedonia"], "education": [], "history": []}
+
+
+def q(label, options=("Yes", "No"), kind="radio"):
+    return {"label": label, "options": list(options), "kind": kind}
+
+
+def citizenship():
+    """Facts are answered; anything to sign, any licence, any unknown country or missing fact is the owner's."""
+    no = ["Are you a national, citizen, or permanent resident of Cuba, Iran, North Korea, Sudan, Syria, or Crimea (region of Ukraine)?", "Are you a citizen of Cuba, Iran or Syria?",
+          "Are you one of the following: U.S. Citizen or National. U.S. Lawful Permanent Resident. Person granted Refugee status. Person granted Asylum in the United States"]
+    assert all(A._status(q(x), F) == "No" for x in no), [A._status(q(x), F) for x in no]
+    for x in ["Would you require an export license?", "Are you a citizen of Atlantis or Cuba?", "I certify that I am not a citizen of Cuba", "Are you not a citizen of Cuba?", "Have you ever been a citizen of Iran?",
+              "Are you a citizen of a country other than Cuba?", "Are you a U.S. citizen or permanent resident?", "Do you agree that you are not a resident of Iran?", "Are you a dual citizen of Iran and another country?"]:
+        assert A._status(q(x), F) == "", x
+    assert A._status(q(no[1]), {**F, "homes": ["freedonia", "", "freedonia"]}) == "" == A._status(q(no[1]), {**F, "homes": ["freedonia", "syria", "freedonia"]})
+    assert A._status(q(no[1]), {**F, "homes": ["cuba", "united states", "cuba"]}) == "Yes" and A._status(q(no[2]), {**F, "export_person": "Yes"}) == ""
+    assert A._status(q(no[1], (), "text"), F) == ""
+
+
+def told():
+    """Only the very same question, only an answer the form offers, and never an agreement or a signature."""
+    T = {**F, "told": [{"questions": ["Are you willing to work onsite?"], "answer": True}, {"questions": ["Areas you know"], "answer": ["Mapping", "Control"]}, {"questions": ["I agree to the terms"], "answer": "Yes"}]}
+    assert A._told(q("Are you willing to work on-site? *"), T, "onsite") is None and A._told(q("Are you willing to work onsite? *"), T, "onsite") == "Yes"
+    assert A._told(q("Are you willing to work onsite?", ("5 days", "3 days")), T, "onsite") is None and A._told(q("Are you willing to work onsite 5 days a week?"), T, "onsite") is None
+    assert A._told(q("Areas you know", ("Mapping", "Planning", "Control"), "checks"), T, "") == ["Mapping", "Control"] and A._told(q("Areas you know", ("Mapping",), "checks"), T, "") is None
+    assert A._told(q("I agree to the terms"), T, "consent") is None
+
+
+def place():
+    ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
+    bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
+    assert all(A.same_answer(*x) for x in ok) and not any(A.same_answer(*x) for x in bad[:3]), [A.same_answer(*x) for x in bad]
+
+
+def login():
+    yes = ["https://career8.successfactors.com/career?company=x", "https://career2.successfactors.eu/a", "https://career55.sapsf.eu/careers"]
+    no = ["http://career8.successfactors.com/", "https://successfactors.com.evil.example/", "https://evilsuccessfactors.com/", "https://acme.wd1.myworkdayjobs.com/", "https://career.sapsf.com/"]
+    assert all(map(accounts.standing, yes)) and not any(map(accounts.standing, no))
+    assert "if self.prepare and not accounts.allowed(url) and accounts.standing(url)" in open(apply.__file__, encoding="utf-8").read()      # only for a job on the owner's list
+
+
+def essay():
+    box = lambda label, kind="textarea": {"label": label, "kind": kind, "options": [], "name": "", "section": "", "help": "", "placeholder": "", "required": True, "auto": ""}
+    assert all(apply.is_essay(box(x)) for x in ["What interests you about this internship, and why Acme?", "Describe a project you are proud of.", "How are you currently using agents in your development workflows?"])
+    for x in ["Please explain any criminal convictions.", "Describe any conflicts of interest.", "Did you use AI to write this application? Explain.", "Describe your visa status", "What salary are you looking for?", "Please describe any accommodation you need",
+              "Export control: please list and explain your citizenships", "Middle name"]:
+        assert not apply.is_essay(box(x)), x
+    plan, good = N(role="Intern", company="Acme"), "I built a small robot in Python for a class, and I tested it with my friends every week. I would like to learn how Acme builds larger ones."
+    with mock.patch.object(apply, "draft_answer", return_value=good), mock.patch.object(apply, "_owner_text", return_value="Python robot"), mock.patch("lulu.purpose.owner_facts", return_value="Python robot"):
+        with mock.patch.object(apply, "proven", return_value=True):
+            assert apply.checked_answer("Why us?", plan, "Acme builds robots") == good and apply.checked_answer("Why us?", plan, "", 40) == ""
+        with mock.patch.object(apply, "proven", side_effect=[True, False]):
+            assert apply.checked_answer("Why us?", plan, "") == ""                       # one unsupported sentence: the owner reads it
+        with mock.patch.object(apply, "proven", side_effect=RuntimeError):
+            assert apply.checked_answer("Why us?", plan, "") == ""                       # the check couldn't run
+        long = good + " I also enjoy finding out why a robot fails and fixing it step by step until it works."
+        with mock.patch.object(apply, "draft_answer", return_value=long + " I flew to the moon."), mock.patch.object(apply, "proven", side_effect=[True, True, True, False]):
+            assert apply.checked_answer("Why us?", plan, "") == long                     # the unproven sentence never goes out
+    with mock.patch.object(apply, "draft_answer", return_value=good + " I won 7 prizes with Kubernetes."), mock.patch.object(apply, "_owner_text", return_value="Python robot"), \
+            mock.patch("lulu.purpose.owner_facts", return_value=""), mock.patch.object(apply, "proven", return_value=True):
+        assert "Kubernetes" not in apply.checked_answer("Why us?", plan, "")
+
+
+TOM = """<label for=d-ts>Degree (required)</label><div><select id=d class="tomselected ts-hidden-accessible" style="position:absolute;width:1px;height:1px;opacity:0"><option value="">Start typing<option>Master's Degree</select>
+<div class=ts-wrapper><div class=ts-c><input id=d-ts role=combobox placeholder="Start typing your degree"></div><div role=listbox id=l></div></div></div>
+<label for=s>Start date (required)</label><input id=s type=number placeholder=MM><input type=number placeholder=YYYY aria-label=YYYY>
+<script>const i=document.getElementById('d-ts');i.onclick=i.oninput=()=>{l.innerHTML='<div role=option>Master\\'s Degree</div>';l.firstChild.onclick=()=>{i.insertAdjacentHTML('beforebegin','<div class=item>Master\\'s Degree</div>');l.innerHTML='';i.value=''}}</script>"""
+
+
+def page():
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(TOM)
+        got = forms.read(pg)
+        assert [f["kind"] for f in got] == ["combo", "number", "number"] and got[1]["label"].startswith("Start date month"), got
+        assert forms.fill(pg, got[0], "Master's Degree", A.choose) == "" and forms.read(pg)[0]["value"] == "Master's Degree"
+        # a cookie notice over the page: declined, and a form's own "Decline" is left alone
+        pg.set_content("<button onclick=\"document.title='on'\">Apply now</button><div id=k style='position:fixed;inset:0'><p>We use cookies.</p><button onclick=\"document.title='bad'\">Accept all</button><button onclick='k.remove()'>Decline all</button></div>")
+        forms.press(pg, forms.buttons(pg)[0])
+        assert pg.title() == "on"
+        pg.set_content("<form><p>Our cookies policy</p><input name=a><button type=button onclick=\"document.title='bad'\">Decline</button></form>")
+        assert not forms.no_cookies(pg) and pg.title() != "bad"
+        # Stanford: the box went away because the resume is attached; a box that went away without it is still a failure
+        app = apply.Application.__new__(apply.Application)
+        app.page = pg
+        pg.set_content("<p>Ashley_Acme.pdf</p>")
+        f = {"id": "f0-9", "kind": "file", "frame": 0, "label": "Upload Resume", "section": "", "name": "", "value": "", "options": []}
+        with mock.patch.object(forms, "fill", return_value="TimeoutError"):
+            assert app.fill(f, ["/x/Ashley_Acme.pdf"]) == "" and app.fill(f, ["/x/Other.pdf"]) == "TimeoutError"
+        b.close()
+
+
+if __name__ == "__main__":
+    for t in (citizenship, told, place, login, essay, page):
+        t()
+        print("ok", t.__name__)
+    print("permissions: ok")
+# Cups_Y1106
