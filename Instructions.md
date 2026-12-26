@@ -78,7 +78,7 @@ Lulu practises each night on made-up copies of application sites (`lulu/sitegen.
   `forms.py`, so they are one commit. **Not made:** ADP and IBM. ADP's form opens only after accepting a privacy notice (or an email sign-in), IBM's only after signing in.
 - **Found, and important:** Enter in a slow search box could send a half-filled form without the owner's yes. Fixed (`forms._enter`). Server: update before the
   next real application, and look in today's log for one that was sent earlier than expected.
-- **For the owner to decide:** SAP also uses `career41.sapsf.com`, which `accounts.STANDING` leaves out on purpose, so she asks there each time. Not changed.
+- **For the owner to decide:** SAP also uses `career41.sapsf.com`, which `accounts.STANDING` leaves out on purpose, so she asks there each time. **Decided 2026-12-26: yes, same rules** (added on the server).
 
 ### 2026-12-25: send the server what it still needs (done 2026-12-25)
 The owner asked for this list, and has everything on this laptop. **Nothing private goes in this file, in a commit message or in git

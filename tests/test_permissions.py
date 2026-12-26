@@ -139,8 +139,8 @@ def place():
 
 
 def login():
-    yes = ["https://career8.successfactors.com/career?company=x", "https://career2.successfactors.eu/a", "https://career55.sapsf.eu/careers"]
-    no = ["http://career8.successfactors.com/", "https://successfactors.com.evil.example/", "https://evilsuccessfactors.com/", "https://acme.wd1.myworkdayjobs.com/", "https://career.sapsf.com/"]
+    yes = ["https://career8.successfactors.com/career?company=x", "https://career2.successfactors.eu/a", "https://career55.sapsf.eu/careers", "https://career41.sapsf.com/careers"]
+    no = ["http://career8.successfactors.com/", "https://successfactors.com.evil.example/", "https://evilsuccessfactors.com/", "https://acme.wd1.myworkdayjobs.com/", "https://sapsf.com.evil.example/", "http://career41.sapsf.com/"]
     assert all(map(accounts.standing, yes)) and not any(map(accounts.standing, no))
     assert "if self.prepare and not accounts.allowed(url) and accounts.standing(url)" in open(apply.__file__, encoding="utf-8").read()      # only for a job on the owner's list
 
