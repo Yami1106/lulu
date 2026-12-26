@@ -40,6 +40,22 @@ def done_saying(text: str) -> bool:
     return len(t) < 200 and "?" not in t and bool(_DONE.search(t))
 
 
+_CODE = re.compile(r"(verification|security|one-?time|confirmation|access) (code|pin)|passcode|\botp\b", re.I)
+
+
+def wants_code(ask: dict) -> str:
+    """The id of the box waiting for an emailed code, when that is all a question asks. The owner needs a minute to find the email."""
+    fs = [f for f in ask.get("fields") or [] if f.get("required") or _CODE.search(f.get("label") or "")]
+    return fs[0]["id"] if len(fs) == 1 and _CODE.search(fs[0].get("label") or "") else ""
+
+
+def code_in(text: str) -> str:
+    """"The code for ADP is 123456" or just "123456": the code itself, or "" when it isn't plain."""
+    t = text.strip()
+    hits = [w for w in re.findall(r"(?<![\w-])[A-Z0-9]{4,8}(?![\w-])", t) if re.search(r"\d", w)]
+    return hits[0] if len(hits) == 1 and "?" not in t and (t == hits[0] or re.search(r"\b(code|passcode|otp|pin)\b", t, re.I)) else ""
+
+
 def open_questions(events: list[dict]) -> list[dict]:
     """Questions Lulu is waiting on in this chat (ask events with no answer yet)."""
     answered = {e.get("id") for e in events if e.get("type") == "answered"}

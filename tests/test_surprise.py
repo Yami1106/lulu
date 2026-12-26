@@ -104,6 +104,21 @@ def title():
     assert (p.role, p.kind) == ("C++ Robotics Algorithm Developer Intern", "Internship")
 
 
+def code():
+    """A code by email: she gives the owner time to find it, and takes it from the chat."""
+    from lulu import aside
+    assert aside.code_in("You verification code for ADP is 123456") == aside.code_in("123456") == "123456" and not aside.code_in("I graduated in 2027") and not aside.code_in("is the code 1234?") and not aside.code_in("codes 1234 and 5678")
+    c = server.Conversation.__new__(server.Conversation)
+    c.stop, c.pending, c.events, c.cond, c.busy, c.save = threading.Event(), {}, [], threading.Condition(), True, lambda: None
+    c.emit = c.events.append
+    c.patience = {"first": 4, "then": .2, "missed": 1, "away": True}
+    box = {"kind": "form", "question": "Valley: 1 question for you", "fields": [{"id": "q0", "label": "Passcode", "required": True}]}
+    threading.Timer(1.5, lambda: c.side("the code for ADP is 123456")).start()
+    assert c.ask(box) == {"q0": "123456"} and not c.patience["away"]
+    c.patience["away"], t = True, time.time()
+    assert c.ask({**box, "fields": [{"id": "q0", "label": "Salary", "required": True}]}) == "no" and time.time() - t < 3
+
+
 def posting():
     """She waits for the job itself, not the chat box and footer that come first; open "until filled" is open."""
     assert not apply.CLOSED.search("We review resumes until the position is filled.") and apply.CLOSED.search("This position has been filled.") and apply.CLOSED.search("Sorry, the position is closed")
@@ -180,7 +195,7 @@ def oracle():
 
 
 if __name__ == "__main__":
-    for t in (words, street, page, posting, picky, definitions, menu, waiting, title, oracle):
+    for t in (words, street, page, posting, picky, definitions, menu, code, waiting, title, oracle):
         t()
         print("ok", t.__name__)
     print("surprise: ok")

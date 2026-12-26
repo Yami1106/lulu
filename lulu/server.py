@@ -228,7 +228,8 @@ class Conversation:
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
         p = getattr(self, "patience", None)
-        end = time.time() + (p["then"] if p["away"] else p["first"]) if p else None
+        from . import aside
+        end = time.time() + (p["then"] if p["away"] and not aside.wants_code(question) else p["first"]) if p else None      # a code has to reach their mail first
         while not slot["done"].is_set() and (tick or end):
             if tick:
                 if tick() is True:                 # the step is plainly done (a sign-in page went away)
@@ -295,6 +296,16 @@ class Conversation:
         self.emit({"type": "user", "text": text, "aside": True})
         self.save()
         asks = aside.open_questions(self.events)
+        if getattr(self, "patience", None):          # they're here after all: the next questions wait for them again
+            self.patience["away"] = False
+        code, want = aside.code_in(text), next((a for a in reversed(asks) if a.get("id") in self.pending and aside.wants_code(a)), None)
+        if code and want:
+            self.answer(want["id"], {aside.wants_code(want): code})
+            self.emit({"type": "info", "text": "Thanks, I'm putting that code in now."})
+            return
+        if code and getattr(self, "patience", None):
+            self.emit({"type": "info", "text": "That code came just after I'd moved on. I come back to that job at the end and ask for a new one then."})
+            return
         turn = next((a for a in reversed(asks) if a.get("kind") == "browser" and a.get("id") in self.pending), None)
         if turn and aside.done_saying(text):         # "I've logged in, go on": her browser step is done
             self.answer(turn["id"], "yes")
