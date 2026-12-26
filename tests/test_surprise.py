@@ -119,6 +119,28 @@ def code():
     assert c.ask({**box, "fields": [{"id": "q0", "label": "Salary", "required": True}]}) == "no" and time.time() - t < 3
 
 
+def twice():
+    """A job already applied to is not applied to again because its link has something on the end."""
+    rows = [{"Link": "https://jobs.ashbyhq.com/acme/12-ab", "Status": "Submitted 2026-11-25", "Notes": ""}, {"Link": "https://jobs.ashbyhq.com/acme/34-cd", "Status": "To apply", "Notes": ""}]
+    with mock.patch.object(apply.store, "tracker_rows", return_value=rows):
+        assert apply.run("https://jobs.ashbyhq.com/acme/12-ab/application?embed=true", prepare=True, title="Intern", company="Acme") == "Skipped Acme - Intern: you already applied to it on 2026-11-25"
+        assert not apply.applied_on("https://jobs.ashbyhq.com/acme/34-cd/application?embed=true")
+
+
+def receipt():
+    """Thanks written on the empty form is no receipt; only words that appear after Submit are."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.page = b.new_page()
+        app.page.set_content("<p>Thanks for your interest in applying to this role!</p><p id=x></p><button>Submit</button>")
+        was = app.receipts()
+        assert was and not app.receipts() - was
+        app.page.evaluate("x.textContent = 'Your application was successfully submitted.'")
+        assert app.receipts() - was
+        b.close()
+
+
 def posting():
     """She waits for the job itself, not the chat box and footer that come first; open "until filled" is open."""
     assert not apply.CLOSED.search("We review resumes until the position is filled.") and apply.CLOSED.search("This position has been filled.") and apply.CLOSED.search("Sorry, the position is closed")
@@ -200,7 +222,7 @@ def oracle():
 
 
 if __name__ == "__main__":
-    for t in (words, street, page, posting, picky, definitions, menu, code, waiting, title, oracle):
+    for t in (words, street, page, posting, picky, definitions, menu, code, receipt, twice, waiting, title, oracle):
         t()
         print("ok", t.__name__)
     print("surprise: ok")

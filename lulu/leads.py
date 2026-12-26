@@ -73,7 +73,7 @@ def started(terms: list[str]) -> bool:
 def _same(url: str) -> str:
     """One address for one posting: without tracking words, "/apply" or a changed board name."""
     u = urlparse(url)
-    keep = "&".join(p for p in u.query.split("&") if p and not re.match(r"(utm_|ref=|source=|src=|gh_src=|lever-source|iis=|iisn=)", p, re.I))
+    keep = "&".join(p for p in u.query.split("&") if p and not re.match(r"(utm_|ref=|source=|src=|gh_src=|lever-source|embed=|iis=|iisn=)", p, re.I))
     host = re.sub(r"^www\.|^job-boards\.|^boards\.", "", u.netloc.lower())
     return host + re.sub(r"/(apply|application)/?$", "", u.path.rstrip("/"), flags=re.I).lower() + ("?" + keep if keep else "")
 

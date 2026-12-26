@@ -1108,6 +1108,11 @@ class Application:
         (d / "answers.txt").write_text(f"{self.alone}\n\n{self.report()}\n", encoding="utf-8")
         (d / "form.jpg").write_bytes(base64.b64decode(picture.split(",", 1)[1]))
 
+    def receipts(self) -> set[str]:
+        """The lines that thank for, or confirm, an application. Only one that wasn't there before Submit is a receipt:
+        GrayMatter's empty form says "Thanks for your interest in applying to this role!" (2026-12-26)."""
+        return {" ".join(x.split()) for x in self.text()[:20000].splitlines() if DONE.search(x)}
+
     def submit(self, b: dict) -> str | None:
         """Ask, then press. Returns the outcome, or None if the page wants something fixed."""
         p = self.plan
@@ -1137,8 +1142,9 @@ class Application:
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
         if had and ui.can_show_browser():                         # after the yes: a solved CAPTCHA expires in two minutes
+            thanked = self.receipts()
             self.person("the form has a CAPTCHA, which only you can do. Solve it, leave the Submit button to Lulu")
-            if DONE.search(self.text()[:8000]) and not forms.read(self.page):
+            if self.receipts() - thanked and not forms.read(self.page):
                 return self.sent()                                # the owner pressed Submit after all
             if any(f["required"] and not f["value"] for f in forms.read(self.page)):
                 return None                                       # reloaded meanwhile: fill it again and ask again
@@ -1148,6 +1154,7 @@ class Application:
             if self.recheck():
                 raise Stop("the page keeps changing answers you approved, so Lac didn't press Submit")
         b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"] and not x["disabled"]), b)
+        thanked = self.receipts()
         before, sure = {self.name(f) for f in forms.read(self.page)}, False
         self.show("Lac is pressing Submit", picture=False)
         self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
@@ -1155,7 +1162,7 @@ class Application:
         for n in range(60):                                       # up to 15 s for the site to answer
             self.page.wait_for_timeout(250)
             try:
-                if DONE.search(self.text()[:8000]) and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                if self.receipts() - thanked and not any(f["required"] and not f["value"] for f in forms.read(self.page)):
                     doors.learned(b["text"], "submit")
                     return self.sent()
                 if not sure and (yes := self.sure_box(b)):        # "Submit your application? Yes / No": the owner has said yes
@@ -1354,6 +1361,13 @@ def run(url: str, answers: str = "", resume: str = "", prepare: bool = False, ti
         _ONE.release()
 
 
+def applied_on(url: str) -> str:
+    """The day the tracker says this very posting was applied to, or ""."""
+    from . import leads
+    k = leads._same(url)
+    return next((d for r in store.tracker_rows() if r.get("Link") and leads._same(posting_url(r["Link"])) == k and (d := store.tracker_dates(r)["Sent"])), "")
+
+
 def posting_url(url: str) -> str:
     """Workday: the job itself, not a page inside its application (that one is only a sign-in form)."""
     url = re.sub(r"(jobs\.(?:eu\.)?lever\.co/[^/?]+/[\w-]+)/apply/?(?=\?|$)", r"\1", url, flags=re.I)      # the form alone doesn't say what the job is, or whether they sponsor
@@ -1366,6 +1380,8 @@ def _run(url: str, answers: str, attached: str, prepare: bool = False, title: st
     from playwright.sync_api import sync_playwright
     from . import resume
     url = posting_url(url)
+    if prepare and (day := applied_on(url)):                     # from a list: nobody chose this one by hand
+        return f"Skipped {company or 'this job'} - {title or url}: you already applied to it on {day}"
     headless = not has_screen()
     try:
         own = resume.attached(attached)
