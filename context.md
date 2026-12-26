@@ -135,8 +135,8 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   points at no box, "I do not accept" cookies), and SuccessFactors' sign-in and new-account pages (terms behind a link: `Application.statement`). IBM has no copy: it asks
   to sign in before showing a form.
 - **ADP's way in** (2026-12-26, `sitegen._adpdoor`; the owner allowed accepting its notice to look): a privacy notice over the job page, then name, email and phone, with
-  buttons that are web components. The owner's standing yes covers SAP's sites only, so on ADP Lulu shows them the notice and asks, every time (`Application.privacy_notice`,
-  `forms.NOTICE_JS`; no yes = the application stops there). Only before anything is filled, and never for one that also mentions cookies, arbitration, marketing, texts, background checks or AI, and it is named under "You agree to". ADP then
+  buttons that are web components. The owner's standing yes covers plain notices on ADP too ("Accept on ADP too", 2026-12-26; `accounts.NOTICES`, the notice only, not
+  sign-ins or accounts there). On other sites Lulu shows them the notice and asks (`Application.privacy_notice`, `forms.NOTICE_JS`; no yes = the application stops there). Only before anything is filled, and never for one that also mentions cookies, arbitration, marketing, texts, background checks or AI, and it is named under "You agree to". ADP then
   checks the email or phone with a code, and its Continue button carries an invisible reCAPTCHA: neither is in the copy, and both stay the owner's if they show up.
   A phone box holding only "+1" counts as empty.
 - **Standing answers** can differ by kind of job (`answer: {internship: ..., full_time: ...}`), and an education entry's `major_also` lists, in order, the owner's
@@ -1107,7 +1107,7 @@ Serving and retraining are automatic (above). `compare.py` (the blind test) stil
    went out is kept in `data/applications/` and notified. Never loosen this without the owner. Switch: Settings → Sending applications.
    **Allowed once for all (owner, 2026-12-26), each with its own limit in code (`tests/test_permissions.py`):** (1) a written answer ("Why us?") goes out unread
    only when `apply.checked_answer` finds every sentence backed by the owner's facts or the posting (`scripts/claim_bench.py`: 16 of 16 false sentences caught; it must stay
-   at all of them); (2) the job-site login, new accounts included, on SAP's sites only (`accounts.STANDING`), for jobs on the owner's list, and a plain privacy notice there when the account is made ("plain ones only", `Application.statement`): anything that says more, or can't be read, is the owner's; (3) citizenship *facts*
+   at all of them); (2) the job-site login, new accounts included, on SAP's sites only (`accounts.STANDING`), for jobs on the owner's list, and a plain privacy notice there when the account is made ("plain ones only", `Application.statement`), and a plain privacy notice before the form on ADP (`accounts.NOTICES`): anything that says more, or can't be read, is the owner's; (3) citizenship *facts*
    (`answers._status`), never a statement to acknowledge or sign, nor a licence question; (4) the same city, state and country spelled differently is a match.
    **By herself, daily (owner, 2026-12-25: "Yes, once it passes"):** `lulu/daily_apply.py` starts up to 10 applications a day from the job links with no yes for the
    list, on the server only. Locked until `crew.second_look` notices 95% of wrong boxes on 100 made-up forms (`scripts/look_bench.py`), for exactly that wording and

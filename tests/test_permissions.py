@@ -108,6 +108,28 @@ def sap():
         b.close()
 
 
+def notices():
+    """ADP's plain privacy notice is accepted without asking; other sites', look-alikes', and one that says more are asked."""
+    page = "<div style='position:fixed;inset:0'><p>Please read our Privacy Policy.%s</p><button onclick=\"document.title='yes'\">Consent &amp; Continue</button><button>Decline &amp; Close</button></div>"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for url, more, asks in (("https://workforcenow.adp.com/x", "", False), ("https://careers.example.com/x", "", True), ("https://notadp.com/x", "", True), ("https://adp.com.example.net/x", "", True),
+                                ("http://workforcenow.adp.com/x", "", True), ("https://workforcenow.adp.com/x", " You release us from liability.", True)):
+            for yes in (True, False):
+                app, asked = apply.Application.__new__(apply.Application), []
+                app.page, app.agreed, app.show, app.settle, app.mark = b.new_page(), [], lambda *a, **k: None, lambda *a, **k: None, lambda: ""
+                app.page.route("**/*", lambda r: r.fulfill(body=page % more, content_type="text/html"))
+                app.page.goto(url)
+                with mock.patch.object(apply.ui, "confirm", lambda q, **k: asked.append(q) or yes):
+                    try:
+                        went = app.privacy_notice()
+                    except apply.Stop:
+                        went = False
+                assert bool(asked) == asks and went == (yes or not asks) == (app.page.title() == "yes") == bool(app.agreed), (url, more, yes)
+        b.close()
+    assert not apply.accounts.standing("https://workforcenow.adp.com/x"), "signing in on ADP is still asked"
+
+
 def covered():
     """A button something lies over doesn't end the application."""
     with sync_playwright() as p:
@@ -320,7 +342,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, popped, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")
