@@ -36,6 +36,16 @@ def told():
     assert A._told(q("Are you willing to work onsite?", ("5 days", "3 days")), T, "onsite") is None and A._told(q("Are you willing to work onsite 5 days a week?"), T, "onsite") is None
     assert A._told(q("Areas you know", ("Mapping", "Planning", "Control"), "checks"), T, "") == ["Mapping", "Control"] and A._told(q("Areas you know", ("Mapping",), "checks"), T, "") is None
     assert A._told(q("I agree to the terms"), T, "consent") is None
+    kind, box = {**F, "told": [{"questions": ["What kind of permit?"], "answer": {"internship": "CPT", "full_time": "OPT"}}]}, q("What kind of permit?", ("CPT", "OPT", "Other"))
+    assert [A._told(box, kind, "", r) for r in ("Robotics Intern Internship", "Robot Engineer Full-time", "PhD position", "")] == ["CPT", "OPT", None, None]
+
+
+def major():
+    """A list without the owner's subject: their own stand-ins, in their order, for that degree only."""
+    ms, bs = {"major": "Robot Making", "major_also": ["Mechatronics", "Computer Science"]}, {"major": "Physics"}
+    assert A._major(ms, ["Robot Making", "Mechatronics"]) == "Robot Making" and A._major(ms, ["Computer Science", "Mechatronics"]) == "Mechatronics"
+    assert A._major(ms, ["Computer Science", "History"]) == "Computer Science" and A._major(ms, ["History"]) == "Robot Making" == A._major(ms, [])
+    assert A._major(bs, ["Mechatronics"]) == "Physics"
 
 
 def place():
@@ -104,7 +114,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, place, login, essay, page):
+    for t in (citizenship, told, major, place, login, essay, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

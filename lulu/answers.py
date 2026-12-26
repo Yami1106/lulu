@@ -224,7 +224,7 @@ def facts() -> dict:
         deg = re.sub(r"\s*\([^)]*\)", "", str(e.get("degree") or ""))
         m = re.match(r"(Ph\.?D\.?|M\.?\s?S\.?|M\.?Eng|B\.?\s?Tech\.?|B\.?\s?S\.?|B\.?E\.?|M\.?A\.?|B\.?A\.?)\s*(?:in\s+)?(.*)", deg)
         lvl = m.group(1).replace(".", "").replace(" ", "").lower() if m else ""
-        edu.append({"school": re.sub(r"\s*\([^)]*\)", "", str(e.get("school") or "")), "degree": deg, "gpa": g, "major": m.group(2) if m else deg,
+        edu.append({"school": re.sub(r"\s*\([^)]*\)", "", str(e.get("school") or "")), "degree": deg, "gpa": g, "major": m.group(2) if m else deg, "major_also": [str(x) for x in e.get("major_also") or []],
                     "level": "PhD" if lvl == "phd" else "Master's" if lvl[:1] == "m" else "Bachelor's" if lvl[:1] == "b" else deg,
                     "start": str(e.get("start") or ""), "end": re.sub(r"\s*\(.*", "", str(e.get("end") or "")), "current": "expected" in str(e.get("end"))})
     yn = lambda s: "Yes" if str(s).strip().lower().startswith(("yes", "true")) else "No" if str(s).strip().lower().startswith(("no", "false")) else ""
@@ -433,10 +433,16 @@ def _homes(me: dict) -> list[str]:
     return [norm(x).lower().strip(" .") for x in out]
 
 
-def _told(f: dict, F: dict, k: str):
+def _major(e: dict, opts: list[str]) -> str:
+    """This degree's subject, or the first of the owner's own stand-ins (`major_also` in its education entry) a list offers."""
+    return next((x for x in [e["major"], *(e.get("major_also") or [])] if opts and choose(x, opts) is not None), e["major"])
+
+
+def _told(f: dict, F: dict, k: str, role: str = ""):
     """profile.yaml `standing_answers`: [{questions: [...], answer: ...}], the owner's own answers to questions that come back
     on many forms. Used only for the same question (every word, capitals and punctuation aside), and only when the
-    form offers that answer. Agreements, signatures and criminal-record questions aren't answered from here."""
+    form offers that answer. An answer may differ by kind of job: {internship: ..., full_time: ...}; a job that is
+    clearly neither gets none. Agreements, signatures and criminal-record questions aren't answered from here."""
     if k in ("consent", "signature", "never", "code", "blank_box", "marketing") or f["kind"] in ("file", "check", "password"):
         return None
     plain = lambda s: " ".join(re.findall(r"[a-z0-9]+", norm(str(s)).lower()))
@@ -444,7 +450,12 @@ def _told(f: dict, F: dict, k: str):
     hit = next((x for x in F.get("told") or [] if isinstance(x, dict) and x.get("answer") not in (None, "") and lab and lab in [plain(q) for q in x.get("questions") or []]), None)
     if not hit:
         return None
-    v = {True: "Yes", False: "No"}.get(hit["answer"], hit["answer"]) if isinstance(hit["answer"], bool) else hit["answer"]
+    v = hit["answer"]
+    if isinstance(v, dict):
+        v = v.get("internship") if _INTERN.search(role) else v.get("full_time") if re.search(r"full.?time", role, re.I) and not _ACADEMIC.search(role) else None
+        if v in (None, ""):
+            return None
+    v = {True: "Yes", False: "No"}[v] if isinstance(v, bool) else v
     opts = f.get("options") or []
     if isinstance(v, list):
         picks = [opts[i] for x in v if (i := choose(str(x), opts)) is not None]
@@ -536,7 +547,7 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         from . import declare
         if (v := declare.say(f, F, D)) and (put := declare.pick(v, f)):
             return Answer(put, "your standing answer", k)
-    if (v := _told(f, F, k)) is not None:                    # the owner answered this very question once for all jobs
+    if (v := _told(f, F, k, ctx.get("role", ""))) is not None:                    # the owner answered this very question once for all jobs
         return Answer(v, "your standing answer", k)
     if (v := _status(f, F)):                             # citizenship, from the saved facts (the owner's yes, 2026-12-26)
         return give(v)
@@ -582,7 +593,7 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
             return give(as_date(e["end"], f))
         if k == "degree":
             return give(e["level"] if opts or kind == "combo" or re.search(r"\b(level|type)\b", lab, re.I) else e["degree"])
-        return give(e[k])
+        return give(_major(e, opts) if k == "major" else e[k])
     if k == "grad_year":
         return give(re.sub(r"\D+", "", edu[0]["end"])) if edu else ASK
     if k == "gre":
