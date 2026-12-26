@@ -95,7 +95,11 @@ def test_honest():
 
 def test_knockouts():
     for text, n in [("We are unable to sponsor visas for this role.", 1), ("Must be authorized to work without the need for sponsorship.", 1), ("We sponsor visas.", 0), ("Visa sponsorship is available.", 0), ("Sponsorship is not available", 1),
-                    ("5+ years of professional experience", 1), ("0-2 years of experience", 0), ("1+ years of experience in C++", 0), ("Currently pursuing a PhD in Robotics", 1), ("Currently pursuing a PhD or MS", 0), ("Pursuing an MS or PhD", 0)]:
+                    ("5+ years of professional experience", 1), ("0-2 years of experience", 0), ("1+ years of experience in C++", 0), ("Currently pursuing a PhD in Robotics", 1), ("Currently pursuing a PhD or MS", 0), ("Pursuing an MS or PhD", 0),
+                    # wordings real postings used on 2026-12-26: three good jobs would have been skipped, and three PhD ones weren't
+                    ("Currently pursuing a Ph.D. or M.S. in Robotics", 0), ("Preferred Qualifications\n\nCurrently enrolled in a Doctorate degree program", 0), ("A group with 90 years' experience in medicine", 0),
+                    ("If you do not require work authorization sponsorship please select Not Applicable", 0), ("You can choose not to accept, or opt out of cookies", 0),
+                    ("Research Scientist Intern, Robotics (PhD)\nMenlo Park", 1), ("Currently has or is in the process of obtaining a Ph.D. degree in Robotics", 1), ("Currently pursuing a PhD in Vision Science, Psychology", 1)]:
         assert len(T.knockouts(text, ME)) == n, (text, T.knockouts(text, ME))
     assert not T.knockouts("We are unable to sponsor visas.", {**ME, "work_authorization": {"requires_sponsorship_now_or_future": "No"}})
     print("knockouts ok: visa, years and degree are said first")

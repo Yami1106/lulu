@@ -64,13 +64,16 @@ def knockouts(posting: str, profile: dict | None = None) -> list[str]:
     p = profile or store.profile()
     wa, degree = p.get("work_authorization") or {}, str(((p.get("education") or [{}])[0]).get("degree", ""))
     out = []
+    asked = re.sub(r"\bif you (?:do not|don't|do)\b[^.\n]{0,80}\bsponsor\w*|\bopt[- ](?:out|in)\b", " ", posting, flags=re.I)      # a form's hint, and cookie notices
     if str(wa.get("requires_sponsorship_now_or_future", "")).strip().lower()[:1] in ("y", "t") and re.search(
-            r"(?:not|unable to|cannot|can't|won't|no)\b[^.\n]{0,60}\b(?:sponsor\w*)|without\b[^.\n]{0,50}\bsponsorship|sponsorship\b[^.\n]{0,30}\b(?:not|unavailable)\b|\bno (?:h-?1b|visas?)\b|\bnot\b[^.\n]{0,40}\b(?:opt|cpt|h-?1b)\b", posting, re.I):
+            r"(?:not|unable to|cannot|can't|won't|no)\b[^.\n]{0,60}\b(?:sponsor\w*)|without\b[^.\n]{0,50}\bsponsorship|sponsorship\b[^.\n]{0,30}\b(?:not|unavailable)\b|\bno (?:h-?1b|visas?)\b|\bnot\b[^.\n]{0,40}\b(?:opt|cpt|h-?1b)\b", asked, re.I):
         out.append("The posting says they don't sponsor visas, and you answer that you'll need it: most companies reject on that answer alone")
-    years = [int(a) for a in re.findall(r"\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2})?\s*\+?\s*years?\b[^.\n]{0,60}\bexperience", posting, re.I)]
+    years = [int(a) for a in re.findall(r"\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2})?\s*\+?\s*years?\b[^.\n]{0,60}\bexperience", posting, re.I) if int(a) <= 20]      # "a group with 90 years' experience" is the company
     if years and min(years) >= 3:
         out.append(f"The posting asks for {min(years)}+ years of experience")
-    if re.search(r"\b(?:currently (?:pursuing|enrolled in)|pursuing|must (?:have|hold)|requires?) an? (?:ph\.?d|doctorate)\b(?!\s*(?:or|/))", posting, re.I) and not re.search(r"ph\.?d", degree, re.I):
+    must = re.sub(r"\b(?:preferred|desired|nice to have|bonus)\b(?: \w+)?\s*:?[ \t]*\n[\s\S]{0,2500}", " ", posting, flags=re.I)      # what they'd like is not what they demand
+    titled = re.search(r"^[^\n]{8,120}\(ph\.?d\.?\)[ \t]*$", posting, re.I | re.M)      # "Research Scientist Intern, Robotics (PhD)" as the page's own title
+    if (re.search(r"\b(?:currently (?:has|have),? or (?:is|are) in the process of obtaining|currently (?:pursuing|enrolled in)|pursuing|must (?:have|hold)|requires?) an? (?:ph\.?\s?d|doctorate)\b(?!\.?\s*(?:or\b|/|,|and\b|\(preferred))", must, re.I) or titled) and not re.search(r"ph\.?d", degree, re.I):
         out.append("The posting asks for a PhD or PhD students only")
     return out
 

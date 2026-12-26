@@ -1354,6 +1354,7 @@ def posting_url(url: str) -> str:
     """Workday: the job itself, not a page inside its application (that one is only a sign-in form)."""
     url = re.sub(r"(jobs\.(?:eu\.)?lever\.co/[^/?]+/[\w-]+)/apply/?(?=\?|$)", r"\1", url, flags=re.I)      # the form alone doesn't say what the job is, or whether they sponsor
     url = re.sub(r"(jobs\.ashbyhq\.com/[^/?]+/[\w-]+)/application/?(?=\?|$)", r"\1", url, flags=re.I)
+    url = re.sub(r"(apply\.workable\.com/[^/?]+/j/\w+)/apply/?(?=\?|$)", r"\1/", url, flags=re.I)              # its form asks "Pursuing a PhD?": read as a requirement (2026-12-26)
     return re.sub(r"(myworkdayjobs\.com/.+?)/apply(?:/\w+)?/?(?=\?|$)", r"\1", url, flags=re.I)
 
 

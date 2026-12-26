@@ -108,6 +108,7 @@ def posting():
     """She waits for the job itself, not the chat box and footer that come first; open "until filled" is open."""
     assert not apply.CLOSED.search("We review resumes until the position is filled.") and apply.CLOSED.search("This position has been filled.") and apply.CLOSED.search("Sorry, the position is closed")
     assert apply.posting_url("https://jobs.lever.co/acme/12-ab/apply?x=1") == "https://jobs.lever.co/acme/12-ab?x=1" and apply.posting_url("https://jobs.ashbyhq.com/acme/12-ab/application") == "https://jobs.ashbyhq.com/acme/12-ab"
+    assert apply.posting_url("https://apply.workable.com/acme/j/AB12/apply") == "https://apply.workable.com/acme/j/AB12/"
     with sync_playwright() as p:
         b = p.chromium.launch()
         app = apply.Application.__new__(apply.Application)
