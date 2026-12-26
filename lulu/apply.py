@@ -921,7 +921,8 @@ class Application:
 
     def next_button(self, fields: list[dict]) -> dict | None:
         real = [f for f in fields if f["kind"] != "search"]
-        bs = [{**b, "does": b["does"] or (doors.meaning(b) if self.filled else "")} for b in forms.buttons(self.page)]     # learned wordings: only once in the form
+        bs = [{**b, "does": b["does"] or (doors.meaning(b) if self.filled else ""), "known": bool(b["does"])} for b in forms.buttons(self.page)]     # learned wordings: only once in the form
+        bs.sort(key=lambda b: b["does"] == "next" and not b["known"])                    # "Save and Continue" before one she only thinks goes on
         bs = [b for b in bs if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
         for w in ("next", "submit"):
             hit = [b for b in bs if b["does"] == w and (not b["link"] or not b["href"] or w == "next" and not real)]

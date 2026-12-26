@@ -71,12 +71,22 @@ def seen(text: str) -> str:
     return next(iter(m)) if len(m) == 1 else ""
 
 
+def wordless(b: dict) -> bool:
+    """Only a picture (a calendar, a pencil, a bin): it opens something small, it never moves the form on.
+    The learner sees no words in it and would go by the rest (2026-12-26: she kept pressing Workday's
+    calendars). An arrow by itself is a word here."""
+    t = b.get("text", "")
+    return not any(c.isalnum() for c in t) and not re.fullmatch(r"\s*[→›»>⟶➔➜▶]+\s*", t)
+
+
 def meaning(b: dict) -> str:
     """The rule's word, else what it did before, else the learner's when it is sure, else ""."""
     if b.get("does"):
         return b["does"]
     if (m := seen(b.get("text", ""))):
         return m
+    if wordless(b):
+        return ""
     net = load()
     k, sure = _top(net, b) if net else ("", 0.0)
     return k if k and k != "other" and sure >= net.margin else ""
@@ -101,7 +111,7 @@ def likely_last(btns: list[dict]) -> dict | None:
     owner is asked before it is pressed, so a good guess is enough; a menu link never qualifies."""
     net, best = load(), []
     for b in btns:
-        if b.get("does") or b.get("disabled") or b.get("link") and (b.get("href") or "").split("#")[0]:
+        if b.get("does") or b.get("disabled") or wordless(b) or b.get("link") and (b.get("href") or "").split("#")[0]:
             continue
         k, sure = _top(net, b) if net else ("", 0.0)
         final = bool(FINAL.search(b.get("text", "")))

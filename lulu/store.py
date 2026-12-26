@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -65,6 +66,17 @@ def tracker_rows() -> list[dict]:
         return []
     with JOB_TRACKER.open(encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def tracker_dates(row: dict) -> dict:
+    """When a row last changed and when it was sent, "" if the tracker doesn't say; and whether Lulu sent it.
+    Kept in Status and Notes ("Submitted 2026-12-23", later "Rejected 2027-01-05" with "was: Submitted 2026-12-23")."""
+    status, notes = str(row.get("Status") or ""), str(row.get("Notes") or "")
+    day = r"(20\d\d-\d\d-\d\d)\b"
+    sent = re.match(rf"Submitted\s+{day}", status) or re.search(rf"\bwas: Submitted\s+{day}", notes)
+    last = re.search(rf"\b{day}", status)
+    by = "alone" if "Sent without asking" in notes else "lulu" if "Applied via Lulu" in notes else ""
+    return {"Sent": sent[1] if sent else "", "Date": last[1] if last else sent[1] if sent else "", "By": by if sent else ""}
 
 
 def tracker_add(row: dict) -> None:

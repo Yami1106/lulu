@@ -119,6 +119,14 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   "Home Cellular" = Mobile, same (+1), same phone digits) is left alone. `ways.usable` never picks dropdowns,
   policy/menu links or links to another site, nothing is learned that left the site, and a page that comes back
   only because required answers are missing goes to the owner, not to the fallback.
+- **Progress page and application dates** (2026-12-26, `lulu/progress.py`, `web/src/Progress.tsx`): the app's Progress view shows the nightly
+  practice, each of the six (score alone, their own part of the job, by night), what they trained on, whole applications by career site and the
+  writing-style training. It only reads `nights.jsonl`, `crew.json` and `retrain.log`, and passes on numbers only (never a draft, or an answer from
+  a real form). Applications are sorted newest first in day groups, with what was sent today on top; the dates come from Status and Notes
+  (`store.tracker_dates`), so keep writing "Submitted YYYY-MM-DD" and "was: ..." there. Test: `tests/test_progress.py`.
+- **A picture is never the way on** (2026-12-26, `doors.wordless`): since fb06d66 the button learner took the calendar and pencil icons for "next", so
+  every Workday and SmartRecruiters copy failed in the night's practice (0 of 13). Buttons without words now get no learned meaning, and a
+  button a rule knows comes before a learned one. `tests/test_sites.py` covers it: run it after any change to `doors.py`.
 - **Form gym** (2026-12-24, `lulu/formgen.py`, `lulu/formgym.py`, `lulu/fieldnet.py`): at 00:05 the server
   starts `python -m lulu gym` (50 min, done before the 01:00 style window; nightly rest waits for it).
   Thousands of brand-new forms (about 300 a second on 4 workers) with the made-up applicant from

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { enablePush, pushState, syncPush } from './push'
-import { Briefcase01Icon, CheckListIcon, Database01Icon, Globe02Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
+import { Analytics01Icon, Briefcase01Icon, CheckListIcon, Database01Icon, Globe02Icon, Menu01Icon, Message01Icon, News01Icon, PencilEdit02Icon, PlusSignIcon,
   Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import CountUp from './rb/CountUp'
 import ShinyText from './rb/ShinyText'
@@ -12,17 +12,19 @@ import { CommandPalette, PhoneGate, type Command } from './Shell'
 import { Icon, Kbd, MOD } from './ui'
 import { useLulu } from './useLulu'
 import LiveBrowser from './LiveBrowser'
+import ProgressView from './Progress'
 
-type View = 'chat' | 'tasks' | 'memory' | 'apps' | 'digests' | 'settings'
+type View = 'chat' | 'tasks' | 'memory' | 'apps' | 'digests' | 'progress' | 'settings'
 const NAV: { id: View; label: string; icon: Parameters<typeof Icon>[0]['icon']; key: string }[] = [
   { id: 'chat', label: 'Chat', icon: Message01Icon, key: '1' },
   { id: 'tasks', label: 'Tasks', icon: CheckListIcon, key: '2' },
   { id: 'memory', label: 'Memory', icon: Database01Icon, key: '3' },
   { id: 'apps', label: 'Applications', icon: Briefcase01Icon, key: '4' },
   { id: 'digests', label: 'Digests', icon: News01Icon, key: '5' },
+  { id: 'progress', label: 'Progress', icon: Analytics01Icon, key: '6' },
 ]
 
-const VIEW_TITLE: Record<View, string> = { chat: 'Chat', tasks: 'Tasks', memory: 'Memory', apps: 'Applications', digests: 'Digests', settings: 'Settings' }
+const VIEW_TITLE: Record<View, string> = { chat: 'Chat', tasks: 'Tasks', memory: 'Memory', apps: 'Applications', digests: 'Digests', progress: 'Progress', settings: 'Settings' }
 
 const PROMPTS: [string, string][] = [
   ['Find jobs & PhD openings', 'Scan for new jobs and PhD openings that fit me.'],
@@ -96,7 +98,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(p => !p) }
       else if (mod && e.key === ',') { e.preventDefault(); setView('settings') }
-      else if (mod && /^[1-5]$/.test(e.key)) { e.preventDefault(); setView(NAV[Number(e.key) - 1].id) }
+      else if (mod && /^[1-6]$/.test(e.key)) { e.preventDefault(); setView(NAV[Number(e.key) - 1].id) }
       else if (e.key === 'Escape' && !palette && lulu.busy) lulu.abort()
     }
     window.addEventListener('keydown', onKey)
@@ -145,6 +147,7 @@ function Main({ onUnpaired }: { onUnpaired: () => void }) {
     memory: <MemoryView />,
     apps: <ApplicationsView />,
     digests: <DigestsView run={run} />,
+    progress: <ProgressView />,
     settings: <SettingsView status={status} onStatus={setStatus} />,
   }[view]
 

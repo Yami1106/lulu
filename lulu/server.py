@@ -603,7 +603,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
-            "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
+            "/api/progress": lambda: __import__("lulu.progress", fromlist=["x"]).overview(),
+            "/api/applications": lambda: {"rows": [{**r, **store.tracker_dates(r)} for r in store.tracker_rows()], "today": store.today(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
             "/api/auto-submit": lambda: {"on": __import__("lulu.apply", fromlist=["x"]).auto_submit()},
             "/api/daily-apply": lambda: __import__("lulu.daily_apply", fromlist=["x"]).status(),
             "/api/google-calendar": lambda: __import__("lulu.gcal", fromlist=["x"]).status(),

@@ -272,56 +272,113 @@ type Reply = { company: string; role: string; kind: string; date: string; due: s
 type Replies = { connected: boolean; last: number; error: string; items: Reply[] }
 const bucket = (s: string) => /^(interview|online test|offer|needs you)/i.test(s) ? 'answered' : /^submitted/i.test(s) ? 'submitted' : /skip|not submitted|declined|reject/i.test(s) ? 'closed' : 'open'
 
+type Order = 'new' | 'old' | 'list'
+const dayName = (d: string, today: string) => {
+  if (!d) return 'No date'
+  const at = new Date(d + 'T12:00'), ago = Math.round((new Date(today + 'T12:00').getTime() - at.getTime()) / 86400000)
+  const full = at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(d.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) })
+  return ago === 0 ? `Today, ${full}` : ago === 1 ? `Yesterday, ${full}` : full
+}
+const sentBy = (r: Row) => r.By === 'alone' ? 'Lulu, by herself' : r.By === 'lulu' ? 'Lulu, after your yes' : ''
+
+/** What Lulu sent today and lately, in one look; and what her daily applying is doing. */
+function SentSummary({ rows, today }: { rows: Row[]; today: string }) {
+  const daily = useData<{ on: boolean; says: string }>('/api/daily-apply').data
+  const since = (n: number) => { const d = new Date(today + 'T12:00'); d.setDate(d.getDate() - n); return d.toLocaleDateString('en-CA') }
+  const sent = rows.filter(r => r.Sent), on = sent.filter(r => r.Sent === today)
+  const left = rows.filter(r => r.Date === today && /^not submitted/i.test(r.Status ?? '')).length
+  const last = sent.reduce((a, r) => r.Sent > a ? r.Sent : a, '')
+  return (
+    <section className="px-5 max-md:px-4 py-3 border-b border-line text-[14.5px] max-md:text-[16px]">
+      <p className="text-ink font-medium">{on.length ? `${on.length} submitted today: ${[...new Set(on.map(r => r.Company))].join(', ')}` : 'Nothing submitted today'}{left > 0 && `. ${left} not finished`}</p>
+      <p className="text-mute">{sent.filter(r => r.Sent > since(7)).length} in the last 7 days, {sent.length} in all.{!on.length && last && ` Last one: ${dayName(last, today)}.`}</p>
+      {daily && <p className="text-mute">Applying by herself: {daily.says}</p>}
+    </section>
+  )
+}
+
 export function ApplicationsView() {
-  const { data, reload } = useData<{ rows: Row[]; replies?: Replies }>('/api/applications')
+  const { data, reload } = useData<{ rows: Row[]; today: string; replies?: Replies }>('/api/applications')
   const [q, setQ] = useState('')
   const [f, setF] = useState<'all' | 'answered' | 'submitted' | 'open' | 'closed'>('all')
-  const rows = useMemo(() => (data?.rows ?? []).filter(r =>
-    (f === 'all' || bucket(r.Status ?? '') === f) &&
-    (!q || Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))), [data, q, f])
+  const [order, setOrder] = useState<Order>('new')
+  const today = data?.today ?? ''
+  // Looking at what was submitted: by the day it was sent. Otherwise by the day it last changed.
+  const when = useCallback((r: Row) => (f === 'submitted' ? r.Sent : r.Date) || '', [f])
+  const rows = useMemo(() => {
+    const some = (data?.rows ?? []).filter(r => (f === 'all' || bucket(r.Status ?? '') === f) && (!q || Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase())))
+    if (order === 'list') return some
+    const up = order === 'old' ? 1 : -1                      // rows without a date stay last either way
+    return [...some].sort((a, b) => (when(a) ? 0 : 1) - (when(b) ? 0 : 1) || up * when(a).localeCompare(when(b)) || up * ((Number(a.Priority) || 0) - (Number(b.Priority) || 0)))
+  }, [data, q, f, order, when])
+  const groups = useMemo(() => {
+    if (order === 'list') return [{ day: null as string | null, rows }]
+    const out: { day: string | null; rows: Row[] }[] = []
+    for (const r of rows) { if (out.at(-1)?.day !== when(r)) out.push({ day: when(r), rows: [] }); out.at(-1)!.rows.push(r) }
+    return out
+  }, [rows, order, when])
   const count = (b: string) => (data?.rows ?? []).filter(r => b === 'all' || bucket(r.Status ?? '') === b).length
+  const heading = (g: { day: string | null; rows: Row[] }) => {
+    const sent = g.day ? g.rows.filter(r => r.Sent === g.day).length : 0, not = g.rows.filter(r => /^not submitted/i.test(r.Status ?? '')).length
+    return <><span className="text-ink-2 font-medium">{dayName(g.day ?? '', today)}</span>
+      <span className="text-mute"> {[sent && `${sent} submitted`, not && `${not} not submitted`].filter(Boolean).join(', ')}</span></>
+  }
   return (
     <div className="flex flex-col h-full min-h-0">
       <PanelHeader title="Applications" sub={`${rows.length}/${data?.rows.length ?? 0}`}
-        right={<Button size="sm" variant="ghost" onClick={reload}>Refresh</Button>} />
+        right={<Button size="sm" variant="ghost" className="ml-auto" onClick={reload}>Refresh</Button>} />
       <div className="flex flex-wrap items-center gap-2 px-5 max-md:px-4 py-2.5 border-b border-line">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter company, role, status…"
           className="h-7 max-md:h-9 w-64 max-md:w-full bg-surface border border-line rounded-md px-2.5 text-[14px] max-md:text-[17px] outline-none focus:border-accent transition-colors duration-150 placeholder:text-faint" />
         <div className="max-w-full overflow-x-auto whitespace-nowrap"><Tabs value={f} onChange={setF} options={[
           ['all', `All ${count('all')}`], ['answered', `Needs you ${count('answered')}`], ['submitted', `Submitted ${count('submitted')}`],
           ['open', `Open ${count('open')}`], ['closed', `Closed ${count('closed')}`]]} /></div>
+        <label className="flex items-center gap-2 text-[14px] max-md:text-[16px] text-mute">Sort
+          <select value={order} onChange={e => setOrder(e.target.value as Order)}
+            className="h-7 max-md:h-9 bg-surface border border-line rounded-md px-2 text-ink text-[14px] max-md:text-[17px]">
+            <option value="new">Newest first</option><option value="old">Oldest first</option><option value="list">By number</option>
+          </select></label>
       </div>
       <div className="flex-1 overflow-auto">
+        {data && <SentSummary rows={data.rows} today={today} />}
         {data?.replies && <ReplyList r={data.replies} />}
-        <table className="w-full text-[14px] max-md:hidden">
-          <thead className="sticky top-0 bg-canvas">
+        {data && !rows.length && <div className="px-5 max-md:px-4 py-4 text-mute">No applications match.</div>}
+        <table className="w-full table-fixed text-[14px] max-md:hidden">
+          <colgroup><col className="w-14" /><col className="w-[20%]" /><col className="w-[30%]" /><col className="w-[112px]" /><col className="w-[120px]" /><col /><col className="w-10" /></colgroup>
+          <thead className="sticky top-0 bg-canvas z-10">
             <tr className="text-left text-faint border-b border-line">
-              {['#', 'Company', 'Role', 'Type', 'Location', 'Status', ''].map(h =>
+              {['#', 'Company', 'Role', 'Type', 'Submitted', 'Status', ''].map(h =>
                 <th key={h} className="font-medium px-3 first:pl-5 h-8">{h}</th>)}
             </tr>
           </thead>
-          <tbody>
-            {rows.map((r, i) => (
+          {groups.map((g, k) => <tbody key={k}>
+            {g.day !== null && <tr className="border-b border-line bg-surface/60"><th colSpan={7} scope="rowgroup" className="text-left font-normal pl-5 px-3 h-9">{heading(g)}</th></tr>}
+            {g.rows.map((r, i) => (
               <tr key={i} className="border-b border-line hover:bg-surface transition-colors duration-150">
                 <td className="pl-5 px-3 h-9 font-mono num text-faint">{r.Priority}</td>
-                <td className="px-3 text-ink">{r.Company}</td>
-                <td className="px-3 text-ink-2 max-w-[320px] truncate">{r.Role}</td>
-                <td className="px-3 text-mute">{r.Type}</td>
-                <td className="px-3 text-mute truncate max-w-[160px]">{r.Location}</td>
-                <td className="px-3"><StatusDot s={r.Status ?? ''} /></td>
-                <td className="px-3">{r.Link && <a href={r.Link} target="_blank" rel="noreferrer" className="text-faint hover:text-ink"><Icon icon={LinkSquare02Icon} size={14} /></a>}</td>
+                <td className="px-3 text-ink truncate" title={r.Company}>{r.Company}</td>
+                <td className="px-3 text-ink-2 truncate" title={[r.Role, r.Location].filter(Boolean).join(' · ')}>{r.Role}{r.Location && <span className="text-faint"> · {r.Location}</span>}</td>
+                <td className="px-3 text-mute truncate">{r.Type}</td>
+                <td className="px-3 text-mute whitespace-nowrap" title={sentBy(r)}>{r.Sent ? new Date(r.Sent + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}{r.By && <span className="text-faint"> · Lulu</span>}</td>
+                <td className="px-3 truncate" title={r.Status}><StatusDot s={(r.Status ?? '').replace(` ${r.Date}`, '')} fit /></td>
+                <td className="px-3">{r.Link && <a href={r.Link} target="_blank" rel="noreferrer" aria-label={`Open the ${r.Company} posting`} className="text-faint hover:text-ink"><Icon icon={LinkSquare02Icon} size={14} /></a>}</td>
               </tr>
             ))}
-          </tbody>
+          </tbody>)}
         </table>
-        <div className="md:hidden divide-y divide-line">
-          {rows.map((r, i) => (
-            <a key={i} href={r.Link || undefined} target="_blank" rel="noreferrer" className="block px-4 py-3">
-              <div className="flex justify-between gap-3"><span className="font-medium">{r.Company}</span><StatusDot s={r.Status ?? ''} short /></div>
-              <div className="text-ink-2 text-[16px]">{r.Role}</div>
-              <div className="text-faint text-[15px]">{[r.Type, r.Location].filter(Boolean).join(' · ')}</div>
-            </a>
-          ))}
+        <div className="md:hidden">
+          {groups.map((g, k) => <div key={k}>
+            {g.day !== null && <div className="px-4 py-2 bg-surface border-b border-line text-[15px]">{heading(g)}</div>}
+            <div className="divide-y divide-line border-b border-line">
+              {g.rows.map((r, i) => (
+                <a key={i} href={r.Link || undefined} target="_blank" rel="noreferrer" className="block px-4 py-3">
+                  <div className="flex justify-between gap-3"><span className="font-medium">{r.Company}</span><StatusDot s={(r.Status ?? '').replace(` ${r.Date}`, '')} short /></div>
+                  <div className="text-ink-2 text-[16px]">{r.Role}</div>
+                  <div className="text-faint text-[15px]">{[r.Type, r.Location, sentBy(r) && `Sent by ${sentBy(r)}`].filter(Boolean).join(' · ')}</div>
+                </a>
+              ))}
+            </div>
+          </div>)}
         </div>
       </div>
     </div>
@@ -349,13 +406,13 @@ function ReplyList({ r }: { r: Replies }) {
   )
 }
 
-function StatusDot({ s, short }: { s: string; short?: boolean }) {
+function StatusDot({ s, short, fit }: { s: string; short?: boolean; fit?: boolean }) {
   const b = bucket(s)
   const color = b === 'answered' ? 'bg-accent' : b === 'submitted' ? 'bg-ok' : b === 'closed' ? 'bg-faint' : 'bg-warn'
   return (
-    <span className="inline-flex items-center gap-1.5 text-ink-2 whitespace-nowrap">
-      <span className={`size-1.5 rounded-full ${color}`} />
-      <span className={`truncate ${short ? 'max-w-[120px] text-[15px]' : 'max-w-[260px]'}`}>{s || '—'}</span>
+    <span className={`${fit ? 'flex' : 'inline-flex'} items-center gap-1.5 text-ink-2 whitespace-nowrap min-w-0`}>
+      <span className={`size-1.5 shrink-0 rounded-full ${color}`} />
+      <span className={`truncate ${fit ? '' : short ? 'max-w-[120px] text-[15px]' : 'max-w-[260px]'}`}>{s || '—'}</span>
     </span>
   )
 }
