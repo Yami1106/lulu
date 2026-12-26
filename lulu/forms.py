@@ -354,7 +354,14 @@ def shorten(text: str, most: int) -> str:
 
 
 def press(page, button: dict) -> None:
-    page.frames[button["frame"]].locator(f'[data-lulu-btn="{button["id"]}"]').click(timeout=8000)
+    loc = page.frames[button["frame"]].locator(f'[data-lulu-btn="{button["id"]}"]')
+    if button.get("does") != "add":                          # anything that moves on or sends gets one plain click, nothing cleverer
+        loc.click(timeout=8000)
+        return
+    try:
+        loc.click(timeout=3000)
+    except Exception:                                        # "Add another education" under a list left open (Waymo)
+        _click(page, loc)
 
 
 def picture(page, f: dict | None = None) -> bytes:

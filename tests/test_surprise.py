@@ -160,6 +160,17 @@ def definitions():
         b.close()
 
 
+def menu():
+    """The site menu's "Apply Now" opens a job search; this job's own button is the one to press."""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.filled = b.new_page(), {}
+        app.page.set_content("<a href='https://x.example/search/?q='>Apply Now</a><h1>AI Intern</h1><a href='https://x.example/talentcommunity/apply/12/?locale=en_US'>Apply now »</a>")
+        assert "/apply/12/" in app.next_button([])["href"]
+        b.close()
+
+
 def oracle():
     for seed in (1, 13):                                     # both failed on 2026-12-26's code
         s = sitegen.Site(seed, "oracle")
@@ -169,7 +180,7 @@ def oracle():
 
 
 if __name__ == "__main__":
-    for t in (words, street, page, posting, picky, definitions, waiting, title, oracle):
+    for t in (words, street, page, posting, picky, definitions, menu, waiting, title, oracle):
         t()
         print("ok", t.__name__)
     print("surprise: ok")
