@@ -1014,6 +1014,8 @@ class Application:
                 bad = self.fill(f, login["password"])
             elif facts.key_of(f) == "email" or re.search(r"e-?mail|user ?(name|id)\b", f["label"], re.I) and f["kind"] in ("text", "email"):
                 bad = self.fill(f, login["email"])
+                if making and self.known_here(login, h, url):
+                    return
             elif making:
                 a, bad = facts.answer(f, F, self.context()), ""
                 if isinstance(a, facts.Answer):
@@ -1075,6 +1077,36 @@ class Application:
     # more than a privacy notice: rights given up, or a statement made in the owner's name (Yazaki's limits the time to go to court)
     BINDING = re.compile(r"\b(certif(y|ies)|waiv\w+|arbitrat\w+|lawsuit|litigation|claims?\b.{0,80}\b(months|days|years)|statute of limitation|at[- ]will|misrepresent\w*|background (check|investigation)|drug (test|screen)\w*|"
                          r"release\b.{0,60}\bliabilit\w+|under penalty|indemnif\w+|jury)\b", re.I | re.S)
+
+    def known_here(self, login: dict, h: str, url: str) -> bool:
+        """SAP looks the address up while the new-account form is being filled, and opens a small "Sign In" window when there is an
+        account already (CRH): signed in there. True when that window was there."""
+        win = self.page.locator("[role=dialog],[class*=dialogBoxWrapper],.sfDialogBox").filter(has=self.page.locator("input[type=password]")).filter(visible=True)
+        end = time.time() + 1.5
+        while not win.count() and time.time() < end:
+            self.page.wait_for_timeout(150)
+        if not win.count():
+            return False
+        win = win.last
+        go = win.locator("button,input[type=submit],input[type=button],a,[role=button]").filter(visible=True).filter(has_text=re.compile(r"^\s*(sign|log) ?in\s*$", re.I))
+        name = win.locator("input:not([type=password]):not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox])").filter(visible=True)
+        if go.count() != 1 or name.count() != 1 or f"{h}:sign in" in self.login_tried or accounts.was_wrong(url) and f"{h}:again" not in self.login_tried:
+            self.person(f"{h} says you have an account there already, and needs you to sign in")
+            return True
+        self.login_tried.add(f"{h}:sign in")
+        self.show(f"Spirit: you have an account on {h} already, signing in")
+        was = self.mark()
+        name.fill(login["email"], timeout=4000)
+        if forms.secret(self.page, win.locator("input[type=password]").first, login["password"]):
+            self.person(f"{h} needs you to sign in")
+            return True
+        go.click(timeout=5000)
+        self.settle(was)
+        if doors.WRONG.search(self.text()):
+            self.wrong_password(h, url)
+        elif not self.page.locator("input[type=password]").filter(visible=True).count():
+            accounts.created(url)
+        return True
 
     def statement(self, h: str) -> None:
         """SAP's sign-up page has a link "Read and accept the data privacy statement" that opens a window. On the

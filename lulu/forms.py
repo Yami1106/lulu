@@ -578,6 +578,27 @@ def _pick(page, f: dict, i: int) -> None:
         loc.evaluate("e => (e.closest('label') || (e.id && e.getRootNode().querySelector(`label[for=\"${CSS.escape(e.id)}\"]`)) || e).click()")
 
 
+SECRET_JS = r"""(e, v) => {                                    // straight into this box, whatever has the cursor
+  if (!e || e.type !== 'password') return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v);
+  for (const t of ['input', 'keyup', 'change', 'blur']) e.dispatchEvent(new Event(t, { bubbles: true }));
+  return e.value === v; }"""
+SPILT_JS = r"""v => { let n = 0; for (const e of document.querySelectorAll('input:not([type=password]),textarea')) if (v && (e.value || '').includes(v)) { e.value = ''; n++; } return n; }"""
+
+
+def secret(page, loc, val: str) -> str:
+    """A password goes only into a password box, never through the keyboard: a sign-in window that popped up while she typed took the
+    keys, and it stood readable in its email box (CRH, 2026-12-26). Whatever box holds it in plain sight is emptied."""
+    try:
+        return "" if loc.evaluate(SECRET_JS, val) else "the page kept it empty"
+    finally:
+        for fr in page.frames:
+            try:
+                fr.evaluate(SPILT_JS, val)
+            except Exception:                                    # a frame that is going away
+                pass
+
+
 def fill(page, f: dict, value, choose) -> str:
     """Answer one field. choose(value, options) -> index or None. Returns "" when the page shows the
     answer afterwards, else what went wrong."""
@@ -615,6 +636,8 @@ def fill(page, f: dict, value, choose) -> str:
         if kind == "combo":
             return _fill_combo(page, f, val, choose)
         loc = _loc(page, f)
+        if kind == "password":
+            return secret(page, loc, val)
         if kind in ("date", "month"):
             loc.fill(val[:7] if kind == "month" else val, timeout=4000)
         else:

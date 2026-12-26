@@ -187,6 +187,35 @@ def folded():
         br.close()
 
 
+def popped():
+    """A sign-in window that opens while the new account is typed: the password never lands in a box that shows it, and she signs in there."""
+    from unittest import mock
+    login = {"email": "dana@example.test", "password": "Made-up-1!"}
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content("<label for=a>Password</label><input id=a type=password onfocus='m.focus()'><label for=m>Email</label><input id=m value=''>")
+        f = next(f for f in forms.read(pg) if f["kind"] == "password")
+        assert forms.fill(pg, f, login["password"], None) == "" and pg.evaluate("[a.value===%r, m.value]" % login["password"]) == [True, ""]
+        pg.evaluate("m.value='x%s'" % login["password"])
+        forms.fill(pg, f, login["password"], None)
+        assert pg.evaluate("m.value") == ""                      # spilt before: wiped
+        assert forms.secret(pg, pg.locator("#m"), login["password"]) and pg.evaluate("m.value") == ""      # not a password box: refused
+        app, asked, made = apply.Application.__new__(apply.Application), [], []
+        app.page, app.login_tried, app.person = pg, set(), asked.append
+        app.show = app.settle = lambda *a, **k: None
+        app.mark = lambda: ""
+        page = ("<input type=password><div role=dialog><b>Sign In</b><input id=e><input id=w type=password><button onclick=\"document.title=e.value+(w.value.length>5);document.body.innerHTML='ok'\">Sign In</button><a href=#>Forgot your password?</a></div>")
+        with mock.patch.object(apply.accounts, "was_wrong", lambda u: False), mock.patch.object(apply.accounts, "created", made.append):
+            pg.set_content("<input type=password>")
+            assert not app.known_here(login, "h", "u")
+            pg.set_content(page)
+            assert app.known_here(login, "h", "u") and pg.title() == "dana@example.testtrue" and made == ["u"] and not asked
+            pg.set_content(page)
+            assert app.known_here(login, "h", "u") and len(asked) == 1       # tried once: then it's the owner's
+        b.close()
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -291,7 +320,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, popped, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")
