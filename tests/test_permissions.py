@@ -222,6 +222,27 @@ def visible():
     assert app.visible_to(box) is None
 
 
+def code_sent():
+    """ADP asks where to send its code: the owner's own email, once; never the phone, never another address."""
+    html = """<p>Name, email</p><button>Continue</button><div style="position:fixed;inset:0;background:#0008"><div style="background:#fff;margin:90px auto;width:420px">
+      <h2>Get your verification code</h2><p>Where would you like to receive a verification code?</p>
+      <label><input type=radio name=w value=phone>+1-555-010-4477</label><br><label><input type=radio name=w value=mail>%s</label><br><button id=s onclick="window.sent=(window.sent||[]).concat(document.querySelector('[name=w]:checked')?.value)">Send</button></div></div>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.login_tried, app.show, app.mark, app.settle = pg, set(), lambda *a, **k: None, lambda: "", lambda was: None
+        with mock.patch.object(apply.facts, "facts", lambda: {"email": "alex.chen@example.test"}), mock.patch.object(apply.accounts, "host", lambda u: "adp.example"):
+            pg.set_content(html % "someone.else@example.test")
+            assert not app.send_code() and not pg.evaluate("window.sent")
+            pg.set_content("<p>Enter the verification code</p><button>Send</button><p>alex.chen@example.test</p>")
+            assert not app.send_code()
+            pg.set_content(html % "alex.chen@example.test")
+            assert app.send_code() and pg.evaluate("window.sent") == ["mail"]
+            assert not app.send_code() and pg.evaluate("window.sent") == ["mail"], "asked for once"
+        b.close()
+
+
 def popped():
     """A sign-in window that opens while the new account is typed: the password never lands in a box that shows it, and she signs in there."""
     from unittest import mock
@@ -355,7 +376,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, popped, notices, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, code_sent, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

@@ -216,6 +216,8 @@ Sentence: {sentence}
 supported: true or false.""", Proof, effort="low", private=True, max_tokens=60, **same).supported
 
 
+WHERE_CODE = re.compile(r"\b(where|how)\b.{0,30}\b(receive|get|send)\b.{0,30}\b(verification|security|one-?time|access) (code|passcode)", re.I)
+SEND_CODE = re.compile(r"^\s*send( (me )?(the |a )?(verification )?code)?\s*$", re.I)
 NOT_ESSAY = re.compile(r"\b(salary|compensation|visa|citizen|sponsor|authori[sz]|convict|criminal|disabilit|accommodat|medical|references?|signature|passcode|code|social security|date of birth)\b", re.I)
 
 
@@ -1181,6 +1183,31 @@ class Application:
         if (b := next((b for b in forms.buttons(self.page) if doors.meaning(b) == "sign_in" and not b["submit"]), None)) and doors.creating(forms.read(self.page), forms.buttons(self.page)):
             self.go(b)
 
+    def send_code(self) -> bool:
+        """"Where would you like to receive a verification code?" (ADP, before its form): the owner's own email, once per site.
+        The code itself is theirs to read and type (the Codes page)."""
+        h, mail = accounts.host(self.page.url), str(facts.facts().get("email") or "")
+        if not mail or f"{h}:code" in self.login_tried:
+            return False
+        try:
+            for fr in self.page.frames:
+                if not any(q.is_visible() for q in fr.get_by_text(WHERE_CODE).all()):
+                    continue
+                pick = [r for r in fr.get_by_role("radio", name=mail, exact=True).all() if r.is_visible()] or [t for t in fr.get_by_text(mail, exact=True).all() if t.is_visible()]
+                send = [s for s in fr.get_by_role("button", name=SEND_CODE).all() if s.is_visible()]
+                if len(pick) != 1 or len(send) != 1:
+                    return False
+                pick[0].click(timeout=3000)
+                self.login_tried.add(f"{h}:code")
+                self.show("Asking the site to email you a code")
+                was = self.mark()
+                send[0].click(timeout=3000)
+                self.settle(was)
+                return True
+        except Exception:                                         # covered or redrawn: the owner's turn, as before
+            pass
+        return False
+
     def mail_check(self, fields: list[dict]) -> None:
         """The site mailed a link or code: only the owner reads their mail."""
         h = accounts.host(self.page.url)
@@ -1527,6 +1554,8 @@ class Application:
                             + (", and Lulu fills in the rest" if not self.nobody_can_help() or ui.can_show_browser() else ". Open the Lulu app and send her the link there: she shows you that page, you do the step, and she fills in the rest"))
                 continue
             if not self.filled and self.privacy_notice():
+                continue
+            if self.send_code():
                 continue
             self.mail_check(fields)
             if (door := doors.gate(fields, forms.buttons(self.page), self.text())):      # Spirit's part
