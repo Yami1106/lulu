@@ -197,6 +197,31 @@ def new_tab():
         b.close()
 
 
+def small_print():
+    """A footer link is never the way on, and a tab that only shows a PDF is closed: the form is behind it (ADP)."""
+    from lulu import doors
+    b = lambda t: {"text": t, "does": "", "link": True, "href": "https://x.example/a", "disabled": False}
+    for t in ["Artificial Intelligence", "Privacy", "Legal", "Requirements", "Terms of Use", "Cookie Policy", "Fit to page", "Fit to width", "Privacy Policy", "Terms and Conditions"]:
+        assert doors.meaning(b(t)) == "", t
+    assert doors.meaning({**b("Continue"), "does": "next"}) == "next" and not doors.MENU.fullmatch("Accept terms and continue") and not doors.MENU.fullmatch("Review and continue")
+    pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>"
+    with sync_playwright() as p:
+        br = p.chromium.launch(channel="chromium")               # the full browser, with its PDF viewer, as she uses it
+        app = apply.Application.__new__(apply.Application)
+        app.ctx = br.new_context()
+        app.ctx.route("**/*", lambda r: r.fulfill(body=pdf, content_type="application/pdf") if "notice" in r.request.url else r.fulfill(body="<p>Form</p>", content_type="text/html"))
+        app.page = form = app.ctx.new_page()
+        app.mark, app.loading, app.watching = (lambda: app.page.url), (lambda: False), (lambda: False)
+        form.goto("https://x.example/form")
+        for url in ("https://x.example/notice.pdf", "https://x.example/notice?id=4", "https://x.example/next"):
+            form.evaluate("u => { window.open(u); }", url)
+            form.wait_for_timeout(800)
+            app.settle("", seconds=2)
+            print("   ", url, len(app.ctx.pages), app.page is form)
+            assert (app.page is form and len(app.ctx.pages) == 1) == ("notice" in url), url
+        br.close()
+
+
 def folded():
     """SAP's form is folded into sections, and "Options" in its menu is not the way on."""
     from lulu import doors, ways
@@ -404,7 +429,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, folded, visible, code_sent, errored, popped, notices, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, small_print, folded, visible, code_sent, errored, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

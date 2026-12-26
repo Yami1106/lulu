@@ -79,7 +79,10 @@ def wordless(b: dict) -> bool:
     return not any(c.isalnum() for c in t) and not re.fullmatch(r"\s*[→›»>⟶➔➜▶]+\s*", t)
 
 
-MENU = re.compile(r"\s*(options|settings|preferences|menu|help|languages?|english\b.*|my (account|profile|jobs)|(sign|log) ?(out|off))\s*", re.I)
+MENU = re.compile(r"\s*(options|settings|preferences|menu|help|languages?|english\b.*|my (account|profile|jobs)|(sign|log) ?(out|off)|"
+                  # the small print under every page, and a PDF viewer's own buttons (ADP's "Artificial Intelligence" and "Fit to page" were taken for "next", 2026-12-26)
+                  r"(internet |data )?(privacy|legal|cookies?|terms|accessibility|requirements|artificial intelligence|ai)( (and|&) (privacy|cookies?|terms|conditions))?( (policy|policies|notices?|statements?|preferences|settings|requests?|of (use|service)))?|"
+                  r"fit to (page|width)|zoom (in|out)|rotate.{0,20}|print|download|draw|undo|redo)\s*", re.I)
 
 
 def meaning(b: dict) -> str:

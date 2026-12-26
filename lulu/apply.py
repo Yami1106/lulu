@@ -342,7 +342,7 @@ class Application:
         """Wait until the page has changed from `was` and stopped changing."""
         end, last, still = time.time() + seconds, None, 0
         while time.time() < end:
-            if self.ctx.pages and self.ctx.pages[-1] is not self.page:       # Apply opened a new tab
+            if self.ctx.pages and self.ctx.pages[-1] is not self.page and not self.paper(self.ctx.pages[-1]):       # Apply opened a new tab
                 self.page = self.ctx.pages[-1]
             try:
                 now = self.mark()
@@ -364,6 +364,19 @@ class Application:
                 if not (left := [p for p in self.ctx.pages if not p.is_closed()]):
                     raise
                 self.page = left[-1]
+
+    def paper(self, tab) -> bool:
+        """A new tab that only shows a PDF (ADP's AI notice): closed again, the form is in the tab before it."""
+        try:
+            end = time.time() + 3
+            while tab.url in ("", "about:blank") and time.time() < end:      # not there yet
+                tab.wait_for_timeout(100)
+            if not re.search(r"\.pdf($|[?#])", tab.url, re.I) and tab.evaluate("document.contentType") != "application/pdf":
+                return False
+            tab.close()
+            return True
+        except Exception:                                         # still opening: looked at again in a moment
+            return tab.is_closed()
 
     def drawn(self, seconds: float = 10) -> None:
         """Wait until the page has finished drawing: its fields and buttons stop changing. Workday shows
