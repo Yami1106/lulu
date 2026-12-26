@@ -103,6 +103,15 @@ def page():
         assert pg.title() == "on"
         pg.set_content("<form><p>Our cookies policy</p><input name=a><button type=button onclick=\"document.title='bad'\">Decline</button></form>")
         assert not forms.no_cookies(pg) and pg.title() != "bad"
+        # Lever fills an optional box from the resume: emptied, but not what was there before or what Lulu put
+        pg.set_content("<label>Acme <input name=x value=guess></label><label>Blog <input name=y value=mine></label>")
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.kept, app.lac, app.answered, app.company = pg, {}, {"read": {}}, {}, "Acme"
+        x, y = forms.read(pg)
+        app.guessed = {app.box(x)}
+        app.one(x, F, [])
+        app.unguess(y)
+        assert [f["value"] for f in forms.read(pg)] == ["", "mine"]
         # Stanford: the box went away because the resume is attached; a box that went away without it is still a failure
         app = apply.Application.__new__(apply.Application)
         app.page = pg

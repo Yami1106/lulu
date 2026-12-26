@@ -284,6 +284,7 @@ class Application:
         self.company = ""                                # what the list of links calls the company
         self.title = ""                                  # what the list of links calls this job
         self.prepare = False                             # True: preparing was already approved, from a list of links
+        self.guessed: set[tuple] = set()                # boxes the site filled itself while it read the resume
         self.letter_doubt = ""                           # why the cover letter needs the owner's eyes
         self.unlooked = False                            # Lulu's own model couldn't go over the answers
         self.alone = ""                                  # set when the crew sent it without asking: what they checked
@@ -636,9 +637,11 @@ class Application:
         if not up and len(files := [f for f in fields if f["kind"] == "file"]) == 1 and facts.key_of(files[0]) == "file" and files[0]["required"]:
             up = files                                           # a single unnamed required file is the resume
         for f in up[:1]:                                         # first: many sites fill the form from it
+            had = {self.box(g) for g in fields if g["value"]}
             self.put(f, [str(self.resume)], "your documents")
             self.page.wait_for_timeout(1200)
             self.settle(seconds=5)
+            self.guessed |= {self.box(g) for g in forms.read(self.page) if g["value"]} - had
         self.add_blocks(F)
         for _ in range(4):                                       # answers can reveal more questions
             every = forms.read(self.page)
@@ -676,6 +679,16 @@ class Application:
     def name(f: dict) -> str:
         return f"{f['section']}|{f['label']}|{f['name'] or f['id']}|{f['kind']}"
 
+    def unguess(self, f: dict) -> None:
+        """An optional box Lulu leaves empty, but the site put something in while it read the resume (Lever: the portfolio under
+        the company's name): emptied again. Never what was there before, nor what Lulu or the owner put."""
+        if f["value"] and f["kind"] in ("text", "url", "tel", "email", "number", "textarea") and self.box(f) in self.guessed and self.box(f) not in self.kept:
+            try:
+                forms._loc(self.page, f).fill("", timeout=2000)
+                self.lac["read"].pop(self.box(f), None)
+            except Exception:                                    # still there: the last check counts it as the site's
+                pass
+
     def one(self, f: dict, F: dict, asks: list) -> None:
         said = self.answered.get(facts.norm(f["label"]))
         if said and not f["error"]:
@@ -685,7 +698,7 @@ class Application:
         if f.get("unseen"):                                      # no person can see it: left empty (Lac)
             return
         if not f["required"] and facts.norm(f["label"]) and facts.norm(f["label"]).lower() == facts.norm(getattr(self, "company", "") or "").lower():
-            return                                               # an optional box labelled only with the company's name asks nothing: no guessing (Humble Robotics)
+            return self.unguess(f)                               # an optional box labelled only with the company's name asks nothing: no guessing (Humble Robotics)
         a = facts.answer(f, F, self.context())
         if (a is None or a is facts.ASK) and f["required"] and not f["value"] and f["kind"] != "textarea" and not facts.key_of(f):
             k, for_it = crew.huddle(f, F)                        # no rule, and the six only lean: Lulu reads it too
@@ -697,6 +710,8 @@ class Application:
             asks.append((f, f"Lac stopped an answer: {no}"))
             return
         if a is facts.SKIP:
+            if not f["required"]:
+                self.unguess(f)
             if f["required"] and not f["value"] and not facts.still_there(f, F):
                 asks.append((f, "the form requires it"))
             return
