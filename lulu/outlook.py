@@ -201,14 +201,43 @@ def signed_in_as() -> str:
     return (me.get("mail") or me.get("userPrincipalName") or "").lower()
 
 
-def sent_messages(limit: int = 2000):
-    """The owner's Sent Items, newest first, as plain text. Read-only; refuses any mailbox other
-    than outlook.account in private.yaml, when that is set."""
+def right_mailbox() -> str:
+    """Whose mail this is; refuses any mailbox other than outlook.account in private.yaml, when that is set."""
     want = (settings() or {}).get("account")
     who = signed_in_as()
     if want and who != want:
         raise OutlookError(f"Signed in as {who or 'an unknown account'}, not {want}. "
                            "Run `lulu outlook disconnect`, then `lulu outlook connect` with the right account.")
+    return who
+
+
+def envelopes(since: str, limit: int = 5000):
+    """Inbox mail since then: who, to whom, when, subject. Not the text, not even a preview (lulu/replies.py)."""
+    path, params, n = "/me/mailFolders/inbox/messages", {
+        "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,webLink", "$orderby": "receivedDateTime desc",
+        "$filter": f"receivedDateTime ge {since}", "$top": "100"}, 0
+    who = lambda x: (x or {}).get("emailAddress", {})
+    while path and n < limit:
+        r = _call("GET", path, params=params, prefer='IdType="ImmutableId"') or {}
+        for m in r.get("value", []):
+            n += 1
+            to = [who(x) for x in (m.get("toRecipients") or []) + (m.get("ccRecipients") or [])]
+            yield {"id": m["id"], "subject": m.get("subject") or "", "from": (who(m.get("from")).get("address") or "").lower(),
+                   "name": who(m.get("from")).get("name") or "", "to": [x["address"].lower() for x in to if x.get("address")],
+                   "names": [x.get("name") or "" for x in to], "date": (m.get("receivedDateTime") or "")[:10], "link": m.get("webLink") or ""}
+        path, params = r.get("@odata.nextLink"), None
+
+
+def text_of(message_id: str) -> str:
+    """One mail's text."""
+    m = _call("GET", f"/me/messages/{urllib.parse.quote(message_id, safe='')}", params={"$select": "body"},
+              prefer='outlook.body-content-type="text", IdType="ImmutableId"') or {}
+    return (m.get("body") or {}).get("content", "")
+
+
+def sent_messages(limit: int = 2000):
+    """The owner's Sent Items, newest first, as plain text. Read-only; only the right mailbox."""
+    who = right_mailbox()
     path, params, n = "/me/mailFolders/sentitems/messages", {
         "$select": "subject,body,toRecipients,ccRecipients,sentDateTime", "$orderby": "sentDateTime desc",
         "$top": "50"}, 0

@@ -5,6 +5,9 @@
   lulu academics [section] ["query"]   undergraduate grades, school, certificates, letters
   lulu document ["which"]   list your documents, or show where one is
   lulu resume               sync GitHub, propose resume edits, apply the ones you approve
+  lulu tailor <url|file>    make your resume for one job (true facts only), and show what it covers
+  lulu skills [+ "Nav2, LiDAR" | - "Kubernetes"]   skills you confirmed, or say you have / don't have
+  lulu replies              what companies answered, and how your applications are going
   lulu jobs ["focus"]       scan for new jobs / internships / PhD openings
   lulu research ["focus"]   newest papers + research ideas
   lulu apply <url>          prepare and fill an application; submits only after your "yes"
@@ -55,6 +58,18 @@ def main(argv: list[str]) -> None:
         from . import grades, resume
         grades.refresh()
         resume.interactive_update()
+    elif cmd == "tailor":
+        from pathlib import Path
+        from . import tailor
+        what = arg or input("Link to the job (or a text file with the posting): ")
+        print(tailor.tailor(Path(what).read_text(encoding="utf-8") if not what.startswith("http") and Path(what).is_file() else what))
+    elif cmd == "skills":
+        from . import tailor
+        words = [x for x in " ".join(rest[1:]).split(",")]
+        print(tailor.confirm(words if rest[:1] == ["+"] else [], words if rest[:1] == ["-"] else []))
+    elif cmd == "replies":
+        from . import replies
+        print(replies.report())
     elif cmd == "jobs":
         from . import jobs
         from .config import DIGESTS

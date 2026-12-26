@@ -82,7 +82,7 @@ _GROUPS = [   # (pattern on the message, tools it may need, does it need the pro
     (r"\b(calendar|schedule|meeting|appointments?|events?|remind|reschedule|free (on|at|this|next)|busy (on|this|next)|(what'?s|what do i have) (on|today|tomorrow))\b",
      ("add_calendar_events", "calendar_events", "calendar_change", "calendar_delete"), False),
     (r"\b(jobs?|internships?|openings?|positions?|vacanc\w+|appl(y|ied|ying|ications?)|recruiters?|tracker|https?://\S+)\b",
-     ("scan_jobs", "apply_to", "list_applications"), True),
+     ("scan_jobs", "apply_to", "list_applications", "application_replies", "tailor_resume"), True),
     (r"\b(last (time|week|chat)|earlier|previous(ly)?|before|we (decided|discussed|talked|agreed)|you (said|told|wrote)|remember when|other chat|yesterday)\b", ("recall_past_chats",), False),
     (r"\b(remember|don'?t forget|note that|keep in mind|save this)\b", ("remember",), False)]
 _GROUPS = [(re.compile(p, re.I), t, prof) for p, t, prof in _GROUPS]
@@ -144,6 +144,55 @@ def application(user: str, last: dict | None = None, has_attachments: bool = Fal
     if not urls and last and last.get("url") and not has_attachments and any(rx.search(text) for rx in (_RETRY, _OPEN, _THAT_JOB)):
         return "apply_to", dict(last)
     return None
+
+
+_RESUME = re.compile(_LEAD + r"(?:tailor|optimi[sz]e|customi[sz]e|adapt|adjust|make|create|design|build|generate|prepare|give me|get me|i (?:need|want))\b.{0,50}\b(?:resume|cv|r[ée]sum[ée])\b", re.I)
+_REPLIES = re.compile(r"\b(?:any|check|show|what|are there|did|has|have|see)\b.{0,40}\b(?:repl(?:y|ies|ied)|respon(?:ses?|ded)|hear(?:d)? back|heard|news|answer(?:s|ed)?|got back)\b.{0,60}\b(?:appl\w+|jobs?|compan\w+|recruiters?|employers?|to me)\b"
+                      r"|\b(?:repl(?:y|ies)|responses?|news|rejections?|interviews?)\b.{0,30}\b(?:my|from)\b.{0,20}\b(?:applications?|compan\w+|recruiters?|employers?)\b|\bhow (?:are|is) my (?:job )?applications? (?:doing|going)\b"
+                      r"|\bwhy (?:am i|do i|are they|have i)\b.{0,30}\breject\w*", re.I)
+_WRITE = re.compile(r"\b(?:write|draft|rewrite|compose|e-?mail (?:to|them|her|him)|cover letter|how (?:do|should|can) i)\b", re.I)
+_HEARD = [("rejected", re.compile(r"^\W*(?P<c>.{2,60}?) (?:has |have |just |already )*(?:rejected (?:me|my application)|said no|turned me down)\b|\b(?:got |was |been )(?:a )?reject\w*(?: letter| mail| email)? (?:by|from|at) (?P<d>.{2,60})", re.I)),
+          ("interview", re.compile(r"\b(?:got|have|landed|received) (?:an? |my )?(?:\w+ )?interview (?:invite |invitation |call )?(?:with|at|from) (?P<c>.{2,60})", re.I)),
+          ("offer", re.compile(r"\b(?:got|have|received) (?:an? )?(?:job )?offer (?:from|at) (?P<c>.{2,60})", re.I))]
+_KNOW = re.compile(r"^\W*(?:(?:yes|yeah|actually|ok(?:ay)?|lulu)\W+)*i (?:do |also |really |have |do not |don'?t |never |haven'?t |have not |have never )*(?:know|used?|worked with|experience (?:with|in))\b(?P<x>.{2,160})$", re.I)
+
+
+def resume_job(user: str) -> dict | None:
+    """"make a resume for this job": {"posting": link or the pasted text}, or {} when it isn't there yet."""
+    urls, text = _URL.findall(user), _URL.sub(" ", user).strip()
+    if not _RESUME.search(text[:300]) or re.search(r"\bcover letter|update my (?:resume|cv)\b", text[:300], re.I):
+        return None
+    if urls:
+        return {"posting": urls[0].rstrip(".,;")}
+    return {"posting": user} if len(text.split()) > 60 else {} if re.search(r"\b(?:for|job|role|position|ats|compan\w+|posting)\b", text, re.I) else None
+
+
+def asks_replies(user: str) -> bool:
+    return len(user) < 250 and bool(_REPLIES.search(user)) and not _WRITE.search(user)
+
+
+def heard(user: str, companies: list[str]) -> dict | None:
+    """"Acme rejected me": only for a company that is in the application list."""
+    from .replies import short
+    if len(user) > 160 or "?" in user or _WRITE.search(user):
+        return None
+    for what, rx in _HEARD:
+        if (m := rx.search(user)):
+            said = f" {short(next(g for g in m.groups() if g))} "
+            if (c := next((c for c in companies if short(c) and f" {short(c)} " in said), None)):
+                return {"company": c, "status": what, "role": user}
+    return None
+
+
+def skills_said(user: str) -> dict | None:
+    """"I know Kubernetes and GTSAM", "I don't know Nav2": the owner's own word about their skills."""
+    from .skillwords import SKILLS
+    m = _KNOW.match(user.strip())
+    if not m or "?" in user or re.search(r"\b(?:but|how|why|what|that|if|because)\b", user, re.I):
+        return None
+    names = [s.name for s in SKILLS if s.found(m["x"])]
+    no = bool(re.search(r"\b(?:don'?t|do not|never|haven'?t|have not)\b", user, re.I))
+    return {"not_have" if no else "have": names} if names else None
 
 
 def wants_browser(user: str) -> bool:

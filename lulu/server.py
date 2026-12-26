@@ -602,7 +602,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "/api/status": status, "/api/state": state, "/api/memory": memory,
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
-            "/api/applications": lambda: {"rows": store.tracker_rows()},
+            "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
             "/api/helper": lambda: __import__("lulu.helper", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
@@ -899,6 +899,8 @@ def main():
     style_retrain.start(_log_line)
     from . import formgym                     # nightly: thousands of practice forms, then learn (00:05)
     formgym.start(_log_line)
+    from . import replies                     # every 15 min: answers to applications, once Outlook is connected
+    replies.start(_log_line)
     if "--no-window" not in sys.argv:
         open_window()
     server.serve_forever()

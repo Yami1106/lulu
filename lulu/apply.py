@@ -182,6 +182,7 @@ class Application:
         self.posting, self.filled, self.left = "", {}, []
         self.resume: Path | None = None
         self.cover: Path | None = None
+        self.tailor, self.tailored = False, None         # make a resume for this job (not when the owner attached one)
         self.answered: dict[str, object] = {}          # this form's owner answers, by question
         self.placed: dict[str, tuple] = {}              # this page's answers, for Lac's re-read
         self.kept: dict[tuple, tuple] = {}              # box -> (answer, why, what the page showed right after), for Lac
@@ -921,7 +922,8 @@ class Application:
         lac = (f"Lac read {n} box{'es' if n != 1 else ''} back from the page" + (f" and put {fixed} right that the site had changed" if fixed else "") + "."
                + ("\n\nPlease look at:\n" + "\n".join(f"  ⚠ {x}" for x in odd) if odd else ""))
         consent = [label for label, _, why in self.filled.values() if why == "consent"]
-        return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n{lac}\n\n" + "\n".join(rows)
+        made = f"{self.tailored.report()}\n\n" if self.tailored else ""
+        return (f"Where: {self.plan.company} - {self.plan.role}\nSite: {self.page.url}\n{lac}\n\n{made}" + "\n".join(rows)
                 + ("\n\nYou agree to: " + "; ".join(consent) if consent else "")
                 + ("\n\nLeft empty: " + "; ".join(dict.fromkeys(self.left)) if self.left else ""))
 
@@ -995,7 +997,7 @@ class Application:
 
     def sent(self) -> str:
         p = self.plan
-        track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; cover letter {self.cover.name if self.cover else 'none'}")
+        track(p, self.url, f"Submitted {store.today()}", f"Applied via Lulu; {f'resume made for this job ({self.tailored.after}% of its skills)' if self.tailored else 'usual resume'}; cover letter {self.cover.name if self.cover else 'none'}")
         self.show(f"{p.company} confirmed your application", state="sent")
         return f"Submitted: {p.company} - {p.role}; the site confirmed it, logged in the tracker."
 
@@ -1009,6 +1011,9 @@ class Application:
             return f"That posting is closed: {self.url}"
         self.show("Reading the posting…", url=self.url)
         self.plan = p = make_plan(self.posting, self.url)
+        if self.tailor:
+            from . import tailor
+            p.concerns = [*tailor.knockouts(self.posting), *p.concerns]      # first: these reject before anyone reads a resume
         self.show("Waiting for your go-ahead", company=p.company, role=p.role)
         concerns = "\n".join(f"- ⚠ {c}" for c in p.concerns)
         ui.say(f"**{p.role} @ {p.company}** ({p.kind})\n\n{p.fit_summary}" + (f"\n\n{concerns}" if concerns else "")
@@ -1016,6 +1021,11 @@ class Application:
         if not ui.confirm(f"Go ahead and prepare the application to {p.company}?", yes="Prepare it", no="Skip",
                           detail="Lulu fills the form and uploads your resume and cover letter. Some sites save each page as a draft. Nothing is submitted until you approve the finished form."):
             return f"Skipped {p.company} - {p.role} before filling anything."
+        if self.tailor:
+            self.show("Making your resume for this job…", picture=False)
+            if (t := tailor.for_job(self.posting, p.company, p.role, self.url)):
+                self.resume, self.tailored = t.pdf, t
+                tailor.show(t)
         try:
             self.cover = _cover_letter_pdf(p.cover_letter, p)
         except Exception as e:
@@ -1131,7 +1141,8 @@ def _run(url: str, answers: str, attached: str) -> str:
     url = posting_url(url)
     headless = not has_screen()
     try:
-        pdf = resume.attached(attached) or resume.for_applications()
+        own = resume.attached(attached)
+        pdf = own or resume.for_applications()
     except Exception as e:
         return f"Stopped before opening the form: your resume file couldn't be prepared ({e}). Nothing was filled or sent."
     import os
@@ -1152,7 +1163,7 @@ def _run(url: str, answers: str, attached: str) -> str:
                 raise
             headless, ctx = True, browser(True)                   # no window on the server's own screen: hidden, as before
         a = Application(ctx, url, headless, answers)
-        a.resume = pdf
+        a.resume, a.tailor = pdf, not own
         out = ""
         try:
             a.live.__enter__()

@@ -75,6 +75,28 @@ def tracker_add(row: dict) -> None:
         w.writerow(row)
 
 
+def tracker_update(row: dict, new: dict) -> bool:
+    """Change one row in place. Every other row and column stays as it is (the owner edits this file too)."""
+    if not JOB_TRACKER.exists():
+        return False
+    raw = JOB_TRACKER.read_bytes()
+    with JOB_TRACKER.open(encoding="utf-8-sig", newline="") as f:
+        r = csv.DictReader(f)
+        cols, rows = list(r.fieldnames or TRACKER_COLS), list(r)
+    same = lambda a: all((a.get(c) or "") == (row.get(c) or "") for c in ("Priority", "Company", "Role", "Link"))
+    hit = next((x for x in rows if same(x)), None)
+    if not hit:
+        return False
+    hit.update(new)
+    tmp = JOB_TRACKER.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=[*cols, *(c for c in new if c not in cols)], extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(JOB_TRACKER)
+    return True
+
+
 def already_tracked(company: str, role: str, link: str = "") -> bool:
     c, r = company.lower().strip(), role.lower().strip()
     for row in tracker_rows():

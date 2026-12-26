@@ -64,6 +64,9 @@ def listing() -> list[dict]:
 
 
 def get(doc_id: str) -> tuple[dict, Path] | None:
+    if (doc_id or "").startswith("tailored-"):          # a resume made for one job
+        from . import tailor
+        return tailor.file(doc_id)
     if not ID.match(doc_id or ""):
         return None
     d = next((x for x in listing() if x["id"] == doc_id), None)

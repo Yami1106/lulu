@@ -583,6 +583,30 @@ the chat box's model picker; see *Local models* below. The interface is one Reac
 
 **Never commit `data/`, `export/`, or any plain-text personal file.** If unsure, run `git status` before pushing.
 
+## After applying: tailored resumes and replies (2026-12-25)
+
+**A resume per job (`lulu/tailor.py`, word list in `lulu/skillwords.py`).** The owner wants to get past automatic filters. Every
+application Lulu prepares makes one (about 2 s, no model needed): the posting's skills are weighed (title > required > preferred), those that are
+true go first and in the posting's spelling, the most relevant projects go on top, a two-line summary names the role, and it stays on one page.
+- **Only true things.** Sources: the resume, `skills` in the profile, courses passed, and what the owner confirmed ("I know Nav2" in the
+  chat, `lulu skills`). `_honest()` stops any other skill or number. Skills asked for but not known are reported, never added.
+  Bullets are never reworded. No hidden text or keyword stuffing: don't add it, recruiters see it and it is dishonest.
+- In `skillwords.py` words on one line must mean the same thing. Different tools (GTSAM, Ceres) get a line each.
+- Protected work is removed first, as for the usual resume. A resume the owner attached in the chat is sent as it is.
+- `knockouts()`: no visa sponsorship, 3+ years, PhD only. Said before the form is opened: no resume gets past those.
+- `check()` reads the PDF back as hiring systems do. If anything fails, the usual resume goes and the owner is told.
+- Shown in the final approval, and as a card in the chat. Files: `data/resume/tailored/`. Scores: `data/memory/tailored.json`.
+- By hand: `lulu tailor <link|file>`, or "make my resume for <link>".
+
+**Replies (`lulu/replies.py`).** Every 15 minutes on the server once Outlook is connected (`lulu outlook connect`, owner only).
+- First only sender, recipients, date and subject. Protected work is dropped there and its people blocked (hashes in `data/replies.json`).
+  Only mail matching a company in the tracker is opened. Fixed rules say what it is; if they can't, this machine's model (never Claude).
+- Changes the tracker's Status (`Rejected`, `Interview`, `Online test`, `Needs you`, `Offer` + date) and keeps the old one in Notes. The phone buzzes only
+  when the owner has to act. If it can't tell which role, or it looks like a scam, the tracker isn't touched.
+- Never kept or logged: the mail's text or sender. Never: answering, opening links, adding calendar events.
+- Without Outlook the owner says it: "Acme rejected me". `lulu replies` or "how are my applications going" shows the numbers, with how many
+  rejections came within two days and whether tailored resumes do better.
+
 ## Layout
 
 ```
@@ -608,6 +632,8 @@ lulu/            Python agent + server
   academics.py   undergraduate/school grades, certificates, letters (academic_records tool)
   library.py     documents given on request (send_document tool), locked in vault/docs/
   apply.py forms.py answers.py accounts.py   job applications (pages, fields, answers, job-site login)
+  tailor.py skillwords.py   a resume for one job, true facts only
+  replies.py     answers to applications, from the inbox (read-only)
   printing.py    HTML to PDF (resume, cover letter) through Playwright
   jobs.py research.py resume.py grades.py calendar_tool.py github_sync.py
 web/             React + Tailwind app (Vite). `npm run build` -> lulu/webdist/
@@ -620,7 +646,7 @@ ml/style/        style-model training on the server: prepare, train_sft, train_d
                  to_gguf (our Q8_0 GGUF writer), retrain (the whole nightly pipeline), compare
 tests/           python -m tests.<name>: test_llm_backends, test_chats, test_style,
                  test_style_retrain, test_spelling, test_grammar, test_compose, test_router, test_aside, test_profile_sync, test_summarize, test_outlook, test_jobs,
-                 test_vault, test_academics, test_library, test_mail_import, test_purpose, test_apply;
+                 test_vault, test_academics, test_library, test_mail_import, test_purpose, test_apply, test_tailor, test_replies;
                  practice.py (fake career sites), model_exam (compare local models)
 server/          Ubuntu setup script + systemd units (setup_ubuntu.sh, setup_ollama.sh, update.sh)
 scripts/         Windows helpers (shortcuts, Tailscale phone link)

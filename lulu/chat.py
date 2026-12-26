@@ -37,6 +37,10 @@ TOOLS = [
     {"name": "apply_to", "description": "Open a posting, prepare and fill the application. The owner approves (with a screenshot) before anything is submitted. If an earlier try stopped for questions, pass the owner's replies as answers.",
      "input_schema": {"type": "object", "properties": {"url": {"type": "string"},
          "answers": {"type": "string", "description": "The owner's own answers to the form's open questions, if any"}}, "required": ["url"]}},
+    {"name": "tailor_resume", "description": "Make the owner's resume for one job: the posting's own words, true facts only. Gives them the PDF; sends nothing. (apply_to already does this by itself.)",
+     "input_schema": {"type": "object", "properties": {"posting": {"type": "string", "description": "The job's link, or the posting's full text"}}, "required": ["posting"]}},
+    {"name": "application_replies", "description": "What companies answered to the owner's applications (rejections, interviews, tests) and how the applications are going.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "list_applications", "description": "All rows of the job applications tracker.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "academic_records", "description": "The owner's exact academic records: undergraduate (B.Tech) subjects, grades, SGPA/CGPA, degree and provisional certificate; masters grades; 10th/12th marks; certificates; recommendation letters (LORs). Use for ANY question about their studies, grades, GPA, subjects or letters.",
@@ -135,6 +139,18 @@ def _run_tool(name: str, args: dict) -> str:
         return resume.plain_text()
     if name == "list_applications":
         return json.dumps(store.tracker_rows(), ensure_ascii=False)
+    if name == "tailor_resume":
+        from . import tailor
+        return tailor.tailor(args["posting"])
+    if name == "confirm_skills":              # only from the owner's own words (router.skills_said)
+        from . import tailor
+        return tailor.confirm(args.get("have"), args.get("not_have"))
+    if name == "application_replies":
+        from . import replies
+        return replies.report()
+    if name == "set_application_status":      # the same: router.heard
+        from . import replies
+        return replies.set_status(args["company"], args["status"], args.get("role", ""))
     if name == "scan_jobs":
         found = jobs.scan(args.get("extra", ""))
         return (DIGESTS / "jobs_latest.md").read_text(encoding="utf-8") if found else "No new openings."
@@ -186,7 +202,8 @@ TOOL_LABELS = {
     "list_applications": "Reading your application tracker", "scan_jobs": "Searching for openings",
     "research_digest": "Reading new arXiv papers", "latest_digests": "Opening the latest digests",
     "update_resume": "Updating your resume", "apply_to": "Working on the application",
-    "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
+    "tailor_resume": "Making your resume for this job", "confirm_skills": "Noting your skills", "application_replies": "Checking for replies",
+    "set_application_status": "Updating your applications", "add_calendar_events": "Preparing calendar events", "remember": "Saving to memory",
     "export_for_phone": "Refreshing the iPhone files", "draft_in_my_style": "Writing in your voice",
     "rewrite_in_my_style": "Rewriting in your voice", "read_document": "Reading the document",
     "send_document": "Getting your document", "academic_records": "Looking up your academic records",
@@ -376,6 +393,19 @@ class Lulu:
             chat model answers from it."""
         if hooks.stopped():
             return False
+        if not has_attachments and (job := router.resume_job(user)) is not None:
+            if not job:
+                self._say("Send me the job's link, or paste the posting, and I'll make your resume for it. (When I apply for you, I do this by myself.)", hooks)
+                return True
+            out, err = self._forced("tailor_resume", job, hooks)
+            self._say(f"I couldn't make it: {out[:300]}" if err else out, hooks)
+            return True
+        for name, args in ((("set_application_status", router.heard(user, [r.get("Company", "") for r in store.tracker_rows()]))),
+                           ("confirm_skills", router.skills_said(user)), ("application_replies", {} if router.asks_replies(user) else None)):
+            if args is not None and not has_attachments:
+                out, err = self._forced(name, args, hooks)
+                self._say(f"That didn't work: {out[:300]}" if err else out, hooks)
+                return True
         if (route := router.application(user, self._last_application(), has_attachments)):
             name, args = route
             if self._resume and re.search(r"\b(resume|cv)\b", user, re.I):

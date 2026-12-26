@@ -268,12 +268,14 @@ function RepoList({ gh }: { gh: Memory['github'] }) {
 
 /* ------------------------------------------------------------ Applications */
 type Row = Record<string, string>
-const bucket = (s: string) => /^submitted/i.test(s) ? 'submitted' : /skip|not submitted|declined|reject/i.test(s) ? 'closed' : 'open'
+type Reply = { company: string; role: string; kind: string; date: string; due: string; odd: boolean; link: string; says: string }
+type Replies = { connected: boolean; last: number; error: string; items: Reply[] }
+const bucket = (s: string) => /^(interview|online test|offer|needs you)/i.test(s) ? 'answered' : /^submitted/i.test(s) ? 'submitted' : /skip|not submitted|declined|reject/i.test(s) ? 'closed' : 'open'
 
 export function ApplicationsView() {
-  const { data, reload } = useData<{ rows: Row[] }>('/api/applications')
+  const { data, reload } = useData<{ rows: Row[]; replies?: Replies }>('/api/applications')
   const [q, setQ] = useState('')
-  const [f, setF] = useState<'all' | 'submitted' | 'open' | 'closed'>('all')
+  const [f, setF] = useState<'all' | 'answered' | 'submitted' | 'open' | 'closed'>('all')
   const rows = useMemo(() => (data?.rows ?? []).filter(r =>
     (f === 'all' || bucket(r.Status ?? '') === f) &&
     (!q || Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))), [data, q, f])
@@ -285,11 +287,12 @@ export function ApplicationsView() {
       <div className="flex flex-wrap items-center gap-2 px-5 max-md:px-4 py-2.5 border-b border-line">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter company, role, status…"
           className="h-7 max-md:h-9 w-64 max-md:w-full bg-surface border border-line rounded-md px-2.5 text-[14px] max-md:text-[17px] outline-none focus:border-accent transition-colors duration-150 placeholder:text-faint" />
-        <Tabs value={f} onChange={setF} options={[
-          ['all', `All ${count('all')}`], ['submitted', `Submitted ${count('submitted')}`],
-          ['open', `Open ${count('open')}`], ['closed', `Closed ${count('closed')}`]]} />
+        <div className="max-w-full overflow-x-auto whitespace-nowrap"><Tabs value={f} onChange={setF} options={[
+          ['all', `All ${count('all')}`], ['answered', `Needs you ${count('answered')}`], ['submitted', `Submitted ${count('submitted')}`],
+          ['open', `Open ${count('open')}`], ['closed', `Closed ${count('closed')}`]]} /></div>
       </div>
       <div className="flex-1 overflow-auto">
+        {data?.replies && <ReplyList r={data.replies} />}
         <table className="w-full text-[14px] max-md:hidden">
           <thead className="sticky top-0 bg-canvas">
             <tr className="text-left text-faint border-b border-line">
@@ -325,9 +328,30 @@ export function ApplicationsView() {
   )
 }
 
+/** What companies answered, from the owner's inbox. Never the mail's text: only what it was, and Outlook's link to it. */
+function ReplyList({ r }: { r: Replies }) {
+  const items = r.items.slice(0, 8)
+  return (
+    <section className="px-5 max-md:px-4 py-3 border-b border-line">
+      <div className="flex justify-between gap-3 text-[13.5px] text-faint pb-1">
+        <h2 className="text-ink-2 font-medium">Replies</h2>
+        <span>{!r.connected ? '' : r.error ? 'Couldn’t check your mail' : r.last ? `Checked ${new Date(r.last * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'First check soon'}</span>
+      </div>
+      {!r.connected && <p className="text-mute text-[14px]">Outlook isn’t connected yet, so tell Lulu what you hear, like “Acme rejected me”.</p>}
+      {r.connected && !items.length && <p className="text-mute text-[14px]">Nothing yet.</p>}
+      {items.map((x, i) => (
+        <a key={i} href={x.link || undefined} target="_blank" rel="noreferrer" className="flex gap-3 py-1 text-[14px] max-md:text-[16px]">
+          <span className="font-mono num text-faint shrink-0">{x.date.slice(5)}</span>
+          <span className={x.kind === 'rejected' ? 'text-mute' : 'text-ink'}>{x.says}</span>
+        </a>
+      ))}
+    </section>
+  )
+}
+
 function StatusDot({ s, short }: { s: string; short?: boolean }) {
   const b = bucket(s)
-  const color = b === 'submitted' ? 'bg-ok' : b === 'closed' ? 'bg-faint' : 'bg-warn'
+  const color = b === 'answered' ? 'bg-accent' : b === 'submitted' ? 'bg-ok' : b === 'closed' ? 'bg-faint' : 'bg-warn'
   return (
     <span className="inline-flex items-center gap-1.5 text-ink-2 whitespace-nowrap">
       <span className={`size-1.5 rounded-full ${color}`} />

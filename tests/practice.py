@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from lulu import accounts, answers, apply, crew, helper, library, resume, store, ui, vault, ways
+from lulu import accounts, answers, apply, crew, helper, library, resume, store, tailor, ui, vault, ways
 
 LOGIN = {"email": "alex.chen@example.test", "password": "Practice-Only-1!"}
 PROFILE = {
@@ -273,7 +273,7 @@ def applicant(approve=True, login=True, answer=True, older=""):
         for target, name, new in [
                 (store, "profile", lambda: PROFILE), (store, "load", lambda n, default=None: mem.get(n, default)), (store, "save", lambda n, o: mem.__setitem__(n, o)),
                 (store, "today", lambda: "2026-12-22"), (store, "tracker_add", log["rows"].append), (answers, "_history", lambda: JOBS), (library, "FILES", tmp),
-                (resume, "for_applications", lambda: pdf), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
+                (resume, "for_applications", lambda: pdf), (tailor, "for_job", lambda *a: None), (tailor, "knockouts", lambda *a: []), (apply, "make_plan", lambda *a: plan), (apply, "draft_answer", lambda *a: "A draft."), (apply, "RESUMES", tmp),
                 (apply, "_cover_letter_pdf", lambda *a: pdf.with_name("Cover.pdf") if pdf.with_name("Cover.pdf").write_bytes(b"%PDF-1.4") else None), (apply, "BROWSER_PROFILE", tmp / "browser"),
                 (apply, "has_screen", lambda: False), (accounts, "FILE", tmp / "login.bin"), (vault, "notify", lambda text, *a: log["notified"].append(text)), (vault, "passphrase", lambda ask=False: "practice passphrase"),
                 (ui, "confirm", confirm), (ui, "form", form), (crew, "BOARD", tmp / "crew" / "board.json"), (crew, "second_look", lambda rows, job: log["looked"].append(rows) or []), (ui, "say", log["said"].append), (ui, "preview", preview),

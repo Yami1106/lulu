@@ -15,6 +15,16 @@ needs a private fact, answer "I'll put it in the profile".
 <!-- Write anything you want the server to do here, newest first. Example:
 - 2026-12-26: run the form gym an extra time tonight. -->
 
+### 2026-12-25: check tailored resumes and reply tracking on the server (to do, now)
+Built on the laptop (`lulu/tailor.py`, `lulu/skillwords.py`, `lulu/replies.py`; see context.md, *After applying*). Already tested there
+with made-up jobs and mail. On the server, please only check, and fix what is wrong:
+1. `python -m tests.test_tailor`, `test_replies` and `test_router` pass.
+2. The resume source is there (`data/resume/resume.html`), and `lulu tailor <link>` works for one posting from the latest job radar:
+   one page, "everything reads correctly", nothing on it that isn't true. Never submit anything for this.
+3. `lulu outlook status`. If it isn't connected, don't try to connect it: only the owner can. Send one phone notice with what they need to
+   do next (the steps at the top of `lulu/outlook.py`).
+4. Write the results here, counts only: no resume text, company names or mail in this public file.
+
 ## For the Windows laptop (not the server)
 <!-- Only the AI agent on the owner's Windows laptop acts on this section. The server's agents skip it. -->
 (none open)
