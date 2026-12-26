@@ -1,7 +1,7 @@
 """Lulu's browser on demand: the globe button in the app opens it in any chat, any time.
 
-While an application runs, the globe shows that application's browser instead (look-only while
-Lulu works). Otherwise this one opens: the same browser profile her applications use, so a site
+While an application runs, the globe shows that application's browser instead (a click there takes over from
+Lulu). Otherwise this one opens: the same browser profile her applications use, so a site
 the owner signs in to here (a Workday account, say) stays signed in for her next application.
 Only the owner drives it, from the app; Lulu does nothing in it. It closes when the owner closes
 it, after 20 minutes nobody looks at it, or when an application needs the profile.

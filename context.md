@@ -443,9 +443,14 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
   - **Show browser, any time** (2026-12-22): every application keeps one `Takeover` open for the
     whole run (`Application.live`), so the card has a Show/Hide browser button, and question and
     submit cards have one too. Each question has "Show on page" (`{"t":"show"}` scrolls to and
-    outlines its field). The view is look-only while Lulu works (`Takeover.hands`: only scrolling and
-    Show on page reach the page); clicks and typing count only on the owner's turn. Pictures are
-    taken only while the app is looking (`Takeover.seen`).
+    outlines its field). **The owner's clicks come first**
+    (their rule, 2026-12-26): looking, scrolling and Show on page leave her working; a click, a tap or a
+    key takes the browser from her (`Takeover.grab`, `Application.step_aside`). She waits until "Let Lulu
+    go on", or 20 s without a tap, then reads the page afresh (`YourHands`), keeps what they changed and
+    never puts her own answer back. A box changed by hand means the review always asks, and a change after
+    the yes to Submit asks again. Clicks are played while a model thinks too (`Application.thinking`).
+    On a phone: one finger moves the page, two zoom, a tap clicks, hold and drag drags; pictures are sent
+    phone-sized (`want`). Pictures are taken only while the app is looking. Test: `tests.test_takeover`.
   - **The globe, always there** (`lulu/freebrowser.py`, `/api/browser/open|close`): a globe in the
     chat header, the phone header and a Browser row in the menu, on every screen. While an application
     runs it shows that application live, so you can watch her go page to page. Otherwise it opens her
