@@ -132,6 +132,22 @@ def autofill():
     assert A.answer(box("Resume", True), F, c) is not A.SKIP
 
 
+def searched():
+    """A list that shows its choices only when searched, without the owner's subject: their first stand-in it has."""
+    from unittest import mock
+    app, tried = apply.Application.__new__(apply.Application), []
+    app.aim = app.watch = app.show = lambda *a, **k: None
+    app.shown = lambda f: f
+    app.filled, app.kept, app.page = {}, {}, None
+    app.fill = lambda f, v: tried.append(v) or ("" if v in ("Computer Science", "History") else f"nothing in the list matches '{v}'")
+    edu = {"education": [{"major": "Physics", "major_also": ["History"]}, {"major": "Robot Making", "major_also": ["Mechatronics", "Computer Science", "History"]}]}
+    box = {**q("Discipline", (), "combo"), "id": "x", "frame": 0, "section": "", "name": "d", "block": None}
+    with mock.patch.object(A, "facts", lambda: edu):
+        assert A.key_of(box) == "major" and app.put(box, "Robot Making", "profile") == "" and tried == ["Robot Making", "Mechatronics", "Computer Science"]
+        assert [v[1] for v in app.filled.values()] == ["Computer Science"]
+        assert app.put({**box, "label": "City"}, "Robot Making", "profile")
+
+
 def place():
     ok = [("Boston, MA, USA", "Boston, Massachusetts, United States"), ("Boston, Massachusetts, United States", "Boston, MA")]
     bad = [("Boston, MA, USA", "Boston, NY, USA"), ("Boston, MA, USA", "Boston, United Kingdom"), ("Boston, MA, USA", "Austin, MA, USA"), ("Boston, MA, USA", "Boston")]
@@ -233,7 +249,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

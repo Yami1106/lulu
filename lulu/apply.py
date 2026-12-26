@@ -518,6 +518,11 @@ class Application:
         label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
         self.aim(f["frame"], f'[data-lulu="{f["id"]}"],[data-lulu="{f["id"]}-0"]', f"{self.who(f)} {'uploads' if f['kind'] == 'file' else 'fills'}: {label}")
         bad = self.fill(f, value)
+        if bad.startswith("nothing in the list matches") and facts.key_of(f) == "major":      # a list seen only by searching it (Waymo): the owner's own stand-ins, in their order
+            for other in next((e.get("major_also") or [] for e in facts.facts()["education"] if e["major"] == value), []):
+                if not self.fill(f, other):
+                    bad, value, shown = "", other, str(other)
+                    break
         self.watch()                                              # the value appearing
         if not bad:
             self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
@@ -636,10 +641,12 @@ class Application:
         forms.no_cookies(self.page)                              # a notice over the boxes: declined, never accepted
         fields = forms.read(self.page)
         up = [f for f in fields if f["kind"] == "file" and facts.key_of(f) == "resume" and not f["value"]]
+        up = [f for f in up if f["required"] or not re.search(r"\bauto-?\s?fill\b", f["label"], re.I)] or up      # the real Resume box, not the site's "Autofill from resume" (Ashby)
+        empty = {self.box(g) for g in fields if not g["value"]}
         if not up and len(files := [f for f in fields if f["kind"] == "file"]) == 1 and facts.key_of(files[0]) == "file" and files[0]["required"]:
             up = files                                           # a single unnamed required file is the resume
         for f in up[:1]:                                         # first: many sites fill the form from it
-            had = {self.box(g) for g in fields if g["value"]}
+            had, put_at = {self.box(g) for g in fields if g["value"]}, time.time()
             self.put(f, [str(self.resume)], "your documents")
             self.page.wait_for_timeout(1200)
             self.settle(seconds=5)
@@ -655,6 +662,13 @@ class Application:
                 tried.add(self.name(f))
                 self.one(f, F, asks)
             self.page.wait_for_timeout(250)
+        if up and ways.host(self.page.url).endswith("lever.co"):
+            self.page.wait_for_timeout(max(0, int(1000 * (put_at + 7 - time.time()))))
+        if up:                                                   # Lever types its guesses four seconds after the upload: looked at once more
+            for g in forms.read(self.page):
+                if g["value"] and not g["required"] and self.box(g) in empty - self.guessed and self.box(g) not in self.kept and g["kind"] in ("text", "url", "textarea"):
+                    self.guessed.add(self.box(g))
+                    self.one(g, F, asks)
         if asks:
             self.recheck()                                       # a resume the site read, or a chosen address, rewrites boxes: right again before anyone is asked
             now = {self.name(f): f for f in forms.read(self.page)}
@@ -704,7 +718,7 @@ class Application:
             return
         if f.get("unseen"):                                      # no person can see it: left empty (Lac)
             return
-        if not f["required"] and facts.norm(f["label"]) and facts.norm(f["label"]).lower() == facts.norm(getattr(self, "company", "") or "").lower():
+        if not f["required"] and facts.norm(f["label"]) and facts.norm(f["label"]).lower() in {facts.norm(c or "").lower() for c in (getattr(self, "company", ""), getattr(getattr(self, "plan", None), "company", ""))}:
             return self.unguess(f)                               # an optional box labelled only with the company's name asks nothing: no guessing (Humble Robotics)
         a = facts.answer(f, F, self.context())
         if (a is None or a is facts.ASK) and f["required"] and not f["value"] and f["kind"] != "textarea" and not facts.key_of(f):

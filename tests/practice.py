@@ -92,7 +92,7 @@ LEVER = html("""<h1>Perception Intern</h1><form id=f><h4>Submit your application
 <li><label><div>Full name✱</div><div><input name=name required></div></label></li><li><label><div>Email✱</div><div><input name=email type=email required></div></label></li>
 <li><label><div>Phone</div><div><input name=phone></div></label></li><li><label><div>Current location</div><div><input name=location></div></label></li>
 <li><label><div>Current company</div><div><input name=org></div></label></li></ul>
-<h4>Links</h4><label><div>GitHub URL</div><div><input name=urls_gh></div></label><label><div>Portfolio URL</div><div><input name=urls_pf></div></label>
+<h4>Links</h4><label><div>GitHub URL</div><div><input name=urls_gh></div></label><label><div>Portfolio URL</div><div><input name=urls_pf></div></label><label><div>Acme</div><div><input name=urls_other></div></label>
 <h4>Questions</h4><div class=card><div class=q>Are you authorized to work in the country for which you applied?✱</div><ul><li><label><input type=radio name=c0 value=Yes required><span>Yes</span></label></li><li><label><input type=radio name=c0 value=No><span>No</span></label></li></ul></div>
 <div class=card><div class=q>What are your salary expectations?✱</div><div><input name=c1 required></div></div>
 <div class=card><div class=q>How did you hear about this job? (select all that apply)✱</div><ul><li><label><input type=checkbox name=c2 data-multi=1 value=LinkedIn><span>LinkedIn</span></label></li><li><label><input type=checkbox name=c2 data-multi=1 value="Company website"><span>Company website</span></label></li><li><label><input type=checkbox name=c2 data-multi=1 value=Friend><span>Friend</span></label></li></ul></div>
@@ -100,12 +100,12 @@ LEVER = html("""<h1>Perception Intern</h1><form id=f><h4>Submit your application
 <label><input type=checkbox name=consent required> I have read and agree to the privacy policy</label>
 <label><input type=checkbox name=news> Keep me updated about future job opportunities</label>
 <p>If you are a robot, fill this:</p><input name=trap style="display:none">
-<button type=submit>Submit application</button></form>""", "f.onsubmit=async e=>{e.preventDefault(); await post('/submit',grab()); done();}")
+<button type=submit>Submit application</button></form>""", "f.resume.onchange=()=>setTimeout(()=>{f.urls_other.value='https://example.test'},4500); f.onsubmit=async e=>{e.preventDefault(); await post('/submit',grab()); done();}")      # its resume reader is slow
 LEVER_KEY = {"resume": "Resume.pdf", "name": "Alex Chen", "email": LOGIN["email"], "phone": "555-010-4477", "location": "Springfield, Massachusetts, United States", "urls_gh": "https://github.com/example",
-             "urls_pf": "https://example.test", "c0": "Yes", "c1": "35 per hour", "c2": ["Company website"], "c3": "No", "consent": True, "news": False, "trap": ""}
+             "urls_pf": "https://example.test", "urls_other": "", "c0": "Yes", "c1": "35 per hour", "c2": ["Company website"], "c3": "No", "consent": True, "news": False, "trap": ""}
 
 ASHBY = html("""<h1>Perception Intern</h1><div id=f>
-<div><label for=a1>Name*</label><input id=a1 name=name required></div><div><label for=a2>Email*</label><input id=a2 name=email type=email required></div>
+<div><label for=a0>Autofill from resume</label><p>Upload your resume here to autofill key application fields.</p><input type=file id=a0 name=auto onchange="setTimeout(()=>{document.querySelector('[name=resume]').value=''},2500)"></div><div><label for=a1>Name*</label><input id=a1 name=name required></div><div><label for=a2>Email*</label><input id=a2 name=email type=email required></div>
 <div><label for=a3>Location*</label><div class=z__control><input id=a3 placeholder="Start typing..." aria-required=true></div></div>
 <div><label>Resume*</label><div><button type=button>Upload File</button><p>or drag and drop here</p><input type=file class=hide name=resume required></div></div>
 <div class=fe><label class=q>Do you now or will you in the future require visa sponsorship?*</label><div><button type=button class=o data-n=sponsor>Yes</button><button type=button class=o data-n=sponsor>No</button></div></div>
