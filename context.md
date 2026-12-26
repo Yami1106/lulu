@@ -597,7 +597,7 @@ the chat box's model picker; see *Local models* below. The interface is one Reac
 **A resume per job (`lulu/tailor.py`, word list in `lulu/skillwords.py`).** The owner wants to get past automatic filters. Every
 application Lulu prepares makes one (about 2 s, no model needed): the posting's skills are weighed (title > required > preferred), those that are
 true go first and in the posting's spelling, the most relevant projects go on top, a two-line summary names the role, and it stays on one page.
-- **Only true things.** Sources: the resume, `skills` in the profile, courses passed, and what the owner confirmed ("I know Nav2" in the
+- **Only true things.** Sources: the resume, `skills` and `skills_more` (the long list: matched and ticked, never typed out) in the profile, courses passed, and what the owner confirmed ("I know Nav2" in the
   chat, `lulu skills`). `_honest()` stops any other skill or number. Skills asked for but not known are reported, never added.
   Bullets are never reworded. No hidden text or keyword stuffing: don't add it, recruiters see it and it is dishonest.
 - In `skillwords.py` words on one line must mean the same thing. Different tools (GTSAM, Ceres) get a line each.

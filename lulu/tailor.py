@@ -93,7 +93,7 @@ def confirm(have: list[str] | None = None, not_have: list[str] | None = None) ->
 
 def _elsewhere() -> str:
     """True things that aren't on the resume: profile skills, finished courses, the owner's own word."""
-    items = [str(x) for x in store.profile().get("skills") or []] + list(_bank()["yes"])
+    items = [str(x) for x in store.profile().get("skills") or []] + store.more_skills() + list(_bank()["yes"])
     for sem in (store.load("grades") or {}).get("semesters") or []:
         items += [str(c.get("title", "")) for c in sem.get("courses") or [] if str(c.get("grade", ""))[:1].upper() in ("A", "B", "P")]
     return "\n".join(x for x in items if not confidential.is_confidential(x))

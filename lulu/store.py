@@ -54,6 +54,12 @@ def notes_public() -> str:
     return "".join(l for l in notes().splitlines(keepends=True) if not is_confidential(l))
 
 
+def more_skills() -> list[str]:
+    """The owner's longer skill list (`skills_more` in the profile, in groups): for matching, not for typing out."""
+    more = profile().get("skills_more") or {}
+    return [str(x) for xs in (more.values() if isinstance(more, dict) else [more]) for x in xs or []]
+
+
 def tracker_rows() -> list[dict]:
     if not JOB_TRACKER.exists():
         return []

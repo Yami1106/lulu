@@ -236,7 +236,7 @@ def facts() -> dict:
             "relocate": yn(wa.get("willing_to_relocate")), "veteran": eeo.get("veteran_status"), "gender": eeo.get("gender"), "race": eeo.get("race_ethnicity"),
             "disability": eeo.get("disability"), "pronouns": me.get("pronouns"), "birth": me.get("date_of_birth"), "relatives": me.get("relatives_at_employer"), "latino": eeo.get("hispanic_latino"), "age18": "Yes" if edu else "",
             "declarations": p.get("declarations") or {}, "education": edu, "history": _history(), "today": store.today(), "source": jobs.get("heard_about") or "Company website",
-            "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "referred": "No", "marketing": "No", "sms": None}
+            "languages": [str(x) for x in me.get("languages") or []], "skills": [str(x) for x in p.get("skills") or []], "skills_more": store.more_skills(), "referred": "No", "marketing": "No", "sms": None}
 
 
 # ---------------------------------------------------------------- memory of the owner's answers
@@ -583,7 +583,7 @@ def answer(f: dict, F: dict, ctx: dict | None = None) -> Answer | object | None:
         if not mine or kind == "combo":                          # search boxes take one at a time
             return ASK if req else SKIP
         if opts:
-            hits = [o for o in opts if any(_n(o) == _n(x) for x in mine)]
+            hits = [o for o in opts if any(_n(o) == _n(x) for x in [*mine, *(F.get("skills_more") or [] if k == "skills" else [])])]
             return Answer(hits, "profile", k) if hits and kind == "checks" else (ASK if req else SKIP)
         return give(", ".join(mine))
     if k == "today":
