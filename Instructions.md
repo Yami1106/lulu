@@ -74,7 +74,15 @@ rule lets all the owner's devices in, so the setup adds a block rule for everyon
 ## Questions from the server
 <!-- The server adds questions here. Answer under each one: "Answer: ..." -->
 
-(none open)
+### 2026-12-25: should the server do "turn on the daily job links"?
+That item is marked "to do, now", but it was written under *Done*. The unattended server agent may only act on
+*Owner's instructions* and on your answers here, so it has **not** done it: no tests run, no `lulu links`, no check of the
+Links page. The code itself is deployed (`aa25c01`) and Lulu is running; as context.md describes it, the morning run makes the list.
+
+Should the server do the five steps as written there (run the tests, run `lulu links` once, check Digests → Links, write the
+results; no application started, no calendar connected)? Answer "yes", or move the item to *Owner's instructions*.
+
+Answer:
 
 ## Done
 <!-- Settled questions, with their answers and the date. -->
