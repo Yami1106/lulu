@@ -5,7 +5,7 @@ Every morning (lulu daily) and whenever the owner asks. Two sources, both open t
   - the companies' own public boards (lulu/boards.py).
 Never LinkedIn or Indeed: their terms forbid programs, and the owner could lose the account.
 
-Plain rules pick and order the jobs (no model): in the owner's areas, in the US, not senior, not PhD-only, no citizenship
+Plain rules pick and order the jobs (no model): in the owner's areas (each field gets a share of the places), in the US, not senior, not PhD-only, no citizenship
 or sponsorship wall, at most a few per company. Applied, skipped and closed jobs leave the list and new ones take their place.
 `apply(which)` goes through chosen links: the owner says yes once to the named jobs. Each finished form
 is then sent by the owner's rule (apply.review): the crew alone when everything checks out, else after the owner's own yes.
@@ -32,7 +32,11 @@ NEVER = re.compile(r"(^|\.)(linkedin|indeed|glassdoor|ziprecruiter|handshake|joi
 
 CORE = re.compile(r"robot|perception|slam|computer vision|\bvision\b|autonom|autopilot|self.driving|locali[sz]ation|\b3d\b|lidar|sensor fusion|"
                   r"state estimation|motion planning|navigation|calibration|\bdrones?\b|\buav\b|embodied|manipulation", re.I)
-AI = re.compile(r"machine learning|deep learning|reinforcement learning|\bml\b|\bai\b|artificial intelligence|multimodal|simulation", re.I)
+AI = re.compile(r"machine learning|deep learning|reinforcement learning|\bml\b|\bai\b|artificial intelligence|multimodal|simulation|\bnlp\b|natural language|\bllms?\b|generative", re.I)
+# The owner (2026-12-25): robotics, computer science, AI, deep learning and computer vision are all good. Plain software and data jobs:
+CS = re.compile(r"software (?:engineer|develop)|\bsw?e\b|\bsde\b|computer (?:science|engineer)|computer scientist|back.?end|full.?stack|front.?end|data (?:scien|engineer)|"
+                r"\bdevelopers?\b|embedded|firmware|applied scientist|algorithm|programmer|platform engineer|infrastructure engineer", re.I)
+SHARE = {"robotics": .5, "ai": .3, "cs": .2}          # of the day's places; what one field can't fill goes to the best of the rest
 NOT_THEM = re.compile(r"undergrad|high.?school|bachelor|\bbs\b(?!\s*/)|sophomore|freshman|rising (junior|senior)|\bmba\b|marketing|sales|account|legal|\bhr\b|"
                       r"recruit|finance|learning (and|&) development|clinical|nurs|\boperator\b|post.?doc|teacher|tutor|\bpolicy\b|technician|user research|market research", re.I)
 OTHER_TRADE = re.compile(r"mechanical|electrical|manufacturing|optical|radiometr|\bfpga\b|quantum|structures|\bdesigner\b|process engineer|hardware|civil|chemical", re.I)
@@ -88,11 +92,15 @@ def score(role: str, degrees: list[str] = (), company: str = "") -> int:
         - (2 if OTHER_TRADE.search(role) else 0) - (3 if not us and DEFENSE.search(f"{company} {role}") else 0)
 
 
+def field(role: str) -> str:
+    return "robotics" if CORE.search(role) else "ai" if AI.search(role) else "cs"
+
+
 def _fits(role: str, company: str, url: str) -> bool:
     phd = "ph" in str(((store.profile().get("education") or [{}])[0]).get("degree", "")).lower()
     if not url.startswith("https://") or NEVER.search(urlparse(url).netloc) or confidential.is_confidential(f"{company} {role}"):
         return False
-    if not boards.relevant({"role": role}) or NOT_THEM.search(role):
+    if not (boards.relevant({"role": role}) or (CS.search(role) or AI.search(role)) and not boards.SENIOR.search(role)) or NOT_THEM.search(role):
         return False
     return phd or not (jobs.PHD_ONLY.search(role) and not jobs.MS_OK.search(role))
 
@@ -147,16 +155,16 @@ def refresh(limit: int = A_DAY) -> dict:
         return {**old, "failed": bad1 + bad2}
     done, had = set(old["done"]), {_same(x["url"]) for x in old["links"]}
     tracked = {_same(r["Link"]) for r in store.tracker_rows() if r.get("Link")} | {(r.get("Company", "").lower().strip(), r.get("Role", "").lower().strip()) for r in store.tracker_rows()}
-    seen, per, links = set(), {}, []
+    seen, per, good = set(), {}, []
     for j in sorted(b + a, key=lambda j: (j["score"], j["posted"]), reverse=True):
         key, name = _same(j["url"]), (j["company"].lower().strip(), j["role"].lower().strip())
         if key in done or key in tracked or name in tracked or key in seen or name in seen or per.get(name[0], 0) >= PER_COMPANY:
             continue
         seen |= {key, name}
         per[name[0]] = per.get(name[0], 0) + 1
-        links.append({**j, "new": key not in had})
-        if len(links) == limit:
-            break
+        good.append({**j, "new": key not in had})
+    first = [j for f, part in SHARE.items() for j in [x for x in good if field(x["role"]) == f][:round(limit * part)]]
+    links = sorted([*first, *[j for j in good if j not in first][:limit - len(first)]], key=good.index)      # best first, as before
     out = {"date": store.today(), "links": links, "done": old["done"][-5000:], "failed": bad1 + bad2}
     store.save("job_links", out)
     (DIGESTS / "links_latest.md").write_text(report(out), encoding="utf-8")

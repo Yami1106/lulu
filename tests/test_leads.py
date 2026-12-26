@@ -69,6 +69,15 @@ def main():
         assert name == "apply_to_links" and leads.pick(args["which"], 60) == w, (q, name, args)
     for q in ("show me today's job links", "give me job links", "any links to apply to?"):
         assert router.job_links(q) == ("job_links", {}), q
+    # every field the owner named gets places, however many robotics jobs there are; empty places go to the best of the rest
+    many = [row(t, f"{t}{n}") for t in ("Robotics Intern", "Deep Learning Intern", "Software Engineer Intern") for n in range(40)]
+    with mock.patch.object(store, "MEMORY", Path(tempfile.mkdtemp())), mock.patch.object(leads, "DIGESTS", tmp), mock.patch.object(store, "profile", return_value=PROFILE), \
+         mock.patch.object(store, "tracker_rows", return_value=[]), mock.patch.object(leads, "LISTS", {"a": "u"}), mock.patch.object(boards, "search", return_value=([], [])):
+        for rows, want in ((many, [30, 18, 12]), (many[80:] + many[:5], [5, 0, 40])):
+            with mock.patch.object(leads, "_download", return_value=rows):
+                got = [leads.field(x["role"]) for x in leads.refresh()["links"]]
+            assert [got.count(f) for f in leads.SHARE] == want and got == sorted(got, key=list(leads.SHARE).index), got
+        assert not leads._fits("Senior Software Engineer", "A", "https://a.example/1") and leads._fits("Data Scientist, New Grad", "A", "https://a.example/1")
     for q in ("don't apply to links 1-10", "should I apply to job 3?", "apply to https://x.example/jobs/1", "apply to it", "apply to all jobs at Acme that you like", "fix the link in my resume", "try again", "prepare 2 emails"):
         assert (router.job_links(q) or ("",))[0] != "apply_to_links", q
     print("job links ok: only fitting open jobs, best first, no LinkedIn, one yes for a batch, finished ones leave the list")
