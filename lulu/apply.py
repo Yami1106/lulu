@@ -1159,7 +1159,8 @@ class Application:
         yes = [x for x in forms.buttons(self.page) if re.fullmatch(r"(i )?(accept|agree|acknowledge)|continue", x["text"].strip(), re.I) and not x["disabled"]]
         if len(yes) != 1:
             return self.person(f"{h} asks you to accept its privacy statement, and Lulu isn't sure which button does that")
-        forms.press(self.page, yes[0])
+        # not forms.press: it declines cookie notices first, and this text often names cookies above its own Decline (New York Power Authority)
+        self.page.frames[yes[0]["frame"]].locator(f'[data-lulu-btn="{yes[0]["id"]}"]').click(timeout=8000)
         self.page.wait_for_timeout(800)
         self.agreed.append(f"the privacy statement of {h}, for the new account")
 

@@ -102,6 +102,10 @@ def sap():
             app.page.set_content(page % (plain + " " + more))
             app.statement("x")
             assert app.page.title() != "yes" and asked.pop(), more
+        app.page.evaluate("document.title = ''")                  # it names cookies and has a Decline: no cookie notice (New York Power Authority)
+        app.page.set_content((page % (plain + " This website uses cookies.")).replace("<div role=dialog", "<div style='position:fixed;inset:0' role=dialog").replace("<button>Cancel", "<button onclick=\"document.title='no';d.remove()\">Decline"))
+        app.statement("x")
+        assert app.page.title() == "yes" and not asked, app.page.title()
         app.page.set_content("<button>Create Account</button>")
         app.statement("x")
         assert not asked
