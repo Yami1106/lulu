@@ -222,6 +222,28 @@ def small_print():
         br.close()
 
 
+def second_try():
+    """The last try's error still stands on the page (a CAPTCHA not done in time): she waits for this try's answer, which is a new CAPTCHA, and doesn't ask about sending again (Humble Robotics)."""
+    html = """<div role=alert id=er>%s</div><input id=n aria-label=Name value=Alex><button onclick="%s">Submit application</button>"""
+    slow = "setTimeout(() => { const f = document.createElement('iframe'); f.src = 'about:blank?hcaptcha'; f.style = 'width:400px;height:400px'; document.body.append(f); }, 1500)"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for old, act, want in (("Please finish the check.", slow, "captcha"), ("", "er.textContent = 'Name is not valid.'", None), ("Please finish the check.", "er.textContent = 'Name is not valid.'", None)):
+            app, asked = apply.Application.__new__(apply.Application), []
+            app.page, app.plan, app.pid, app.live = b.new_page(), N(company="Acme", role="Intern"), "p", N(tick=None)
+            app.late_guesses, app.recheck, app.report, app.show, app.aim, app.settle = (lambda *a: None), (lambda: False), (lambda: ""), (lambda *a, **k: None), (lambda *a, **k: None), (lambda *a, **k: None)
+            def person(why):
+                asked.append(why)
+                app.page.set_content("<p>Your application was successfully submitted.</p>")
+            app.person, app.sent, app.filled = person, lambda: "sent", {}
+            app.page.set_content(html % (old, act))
+            btn = next(x for x in forms.buttons(app.page) if x["text"] == "Submit application")
+            with mock.patch.object(apply, "auto_submit", lambda: False), mock.patch.object(apply.ui, "confirm", lambda *a, **k: True), mock.patch.object(apply.ui, "is_alone", lambda: False), mock.patch.object(apply.ui, "can_show_browser", lambda: True), mock.patch.object(apply.facts, "facts", lambda: {}):
+                got = app.submit(btn)
+            assert (got == "sent" and "CAPTCHA" in asked[0]) if want else (got is None and not asked), (old, act[:30], got, asked)
+        b.close()
+
+
 def folded():
     """SAP's form is folded into sections, and "Options" in its menu is not the way on."""
     from lulu import doors, ways
@@ -429,7 +451,7 @@ def page():
 
 
 if __name__ == "__main__":
-    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, small_print, folded, visible, code_sent, errored, popped, notices, page):
+    for t in (citizenship, told, major, place, login, essay, digits, blocks, ways_on, sap, covered, autofill, searched, new_tab, small_print, second_try, folded, visible, code_sent, errored, popped, notices, page):
         t()
         print("ok", t.__name__)
     print("permissions: ok")

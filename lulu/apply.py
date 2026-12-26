@@ -1472,6 +1472,7 @@ class Application:
         b = next((x for x in forms.buttons(self.page) if x["text"] == b["text"] and not x["disabled"]), b)
         thanked = self.receipts()
         before, sure = {self.name(f) for f in forms.read(self.page)}, False
+        old = set(forms.problems(self.page))                      # said about the last try (a CAPTCHA not solved in time): no answer to this one
         self.show("Lac is pressing Submit", picture=False)
         self.aim(b["frame"], f'[data-lulu-btn="{b["id"]}"]', f"Clicking {b['text'][:40]}", click=True)
         forms.press(self.page, b)
@@ -1488,7 +1489,7 @@ class Application:
                 if self.captcha() and not had:
                     had = True
                     self.person("the site asked for a CAPTCHA after Submit, which only you can do")
-                if forms.problems(self.page) or b["text"] in [x["text"] for x in forms.buttons(self.page)] and any(f["required"] and not f["value"] for f in forms.read(self.page)):
+                if any(x not in old or n > 24 for x in forms.problems(self.page)) or b["text"] in [x["text"] for x in forms.buttons(self.page)] and any(f["required"] and not f["value"] for f in forms.read(self.page)):
                     return None
                 now = forms.read(self.page)
                 if n > 5 and now and not {self.name(f) for f in now} & before and any(x["does"] in ("next", "submit") for x in forms.buttons(self.page)):
