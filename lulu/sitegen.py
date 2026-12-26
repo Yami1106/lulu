@@ -12,6 +12,9 @@ What each copies (as these sites were built in late 2026; no names, logos or tex
               "Present Employer" as a Yes/No list, a short Description limit
   icims       month and year as two unlabelled selects under "Start Date", "Add Another Work Experience"
   taleo       the first block already open, "Current Job" ticked first, Achievements, Save and Continue
+  oracle      everything that went wrong on a real one (2026-12-26): a chat box long before the job text, a street box that
+              suggests the same street in other states and fills ZIP, city and state from it, a first resume box that
+              redraws the page and a second one that must be filled too, choices that show late, a link as Submit
 The applicant is made up (tests/practice.py) with 1-4 made-up jobs a night, newest first, one maybe current.
 """
 from __future__ import annotations
@@ -21,7 +24,7 @@ import json
 import random
 import re
 
-FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo"]
+FAMILIES = ["workday", "greenhouse", "smartrec", "successf", "icims", "taleo", "oracle"]
 MONTHS = "January February March April May June July August September October November December".split()
 
 POOL = [   # made-up jobs: (title, company, place, what they did)
@@ -193,6 +196,7 @@ class Site:
         self.jobs = jobs_for(seed)
         self.most = r.choice([0, 0, 2000, 500, 255])            # the description box's limit
         self.checks: list[tuple[str, str, object]] = []          # (what, name in what's sent, test)
+        self.job_page = ""                                       # its own posting page, when that is part of what it copies
         self.page = reword(getattr(self, "_" + self.family)(), random.Random(seed + 1))
 
     # what to expect, block by block
@@ -441,4 +445,55 @@ app.innerHTML = page1; n1.onclick = () => {{ keep(); if (!collect().fname) retur
   n2.onclick = () => {{ keep(); app.innerHTML = '<h2>Review and Submit</h2><p><button type=button id=sb>Submit</button></p>'; sb.onclick = send; }}; }};"""
         self.expect_jobs({"title": "function_{i}", "company": "employer_{i}", "from_m": "startm_{i}", "from_y": "starty_{i}", "to_m": "endm_{i}", "to_y": "endy_{i}", "current": "current_{i}", "desc": "ach_{i}"})
         return self.html("<h1>Perception Intern</h1><div id=app></div>", js)
+
+    # ------------------------------------------------------------ oracle
+    def _oracle(self):
+        r = self.r
+        self.jobs = []                                           # it takes the experience from the resume
+        late, has_own = r.choice([200, 600, 1100]), r.random() < .5
+        far = [("ASHTON", "IDAHO", "83420"), ("SPRINGFIELD", "ILLINOIS", "62701"), ("TROY", "NEW YORK", "12180"), ("DAYTON", "OHIO", "45402"), ("SPRINGFIELD", "MISSOURI", "65801")]
+        places = r.sample(far, r.randint(1, 4)) + ([("SPRINGFIELD", "MASSACHUSETTS", "01101")] if has_own else [])
+        r.shuffle(places)
+        zips = r.random() < .4
+        streets = [{"t": f"12 ELM ST, {c}, {st}{' ' + z if zips else ''}", "c": c.title(), "s": st.title(), "z": z} for c, st, z in places]
+        end = r.choice(["<button type=button id=go>Submit</button>", '<a href="#" id=go>Submit</a>'])
+        self.job_page = """<!doctype html><html><head><meta charset=utf-8><title>Careers</title></head><body><p>Skip to main content.</p><footer>Terms and Conditions · Privacy Policy</footer>
+<div><label for=bot>Ask Me Something</label><input id=bot role=combobox aria-autocomplete=list></div><script>setTimeout(() => { document.body.insertAdjacentHTML('afterbegin',
+'<h1>Perception Intern</h1><p>Boston, MA</p><p>' + 'Acme builds robots that see. You will work on mapping, detection and tests with a small team. '.repeat(16) + '</p><a href="/form">Apply Now</a>'); }, %d)</script></body></html>""" % r.choice([900, 1800, 2600])
+        js = """
+const app = $('#app'), STREETS = %s, LATE = %d; let read = false;
+// a list under a text box: type, wait, pick; the choice is written into the box, late
+function cx(id, name, label, list, more) {
+  const w = $('#' + id); w.innerHTML = `<label for="${id}-i">${label} *</label><input id="${id}-i" role=combobox aria-autocomplete=list aria-expanded=false aria-controls="${id}-m" autocomplete=off required><div role=listbox id="${id}-m" class=menu hidden></div>`;
+  const i = w.querySelector('input'), m = w.querySelector('.menu'); let timer; i.value = V[name] || '';
+  const show = () => { const q = i.value.toLowerCase(), l = list(q); m.innerHTML = ''; m.hidden = !l.length;
+    for (const x of l) { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = x.t; d.onclick = () => { m.hidden = true; m.innerHTML = ''; i.value = '';
+      setTimeout(() => { i.value = x.v || x.t; V[name] = i.value; if (more) more(x); }, LATE); }; m.append(d); } };
+  i.onclick = show; i.oninput = () => { V[name] = more ? i.value : ''; clearTimeout(timer); timer = setTimeout(show, 250); };
+  i.onkeydown = e => { if (e.key === 'Escape') { m.hidden = true; m.innerHTML = ''; } }; i.onblur = () => setTimeout(() => { m.hidden = true; }, 200);
+  return i;
+}
+const plain = o => q => o.filter(t => t.toLowerCase().includes(q)).map(t => ({t}));
+const ALL = [{z: '01101', c: 'Springfield', s: 'Massachusetts'}, ...STREETS];
+function draw() {
+  app.innerHTML = `<h2>Perception Intern</h2><h3>My Profile</h3><label for=im>Import your profile from resume</label><input type=file id=im name=import>
+    <h3>Contact Information</h3><label for=ln>Last Name *</label><input id=ln name=last required><label for=fn>First Name *</label><input id=fn name=first required>
+    <h3>Address</h3><div id=st></div><label for=a2>Address Line 2</label><input id=a2 name=street2><div id=zi></div><div id=ci></div><div id=sa></div>
+    <h3>Application Questions</h3><div id=au></div><h3>Diversity Information</h3><div id=ge></div>
+    <h3>Supporting Documents and URLs</h3><label for=ur>Upload Resume *</label><input type=file id=ur name=resume required><p>%s</p>`;
+  for (const e of app.querySelectorAll('[name]')) if (e.type !== 'file') { e.value = KEPT[e.name] || ''; e.oninput = () => { KEPT[e.name] = e.value; }; }
+  cx('st', 'street', 'Address Line 1', q => q.length < 3 ? [] : STREETS.filter(x => x.t.toLowerCase().includes(q.split(' springfield')[0])).map(x => ({...x, v: x.t.split(',')[0]})),
+    x => { for (const [id, n, v] of [['zi', 'zip', x.z], ['ci', 'city', x.c], ['sa', 'state', x.s]]) { V[n] = v; $('#' + id + '-i').value = v; } });
+  cx('zi', 'zip', 'ZIP Code', plain([...new Set(ALL.map(x => x.z))])); cx('ci', 'city', 'City', plain([...new Set(ALL.map(x => x.c))])); cx('sa', 'state', 'State', plain([...new Set(ALL.map(x => x.s))]));
+  cx('au', 'auth', 'Are you legally authorized to work in the United States?', () => [{t: 'Yes'}, {t: 'No'}]); cx('ge', 'gender', 'Gender', () => ['Female', 'Male', 'Nonbinary', 'Decline to self-identify'].map(t => ({t})));
+  im.onchange = () => { V.import = im.files[0].name; setTimeout(() => { if (!read) { read = true; KEPT.first = 'Alex'; draw(); } }, 500); };
+  go.onclick = e => { e.preventDefault(); const o = collect(); if (['last', 'first', 'street', 'zip', 'city', 'state', 'auth', 'gender', 'resume'].some(k => !o[k])) return; send(); };
+}
+draw();
+""" % (json.dumps(streets), late, end)
+        for what, name, want in (("street", "street", "12 Elm St"), ("ZIP", "zip", "01101"), ("city", "city", "Springfield"), ("state", "state", "Massachusetts"),
+                                 ("work permission", "auth", "Yes"), ("first name", "first", "Alex"), ("apartment", "street2", "Apt 3")):
+            self.expect(what, name, want)
+        self.expect("resume", "resume", lambda v: str(v or "").endswith(".pdf"))
+        return self.html("<div id=app></div>", js)
 # Cups_Y1106

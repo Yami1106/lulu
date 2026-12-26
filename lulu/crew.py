@@ -392,6 +392,8 @@ def misfit(f: dict, value) -> str:
         return "that isn't a phone number"
     if "@" in v and kind == "text" and re.search(r"\b(name|city|school|phone|address line|zip)\b", lab) and "mail" not in lab:
         return "an email address in the wrong box"
+    if re.match(r"when (will|did|do|does|can|could|are|is|would) ", lab) and not re.search(r"\d|\b(now|immediate(ly)?|asap|flexible|any ?time|available|soon|once|after|upon|spring|summer|fall|winter)\b", v, re.I):
+        return "it asks when, and that isn't a time"
     if LEFTOVER.search(v) and not re.search(r"\b(suffix|middle|gpa|gre)\b", lab):
         return "unfinished text"
     return ""

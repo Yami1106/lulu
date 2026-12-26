@@ -127,6 +127,30 @@ its own chats back in (it rescans `~/.claude/projects` each time), so nothing is
 - **A picture is never the way on** (2026-12-26, `doors.wordless`): since fb06d66 the button learner took the calendar and pencil icons for "next", so
   every Workday and SmartRecruiters copy failed in the night's practice (0 of 13). Buttons without words now get no learned meaning, and a
   button a rule knows comes before a learned one. `tests/test_sites.py` covers it: run it after any change to `doors.py`.
+- **First real batch, stopped by the owner, and what it taught** (2026-12-26; tests: `tests/test_surprise.py`):
+  - *Wrong home.* Oracle's street box suggests addresses; she took the same street in another state. Now only a suggestion with
+    the owner's ZIP, or their city and state, counts (`answers.own_street`); with none, the street stays as typed.
+  - *A job she hadn't read.* Oracle shows a chat box and footer seconds before the job, and she wrote for a job she made up.
+    `Application.read_posting` waits for the job itself, `names_job` checks it is the one on the list, and with no description
+    she stops. The list's own title is the role. Lever and Ashby links to the bare form open the description first (`posting_url`).
+  - *Open jobs taken for closed*: "until the position is filled" (`CLOSED`).
+  - *An answer pressed as "Next"*: buttons that belong to a question carry `field` and are never the way on. A Submit in plain
+    words beats a learned "Next". A `#` link is a button.
+  - *Choices not seen*: shown late, or as a chip beside the box; lists covered by something invisible; boxes redrawn after a
+    resume is read (`Application.fill` looks again once). A resume box never offers certificates.
+  - *One question held up 58 jobs.* In a list a question waits 3 minutes (20 s after one went unanswered), then that job is set
+    aside and done again at the end, where it waits as long as it takes (`ui.patience`, `leads.apply`). Running out of time is
+    not a No from the owner. Each job's result is said as it ends.
+  - *Citizenship is not where they live*: "citizen of which country" no longer gets the country of residence. "When...?" never gets
+    an answer that isn't a time (`crew.misfit`).
+- **Resume file name** (owner, 2026-12-26): what a company gets is called `Firstname_Company.pdf` (`tailor.file_name`), also when the usual
+  resume goes (`tailor.called`). A resume the owner attached keeps its own name.
+- **Learning or memorizing** (owner, 2026-12-26; `lulu/surprise.py`): each night she is scored twice with the same kinds of
+  question: forms like her practice, and forms with layouts, controls and wordings her practice never uses, plus the wordings the
+  local model wrote that night (trained on only from the next night). The gap is what she memorized. First measured: 92.7%
+  against 79.8%. **Never train on it and never copy its wordings into a rule, `formgen.WORDS` or a lesson**: fix causes in general, and
+  when a wording there has been used to fix something, retire it to formgen and write a new one. The Oracle faults above are a
+  seventh career-site copy (`sitegen._oracle`), so those are practised.
 - **Form gym** (2026-12-24, `lulu/formgen.py`, `lulu/formgym.py`, `lulu/fieldnet.py`): at 00:05 the server
   starts `python -m lulu gym` (50 min, done before the 01:00 style window; nightly rest waits for it).
   Thousands of brand-new forms (about 300 a second on 4 workers) with the made-up applicant from

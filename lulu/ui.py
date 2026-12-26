@@ -45,6 +45,27 @@ def interactive() -> bool:
     return not is_alone() and (_window() is not None or bool(sys.stdin and sys.stdin.isatty()))
 
 
+@contextmanager
+def patience(first: float, then: float):
+    """In a list of jobs, a question waits `first` seconds, not for ever; once one went unanswered the next wait
+    `then`, until the owner answers again. Yields {"missed": how many went unanswered}."""
+    w = _window()
+    state = {"first": first, "then": then, "missed": 0, "away": False}
+    if w:
+        w.patience = state
+    try:
+        yield state
+    finally:
+        if w:
+            w.patience = None
+
+
+def unanswered() -> bool:
+    """The last question ran out of time (patience): nobody said no."""
+    p = getattr(_window(), "patience", None)
+    return bool(p and p["away"])
+
+
 def say(text: str) -> None:
     if is_alone():                              # the server's log is no place for the owner's answers
         return

@@ -1,5 +1,6 @@
 """Filling and submitting applications on the practice sites (tests/practice.py), and the rules around
 it: nothing sent without a yes, no guessing, the login only where allowed. Run: python -m tests.test_apply"""
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
@@ -41,7 +42,7 @@ def test_rules():
         assert apply.run(site.url, prepare=True) == "Skipped Acme - Perception Intern: They don't sponsor visas" and not log["confirm"] and not site.sent
     with P.applicant(answer=False) as log:             # nobody answers her questions
         out = apply.run(site.url)
-        assert "need your answers" in out and "Why do you want to work" in out and not site.sent
+        assert re.search(r"needs? your answer", out) and "Why do you want to work" in out and not site.sent
         assert not any(c["q"].startswith("Submit") for c in log["confirm"])
     site = P.Site("captcha")
     with P.applicant() as log:

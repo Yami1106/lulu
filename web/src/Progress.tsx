@@ -10,6 +10,7 @@ type Night = {
   rules: number | null; learned: number | null; together: number | null
   outcome: { boxes: number; right: number; asked: number; blank: number; wrong: number }
   hardest: { name: string; missed: number }[]
+  learning: { known: number; unseen: number; boxes: number; wrong: number; forms: number; sent: number; hardest: string[] } | null
   walk: { forms: number; sent: number; asked_you: number; pressed_wrong_button: number }
   portals: { portals: number; got_in: number; sent: number; all_right: number; wrong_buttons: number }
   sites: { name: string; forms: number; sent: number }[]
@@ -49,6 +50,7 @@ export default function ProgressView() {
             {data.practising ? 'She is practising right now. Tonight’s numbers appear when she’s done.' : 'Her writing style is training right now.'}</div>}
           {data && !last && <div className="text-mute">No finished practice night yet. She practises from 00:05.</div>}
           {data && last && <Practice nights={data.nights} last={last} />}
+          {data && last && <Learning nights={data.nights} g={last.learning} />}
           {data && data.crew.night && <Crew c={data.crew} />}
           {data && last && <Whole n={last} />}
           {data && last && <TrainedOn n={last} d={data} />}
@@ -203,6 +205,26 @@ function Practice({ nights, last }: { nights: Night[]; last: Night }) {
             rows={[...nights].reverse().map(n => [day(n.night), n0(n.forms), pct(n.rules), pct(n.learned), pct(n.together), `${n.walk.sent} of ${n.walk.forms}`])} />
         </Details>
       </div>
+    </Section>
+  )
+}
+
+function Learning({ nights, g }: { nights: Night[]; g: Night['learning'] }) {
+  const had = nights.filter(n => n.learning)
+  if (!g) return (
+    <Section title="Learning or memorizing?" sub="From tonight she also takes a test on forms unlike any she practises on: other layouts, other controls and other wordings. The result appears here in the morning.">
+      <></>
+    </Section>)
+  const gap = Math.max(0, g.known - g.unseen)
+  return (
+    <Section title="Learning or memorizing?"
+      sub={`The same kinds of question, asked twice: on forms like the ones she practises, and on forms unlike any of them. ${gap <= 5 ? 'The scores are close, so what she learned carries over to new forms.' : `She drops ${Math.round(gap)} points on new forms. That part she knows by heart rather than understands.`}`}>
+      <Bars title="Score on practised and never-seen forms" max={100} color={TEAL} rows={[
+        { name: 'Forms like her practice', value: g.known, label: pct(g.known), detail: 'new forms in layouts and wordings she trains on' },
+        { name: 'Never seen before', value: g.unseen, label: pct(g.unseen), detail: `${n0(g.boxes)} questions, ${n0(g.wrong)} answered wrong; the rest she asks about or leaves blank` }]} />
+      <p className="text-[14.5px] text-mute max-w-[68ch]">{g.forms > 0 && <>She filled {g.sent} of {g.forms} never-seen forms from start to end and sent them. </>}{g.hardest.length > 0 && <>Hardest there: {g.hardest.map(h => h.replace(/\?$/, '')).join('; ').toLowerCase()}.</>}</p>
+      {had.length > 1 && <Lines title="Score on practised and never-seen forms by night" unit="%" nights={had.map(n => n.night)}
+        series={[{ name: 'like her practice', color: TEAL, values: had.map(n => n.learning!.known) }, { name: 'never seen', color: VIOLET, values: had.map(n => n.learning!.unseen) }]} />}
     </Section>
   )
 }

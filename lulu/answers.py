@@ -156,6 +156,11 @@ def key_of(f: dict) -> str:
     first = next((k for k, rx in RULES if rx.search(label)), "")
     if first == "followup" and re.match(r"if (yes|so)\b", label, re.I) and re.search(r"\bvisa (status|type|category|do you)", label, re.I):
         first = "visa_type"
+    if first in ("country", "state", "city", "location") and re.search(r"\b(citizens?(hip)?|passport|national(s|ity)?|born|birth)\b", label, re.I):
+        # where they live is not what they are a citizen of (a practice form got "United States", 2026-12-26)
+        if re.match(r"(are|do|have|is|were|did|will) ", label, re.I) or re.search(r"\b(born|birth)\b", label, re.I):
+            return ""                                    # the owner says; what practice taught her would guess "country" too
+        first = "citizenship"
     long_question = len(label.split()) > 14
     # Short-fact rules mustn't grab a long question that merely mentions the word ("...the company's location...").
     if long_question and first in {"employer", "city", "state", "country", "location", "phone", "email", "school", "degree", "major", "job_title", "portfolio",
@@ -643,6 +648,29 @@ def same_answer(value, have: str) -> bool:
     code = re.compile(r"\(\s*\+?\s*(\d{1,4})\s*\)|^\+(\d{1,4})$")
     a, b = code.search(v.strip()), code.search(h.strip())
     return bool(a and b and (a.group(1) or a.group(2)) == (b.group(1) or b.group(2)))
+
+
+def own_street(F: dict):
+    """choose() for a street box that suggests addresses while you type: only the owner's own address counts.
+    The same street exists in other states (2026-12-26): the suggestion must name their ZIP, or their city and state."""
+    zip5, city, state = str(F.get("zip") or "")[:5], _n(str(F.get("city") or "")), str(F.get("state") or "")
+    short = next((k for k, v in STATES.items() if v.lower() == state.lower()), state)
+
+    def pick(value: str, options: list[str]) -> int | None:
+        street = _n(value)
+        def own(o: str) -> bool:
+            n = _n(o)
+            if n == street:
+                return True
+            if not n.startswith(street + " "):
+                return False
+            rest = f" {n[len(street):].strip()} "
+            zips = re.findall(r"\b\d{5}\b", rest)
+            if zips:
+                return zip5 in zips
+            return bool(city) and f" {city} " in rest and any(s and f" {_n(s)} " in rest for s in (state, short))
+        return next((i for i, o in enumerate(options) if own(o)), None)
+    return pick
 
 
 def choose(value: str, options: list[str]) -> int | None:

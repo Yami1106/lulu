@@ -114,7 +114,7 @@ def day(log=print) -> str:
             break
         _save(tried={**dict(list(now["tried"].items())[-3000:]), key: "started, not finished: look on the site before you try it again"}, started=now.get("started", 0) + 1)
         try:
-            out = apply.run(x["url"], prepare=True)
+            out = apply.run(x["url"], prepare=True, title=x.get("role", ""), company=x.get("company", ""))
         except Exception as e:
             out = f"Stopped on an error: {type(e).__name__}"
         if out.startswith("Stopped: another chat"):             # the owner is applying: later today

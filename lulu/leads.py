@@ -17,6 +17,7 @@ import json
 import re
 import time
 import urllib.request
+from contextlib import nullcontext
 from urllib.parse import urlparse
 
 from . import boards, confidential, jobs, store, tailor, ui
@@ -217,6 +218,10 @@ def _finished(url: str) -> None:
         (DIGESTS / "links_latest.md").write_text(report(d), encoding="utf-8")
 
 
+WAIT_FIRST, WAIT_THEN = 180, 20      # seconds a question waits in a list before that job is set aside; then, while nobody answers
+DONE_WITH = ("Submitted", "Skipped", "That posting is closed", "Not submitted")
+
+
 def apply(which: str) -> str:
     """Apply to the chosen links, one after another. What happens to each finished form: apply.submit."""
     from . import apply as one
@@ -229,23 +234,43 @@ def apply(which: str) -> str:
                       detail=names + "\n\nLulu does them one by one, and skips any that would reject you anyway. Some sites save drafts. "
                                      + one.sending_rule()):
         return "Nothing started (you declined)."
-    said = []
-    for n, x in enumerate(chosen, 1):
-        if ui.stopped():
-            said.append(f"Stopped by you before the other {len(chosen) - n + 1}.")
-            break
-        ui.say(f"**{n} of {len(chosen)}: {x['role']} - {x['company']}**")
+    said, aside, end = {}, [], ""
+
+    def go(n: int, x: dict, again: bool = False) -> str:
+        ui.say(f"**{'Back to ' if again else ''}{n} of {len(chosen)}: {x['role']} - {x['company']}**")
         try:
-            out = one.run(x["url"], prepare=True)
+            out = one.run(x["url"], prepare=True, title=x["role"], company=x["company"])
         except Exception as e:                              # one broken site doesn't end the batch
             out = f"Stopped on an error: {type(e).__name__}: {str(e)[:150]}"
-        if out.startswith("Stopped: another chat"):
-            said.append(out)
+        said[n] = f"{n}. {x['role']} - {x['company']}: {out.splitlines()[0][:220]}"
+        return out
+
+    with ui.patience(WAIT_FIRST, WAIT_THEN) if len(chosen) > 1 else nullcontext({"missed": 0}) as p:
+        for n, x in enumerate(chosen, 1):
+            if ui.stopped():
+                end = f"Stopped by you before the other {len(chosen) - n + 1}."
+                break
+            missed = p["missed"]
+            out = go(n, x)
+            if out.startswith("Stopped: another chat"):
+                break
+            if ui.stopped():                                # stopped in the middle of this one: it isn't finished
+                continue
+            if p["missed"] > missed and not out.startswith("Submitted"):
+                aside.append((n, x))
+                ui.say("No answer yet, so this one waits. The next job goes on, and I come back to it at the end.")
+                continue
+            ui.say(out.splitlines()[0][:300])
+            if out.startswith(DONE_WITH):
+                _finished(x["url"])
+    for n, x in aside:                                      # now each question waits as long as it takes
+        if ui.stopped():
             break
-        if out.startswith(("Submitted", "Skipped", "That posting is closed", "Not submitted")):
+        out = go(n, x, again=True)
+        if not ui.stopped() and out.startswith(DONE_WITH):
             _finished(x["url"])
-        said.append(f"{n}. {x['role']} - {x['company']}: {out.splitlines()[0][:220]}")
-    sent = sum(": Submitted" in s for s in said)
-    return f"{sent} of {len(chosen)} submitted.\n\n" + "\n".join(said)
+    lines = [said[n] for n in sorted(said)] + ([end] if end else [])
+    sent = sum(": Submitted" in s for s in lines)
+    return f"{sent} of {len(chosen)} submitted.\n\n" + "\n".join(lines)
 
 # Cups_Y1106

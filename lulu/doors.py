@@ -111,7 +111,7 @@ def likely_last(btns: list[dict]) -> dict | None:
     owner is asked before it is pressed, so a good guess is enough; a menu link never qualifies."""
     net, best = load(), []
     for b in btns:
-        if b.get("does") or b.get("disabled") or wordless(b) or b.get("link") and (b.get("href") or "").split("#")[0]:
+        if b.get("does") or b.get("disabled") or b.get("field") or wordless(b) or b.get("link") and (b.get("href") or "").split("#")[0]:
             continue
         k, sure = _top(net, b) if net else ("", 0.0)
         final = bool(FINAL.search(b.get("text", "")))

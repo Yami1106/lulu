@@ -117,6 +117,7 @@ def test_said():
 def test_application():
     """A failure never stops an application, and the owner's attached resume is never swapped."""
     with mock.patch.object(T, "make", side_effect=RuntimeError("no browser")), mock.patch("lulu.ui.say") as say:
+        assert T.file_name("Valley National Bank, Inc.").endswith("_ValleyNationalBank.pdf") and T.file_name("Acme").count("_") == 1
         assert T.for_job("x", "y", "z") is None and "usual resume" in say.call_args[0][0]
     import inspect
     assert "a.resume, a.tailor = pdf, not own" in inspect.getsource(apply._run)

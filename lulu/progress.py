@@ -22,7 +22,7 @@ CHOICE = ("cards", "radio", "pills", "pills-plain", "listbox", "native-select", 
 KINDS = {"date-native": "Date picker", "async": "List that loads as you type", "cards": "Choice cards", "native-select": "Dropdown", "file": "File upload", "search": "Searchable list",
          "listbox": "Custom dropdown", "pills": "Choice buttons", "radio": "Radio buttons", "combo": "Type-or-pick box", "text": "Text box", "pills-plain": "Plain choice buttons",
          "checklist": "Tick several", "select-odd": "Unusual dropdown", "switch": "On/off switch", "check": "Checkbox", "date-split": "Date in three parts"}
-SITES = {"workday": "Workday", "taleo": "Taleo", "greenhouse": "Greenhouse", "icims": "iCIMS", "successf": "SuccessFactors", "smartrec": "SmartRecruiters"}
+SITES = {"workday": "Workday", "taleo": "Taleo", "greenhouse": "Greenhouse", "icims": "iCIMS", "successf": "SuccessFactors", "smartrec": "SmartRecruiters", "oracle": "Oracle"}
 _style: dict = {"at": None, "nights": []}
 
 
@@ -48,10 +48,19 @@ def practice(n: dict) -> dict:
             "rules": before.get("right"), "learned": after.get("right"), "outcome": _outcome(after),
             "together": _pct((learn.get("crew") or {}).get("together")),
             "hardest": [{"name": _asks(k), "missed": c} for k, c in after.get("worst") or []],
-            "walk": {k: walk.get(k, 0) for k in ("forms", "sent", "asked_you", "pressed_wrong_button")},
+            "learning": _learning(n), "walk": {k: walk.get(k, 0) for k in ("forms", "sent", "asked_you", "pressed_wrong_button")},
             "portals": {k: portals.get(k, 0) for k in ("portals", "got_in", "sent", "all_right", "wrong_buttons")},
             "sites": [{"name": SITES.get(k, k), "forms": v["forms"], "sent": v["sent"]} for k, v in (sites.get("sites") or {}).items()],
             "kinds": [{"name": KINDS.get(k, k), "right": v[0], "boxes": v[1]} for k, v in (fill.get("kinds") or {}).items()]}
+
+
+def _learning(n: dict) -> dict | None:
+    """Learning or memorizing: the same questions on the kind of form she practises and on forms unlike any of them."""
+    if not (g := n.get("learning")):
+        return None
+    w = n.get("unseen_walk") or {}
+    return {"known": g["known"]["right"], "unseen": g["unseen"]["right"], "boxes": g["unseen"]["boxes"], "wrong": g["unseen"]["wrong"] + g["unseen"]["robot"],
+            "forms": w.get("forms", 0), "sent": w.get("sent", 0), "hardest": [_asks(k) for k, _ in g["unseen"].get("worst", [])[:4]]}
 
 
 def _pct(x) -> float | None:

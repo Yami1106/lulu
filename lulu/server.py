@@ -227,9 +227,22 @@ class Conversation:
         slot = {"done": threading.Event(), "answer": None, "kind": question.get("kind")}
         self.pending[qid] = slot
         self.emit({"type": "ask", "id": qid, **question})
-        while tick and not slot["done"].is_set():
-            if tick() is True:                     # the step is plainly done (a sign-in page went away)
-                self.answer(qid, "yes")
+        p = getattr(self, "patience", None)
+        end = time.time() + (p["then"] if p["away"] else p["first"]) if p else None
+        while not slot["done"].is_set() and (tick or end):
+            if tick:
+                if tick() is True:                 # the step is plainly done (a sign-in page went away)
+                    self.answer(qid, "yes")
+            else:
+                slot["done"].wait(1)
+            if end and time.time() > end and not slot["done"].is_set():      # a list of jobs doesn't stand still for one of them
+                p["missed"] += 1
+                p["away"] = True
+                self.answer(qid, _declined(slot["kind"]))
+                break
+        else:
+            if p:
+                p["away"] = False
         slot["done"].wait()
         self.pending.pop(qid, None)
         return slot["answer"]

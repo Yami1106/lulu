@@ -61,7 +61,7 @@ WORDS = {   # the many ways sites ask; {p} is a lead-in ("Please enter your ")
                 "Do you need sponsorship to work in the US now or later?", "Will you need us to sponsor a work visa?",
                 "Do you now, or will you in the future, require immigration sponsorship?", "Visa sponsorship required?"],
     "visa_type": ["What is your current visa status?", "Visa type", "Current immigration status", "Which visa do you hold?", "Immigration status"],
-    "citizenship": ["Citizenship", "Country of citizenship", "Nationality", "What is your nationality?"],
+    "citizenship": ["Citizenship", "Country of citizenship", "Nationality", "What is your nationality?", "You are a citizen of which country?"],
     "citizen": ["Are you a U.S. citizen?", "Are you a US citizen or national?", "Are you a citizen of the United States?"],
     "relocate": ["Are you willing to relocate?", "Would you relocate for this role?", "Open to relocation?", "Are you willing to move to the job location?"],
     "veteran": ["Veteran status", "Protected veteran status", "Are you a veteran?", "Military / veteran status"],
@@ -71,7 +71,7 @@ WORDS = {   # the many ways sites ask; {p} is a lead-in ("Please enter your ")
     "major": ["Major", "Field of study", "Discipline", "Area of study", "Program of study", "Concentration"],
     "gpa": ["GPA", "Cumulative GPA", "Grade point average", "Overall GPA", "GPA (out of 4.0)", "CGPA"],
     "grad_date": ["Expected graduation date", "Graduation date", "When do you expect to graduate?", "Anticipated graduation", "Degree completion date",
-                  "Date of graduation"],
+                  "Date of graduation", "When will you finish your degree?"],
     "source": ["How did you hear about us?", "How did you hear about this job?", "Where did you find this posting?", "Source", "How did you learn about this role?"],
     "referred": ["Were you referred by an employee?", "Referral", "Were you referred?"],
     "signature": ["Signature", "Type your full name as your signature", "Electronic signature", "Sign here (type your name)"],
@@ -182,6 +182,7 @@ class Form:
         self.n += 1
         t, nm = f"t{self.n}", self.name(k)
         req = r.random() < .6 or k in ("first_name", "last_name", "email")
+        req = req and k != "marketing"                           # a form that forces the newsletter on people can't be answered right
         star, attr, opt = self.mark(req)
         label = _h.escape(self.wording(k)) + star + opt
         kind = "text"
@@ -257,7 +258,7 @@ class Form:
         if s == "legend":
             return f'<fieldset class=row><legend>{label}</legend>{box}</fieldset>'
         # split: the text is in pieces, with a hidden decoy word that must not be read
-        words = label.split(" ")
+        words = re.split(r" (?![^<]*>)", label)                  # never inside a tag
         cut = r.randrange(1, len(words)) if len(words) > 1 else 1
         return (f'<div class=row><label for="i{t}"><span>{" ".join(words[:cut])}</span> <span class=gone>Ignore</span><b>{" ".join(words[cut:])}</b></label>{box_id}</div>')
 

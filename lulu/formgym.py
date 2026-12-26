@@ -197,7 +197,9 @@ def _drill_chunk(args) -> list[dict]:
     seeds, use_net, extra, part, split = args
     from playwright.sync_api import sync_playwright
     from tests import practice
-    from . import answers, crew, fieldnet, formgen, forms
+    from . import answers, crew, fieldnet, formgen, forms, surprise
+    if part == "unseen":                                    # lulu/surprise.py: its own wordings, and only tonight's new ones
+        formgen.EXTRA.clear()
     formgen.EXTRA.update(extra)
     formgen.SPLIT = split
     rows = []
@@ -213,7 +215,7 @@ def _drill_chunk(args) -> list[dict]:
             b = p.chromium.launch()
             page = b.new_page()
             for seed in seeds:
-                form = formgen.Form(seed, part=part)
+                form = surprise.Form(seed) if part == "unseen" else formgen.Form(seed, part=part)
                 try:
                     page.set_content(form.page(), wait_until="domcontentloaded", timeout=8000)
                     page.wait_for_timeout(5)
@@ -262,6 +264,16 @@ def tally(rows: list[dict]) -> dict:
             "worst": sorted(by_key.items(), key=lambda kv: -kv[1])[:8]}
 
 
+def learning(base: int, workers: int, extra: dict, fresh: dict, split: int, log=print, forms: int = 1500) -> dict:
+    """Is she learning or memorizing? The same questions twice, with what she knows now: new forms in layouts and
+    wordings she trains on, and forms unlike any of them (lulu/surprise.py). Read and answered, not sent."""
+    known = tally(drill(list(range(base + 10**6, base + 10**6 + forms)), workers=workers, extra=extra, part="train", split=split))
+    unseen = tally(drill(list(range(base + 11 * 10**5, base + 11 * 10**5 + forms)), workers=workers, extra=fresh, part="unseen"))
+    r = {"known": known, "unseen": unseen, "gap": round(known["right"] - unseen["right"], 1), "new_tonight": sum(map(len, fresh.values()))}
+    log(f"learning or memorizing: {known['right']}% on the kind of form she practises, {unseen['right']}% on forms unlike any of them (gap {r['gap']} points)")
+    return r
+
+
 # ---------------------------------------------------------------- learning
 def _training_rows(rows: list[dict]) -> list[tuple[dict, str]]:
     return [(r["field"], r["key"]) for r in rows if r.get("field") and r["role"] != "error"]
@@ -269,8 +281,9 @@ def _training_rows(rows: list[dict]) -> list[tuple[dict, str]]:
 
 def learn(rows: list[dict], holdout: list[dict], log=print) -> dict:
     """Train on tonight's boxes and the kept misses; keep it only if it does better on unseen forms."""
-    from . import crew, fieldnet
+    from . import crew, fieldnet, surprise
     exam = {crew._label(r["field"]) for r in holdout if r.get("field")}      # never learn a wording the exam asks: that's memorizing, not learning
+    exam |= {crew._label({"label": w}) for ws in surprise.HELD.values() for w in ws}
     data = [(f, k) for f, k in _training_rows(rows) if crew._label(f) not in exam]
     if len(data) > MOST_ROWS:                                     # more boxes with the same wordings teach nothing new, they only take time
         data = random.sample(data, MOST_ROWS)
@@ -335,7 +348,7 @@ def new_wordings(minutes: float, log=print) -> dict:
     """Ask the local model for other ways forms ask each thing; keep the ones no rule reads as
     something else (a wording the rules give another meaning is likely a wrong paraphrase)."""
     from pydantic import BaseModel
-    from . import answers, formgen, llm
+    from . import answers, formgen, llm, surprise
 
     class Labels(BaseModel):
         labels: list[str]
@@ -359,7 +372,7 @@ def new_wordings(minutes: float, log=print) -> dict:
         for w in out.labels:
             w = " ".join(str(w).split())[:120]
             rule = answers.key_of({"label": w, "kind": "text", "options": [], "name": "", "placeholder": "", "auto": ""})
-            if 2 < len(w) and (rule in ("", k)) and w not in formgen.WORDS[k] and sensible(k, w):
+            if 2 < len(w) and (rule in ("", k)) and w not in formgen.WORDS[k] and w not in surprise.HELD[k] and sensible(k, w):
                 keep.append(w)
         have[k] = list(dict.fromkeys([w for w in have.get(k, []) if sensible(k, w)] + keep))[-KEEP_WORDINGS:]
         added += len(keep)
@@ -369,17 +382,18 @@ def new_wordings(minutes: float, log=print) -> dict:
 
 
 # ---------------------------------------------------------------- whole forms, end to end
-def walk(seeds: list[int], minutes: float, log=print) -> dict:
-    """Fill whole multi-step forms in the browser, as on a real site; mark what arrives."""
+def walk(seeds: list[int], minutes: float, log=print, unseen: bool = False) -> dict:
+    """Fill whole multi-step forms in the browser, as on a real site; mark what arrives.
+    unseen: forms built and worded in ways the practice never uses (lulu/surprise.py)."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from tests import practice
-    from . import answers, apply, formgen, ui
+    from . import answers, apply, formgen, surprise, ui
     end, done, right, total, asked, sent, bad = time.time() + minutes * 60, 0, 0, 0, 0, 0, 0
     misses: list[str] = []
     for seed in seeds:
         if time.time() > end:
             break
-        form = formgen.Form(seed, steps=random.Random(seed).choice([1, 2, 3]))
+        form = (surprise.Form if unseen else formgen.Form)(seed, steps=random.Random(seed).choice([1, 2, 3]))
         page, got, oops = form.page(), [], []
 
         class H(BaseHTTPRequestHandler):
@@ -430,7 +444,7 @@ def walk(seeds: list[int], minutes: float, log=print) -> dict:
             if not ok and len(misses) < 40:
                 misses.append(f"{t['key']}: {t['label'][:60]!r} wanted {str(t['gold'])[:40]!r}, sent {str(have)[:40]!r}")
     r = {"forms": done, "sent": sent, "boxes": total, "right": round(100 * right / max(1, total), 2), "asked_you": asked, "pressed_wrong_button": bad, "misses": misses[:40]}
-    log(f"walk: {done} whole forms, {sent} sent, {r['right']}% of boxes right, asked about {asked} things the profile knew")
+    log(f"walk{' (never seen before)' if unseen else ''}: {done} whole forms, {sent} sent, {r['right']}% of boxes right, asked about {asked} things the profile knew")
     return r
 
 
@@ -445,7 +459,7 @@ def apply_site(site) -> tuple[dict | None, str]:
         def log_message(self, *a): pass
 
         def do_GET(self):
-            body = (practice.posting("Acme", "/form") if self.path == "/job" else site.page).encode()
+            body = ((site.job_page or practice.posting("Acme", "/form")) if self.path == "/job" else site.page).encode()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(body)))
             self.end_headers(); self.wfile.write(body)
 
@@ -624,8 +638,9 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
     try:
         from . import formgen
         extra = {k: [w for w in v if sensible(k, w)] for k, v in _load_json(WORDINGS, {}).items()}
-        if not quick:
-            extra = new_wordings(min(8, budget_min * 0.15), log)
+        fresh: dict = {}
+        if not quick:                                       # tonight's new wordings are for tonight's exam; she trains on them from tomorrow
+            fresh = {k: new for k, v in new_wordings(min(8, budget_min * 0.15), log).items() if (new := [w for w in v if w not in extra.get(k, [])])}
         formgen.EXTRA.update(extra)
         n = 400 if quick else 6000
         t = time.time()
@@ -648,6 +663,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             log(f"buttons: {d['right']:.0%} of unseen wordings right, sure of {d['sure_of']:.0%} at {d['right_when_sure']:.1%} right ({'kept' if d['kept'] else 'not kept'})")
             after = drill(list(range(base + 2 * 10**5, base + 2 * 10**5 + 3000)), use_net=True, workers=workers, extra=extra, part="exam", split=split)
             report["after"] = tally(after)
+            report["learning"] = learning(base, workers, extra, fresh, split, log)
             log(f"on new forms in wordings she never trained on: {report['exam_rules_only']['right']}% by rules alone, {report['after']['right']}% with what she learned")
             miss = [{"key": r["key"], "field": r["field"]} for r in before + after if r["mark"] in ("asked", "wrong") and r.get("field") and r["role"] == "fact"]
             random.shuffle(miss)
@@ -657,6 +673,7 @@ def night(quick: bool = False, budget_min: float = BUDGET_MIN, log=print) -> dic
             log("filled for real: " + ", ".join(f"{k} {v[0]}%" for k, v in report["fill"]["kinds"].items()))
             report["portals"] = portal_walk(list(range(base + 8 * 10**5, base + 8 * 10**5 + 300)), min(6, max(2, (end - time.time()) / 60 / 4)), split, log)
             report["sites"] = site_walk(list(range(base + 5 * 10**5, base + 5 * 10**5 + 400)), min(15, max(3, (end - time.time()) / 60 / 2)), log)
+            report["unseen_walk"] = walk(list(range(base + 9 * 10**5, base + 9 * 10**5 + 200)), min(6, max(2, (end - time.time()) / 60 / 3)), log, unseen=True)
             report["walk"] = walk(list(range(base + 3 * 10**5, base + 3 * 10**5 + 500)), max(3, (end - time.time()) / 60 - 1), log)
         else:
             report["drilled_forms"] = n
@@ -679,6 +696,9 @@ def summary(r: dict) -> str:
     s = (f"Form practice: {r.get('drilled_forms', 0):,} new forms, {b.get('boxes', 0):,} boxes, {b.get('right')}% read and answered right. "
          f"On wordings she never trained on: {r.get('exam_rules_only', {}).get('right')}% by rules, {a.get('right')}% with what she learned. "
          f"Whole forms filled and sent: {w.get('sent', 0)}/{w.get('forms', 0)}, {w.get('right')}% of boxes right, asked you {w.get('asked_you', 0)} times.")
+    if (g := r.get("learning")):
+        s += (f" Learning or memorizing: {g['known']['right']}% on the kind of form she practises, {g['unseen']['right']}% on forms unlike any of them"
+              + (f"; {u['sent']}/{u['forms']} of those filled and sent." if (u := r.get("unseen_walk") or {}).get("forms") else "."))
     s += (f" Boxes no person could see, filled: {b.get('robot', 0)} (aim 0). Real boxes missed: {b.get('unread', 0)} unread,"
           f" {b.get('blank', 0)} left blank.")
     if (fk := (r.get("fill") or {}).get("kinds")):

@@ -30,7 +30,7 @@ from .config import BROWSER_PROFILE, DATA, PLAYWRIGHT_CHANNEL, RESUMES, find
 MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
                   r"successfully (submitted|applied)|we('ve| have) received your|your application was", re.I)
-CLOSED = re.compile(r"no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
+CLOSED = re.compile(r"no longer (accepting|available|open)|(?<!until the )(?<!when the )(?<!once the )(?<!until this )(?<!until )position (has been|is) (filled|closed)|job (is )?(closed|expired)|posting has (closed|expired)", re.I)
 GUARD = re.compile(r"security check|support id\b|incident id|access denied|request (unsuccessful|blocked)|checking (your|the) browser|just a moment|pardon our interruption|are you a (robot|human)", re.I)
 BLOCKED = ("the site shows a security check instead of the job, and Lulu doesn't get around those. Open the Lulu app and send her the link there: "
            "she shows you the page and you do the check yourself")
@@ -52,6 +52,7 @@ class Draft(BaseModel):
     answer: str
 
 
+RESUME_AGAIN = "Try my resume for this job again"
 _ONE = threading.Lock()          # one browser profile: one application at a time, whichever chat asks
 
 
@@ -63,9 +64,10 @@ def _page_text(page, limit=15000) -> str:
     return page.inner_text("body")[:limit]
 
 
-def make_plan(posting: str, url: str) -> Plan:
+def make_plan(posting: str, url: str, title: str = "") -> Plan:
     plan = llm.ask_json("apply",
         f"""The owner wants to apply to this posting ({url}). Today is {store.today()}.
+{f"The job is: {title}. Use that role, not another one the page mentions." if title else ""}
 {confidential.RULE_FOR_CLAUDE}
 
 <profile>
@@ -96,6 +98,10 @@ one, and stay under 300 words. List real concerns
 fine or not mentioned. If there are none, return an empty list. `kind` is Full-time, Internship, PhD or RA.
 Set should_apply false only if a concern rules him out.""", Plan, effort="high")
     from .jobs import CLEARANCE
+    if title:                                            # the list knows what the job is called; a small model may rename it
+        plan.role = title
+        if re.search(r"\bintern(ship)?\b|co-?op\b", title, re.I):
+            plan.kind = "Internship"
     plan.concerns = real_concerns(plan.concerns)
     if CLEARANCE.search(posting) and not re.search(r"citizen|clearance", " ".join(plan.concerns), re.I):
         plan.concerns.append("The posting asks for US citizenship or a security clearance")
@@ -207,6 +213,8 @@ class Application:
         self.cover: Path | None = None
         self.tailor, self.tailored = False, None         # make a resume for this job (not when the owner attached one)
         self.walls: list[str] = []                       # why this job would say no whatever is sent
+        self.company = ""                                # what the list of links calls the company
+        self.title = ""                                  # what the list of links calls this job
         self.prepare = False                             # True: preparing was already approved, from a list of links
         self.letter_doubt = ""                           # why the cover letter needs the owner's eyes
         self.unlooked = False                            # Lulu's own model couldn't go over the answers
@@ -337,6 +345,39 @@ class Application:
                 pass
             self.page.wait_for_timeout(400)
 
+    def names_job(self, text: str) -> bool:
+        """Does this page name the job the list sent her to? Half of its longer words is enough."""
+        words = [w for w in dict.fromkeys(re.findall(r"[a-z+#]{4,}", self.title.lower())) if w not in ("intern", "internship", "engineer", "with", "and")]
+        low = text.lower()
+        return sum(w in low for w in words) * 2 >= len(words) if words else bool(self.title) and self.title.lower() in low
+
+    def read_posting(self, seconds: float = 20) -> str:
+        """The job description itself. Some sites (Oracle) show a chat box and a footer seconds before the job:
+        reading that, she once made up the job, its resume and its letter (2026-12-26)."""
+        end, was, since = time.time() + seconds, "", time.time()
+        while True:
+            try:
+                now = self.text()[:15000]
+                if now != was:
+                    since = time.time()
+                elif now.strip() and not self.title and time.time() - since > 8:      # short, and it stays so: that is the page
+                    return now
+                real = [f for f in forms.read(self.page) if f["kind"] not in ("search", "file")]
+                size, named = len(now.strip()), self.names_job(now)
+                there = CLOSED.search(now[:6000]) or len(real) >= 3 or size > 1200 and (named or not self.title) or (
+                    (named if self.title else True) and any(b["does"] in ("apply", "submit") for b in forms.buttons(self.page)))
+                if there and now == was or self.guarded():
+                    return now
+                was = now
+            except Exception:                                     # mid-navigation
+                pass
+            if time.time() > end:
+                break
+            self.page.wait_for_timeout(500)
+        if len(was.strip()) < 100 or self.title and not self.names_job(was) and len(was.strip()) < 1200:
+            raise Stop("the job description never appeared on the page, so Lulu can't check it or write for it")
+        return was
+
     def past_guard(self) -> None:
         if self.guarded():
             self.show("The site is showing a security check")
@@ -380,7 +421,7 @@ class Application:
             finally:
                 self.live.hands = False
             if not ok:
-                raise Stop(f"{why}. You chose to stop here")
+                raise Stop(why if ui.unanswered() else f"{why}. You chose to stop here")
             self.helped = True
             self.page = self.newest()
             self.settle(seconds=3)
@@ -405,7 +446,7 @@ class Application:
             confidential.assert_clean(shown, "A form answer")
         label = facts.norm(f["label"])[:140] or f["name"] or ("File" if f["kind"] == "file" else "Answer")
         self.aim(f["frame"], f'[data-lulu="{f["id"]}"],[data-lulu="{f["id"]}-0"]', f"{self.who(f)} {'uploads' if f['kind'] == 'file' else 'fills'}: {label}")
-        bad = forms.fill(self.page, f, value, facts.choose)
+        bad = self.fill(f, value)
         self.watch()                                              # the value appearing
         if not bad:
             self.filled[f"{f['section']}|{f['label']}|{f['id'] if not f['label'] else ''}"] = (facts.norm(f["label"])[:140] or f["name"], "ticked" if f["kind"] == "check" else shown, why)
@@ -416,6 +457,29 @@ class Application:
                       {"key": f"{f['section']}|{label}", "label": label, "value": ("ticked" if value else "left empty") if f["kind"] == "check" else shown[:1500],
                        "why": why, "file": f["kind"] == "file"})
         return bad
+
+    def fill(self, f: dict, value) -> str:
+        """forms.fill, and once more when the page redrew the box under her hand (reading a resume does that)."""
+        street = f["kind"] == "combo" and facts.key_of(f) == "street"
+        how = facts.own_street(facts.facts()) if street else facts.choose
+        where = facts.facts()
+        f = {**f, "free": True, "also": [" ".join(str(x) for x in (value, where.get("city"), where.get("state")) if isinstance(x, str) and x)]} if street else f                  # no suggestion is the owner's address: it stays as typed
+        bad = forms.fill(self.page, f, value, how)
+        if not re.match(r"\w*Error$|the list closed", bad or ""):
+            return bad
+        self.page.wait_for_timeout(700)
+        try:
+            same = [g for g in forms.read(self.page) if self.box(g) == self.box(f)]
+        except Exception:
+            return bad
+        if len(same) != 1:
+            return bad
+        g = same[0]
+        if g["value"] and isinstance(value, str) and not street and facts.same_answer(value, g["value"]):
+            return ""                                             # it did take it, only late
+        if g["kind"] == "file" and g["value"]:
+            return ""
+        return forms.fill(self.page, {**g, **({"free": True, "also": f["also"]} if street else {})}, value, how)
 
     @staticmethod
     def who(f: dict) -> str:
@@ -515,6 +579,12 @@ class Application:
                 tried.add(self.name(f))
                 self.one(f, F, asks)
             self.page.wait_for_timeout(250)
+        if asks:
+            self.recheck()                                       # a resume the site read, or a chosen address, rewrites boxes: right again before anyone is asked
+            now = {self.name(f): f for f in forms.read(self.page)}
+            asks = [(now.get(self.name(f), f), why) for f, why in asks]                                # their ids may be new
+            asks = [(f, why) for f, why in asks if not (why and f["value"] and not f["error"] and isinstance(a := facts.answer(f, F, self.context()), facts.Answer)
+                                                        and isinstance(a.value, str) and facts.same_answer(a.value, str(f["value"])))]
         if asks:
             self.ask_owner(asks)
             fresh = []                                           # and the owner's answers can too
@@ -682,6 +752,11 @@ class Application:
                 q |= {"kind": "select", "options": ["Yes, tick it", "No, leave it empty"]}
             elif kind == "file":
                 docs = [d["title"] for d in library.listing() if library.get(d["id"])]
+                if k == "resume":                                # the resume made for this job, never a certificate in its place
+                    q |= {"kind": "select", "options": [RESUME_AGAIN, "Leave it empty"], "value": RESUME_AGAIN, "why": f"it didn't attach ({why or 'the page refused it'})"}
+                    cards.append(q)
+                    by_id[q["id"]] = (f, k)
+                    continue
                 want = {"transcript": "transcript", "lor": "recommendation", "degree_file": "degree certificate"}.get(k, "")
                 under = re.search(r"undergrad|bachelor", f["label"], re.I)
                 hit = [d for d in docs if want and want in d.lower() and (k != "transcript" or bool(under) == ("b.tech" in d.lower()))]
@@ -700,14 +775,16 @@ class Application:
                              "Not sure what one means? Press Show on page, or ask her in the chat.",
                       browser=self.pid, tick=self.live.tick)
         if got is None:
-            raise Stop("some questions need your answers:" + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
+            raise Stop(f"{len(cards)} question{'s need' if len(cards) != 1 else ' needs'} your answer: " + "; ".join(c["label"][:60] for c in cards[:3]) + "".join(f"\n  ? {c['label'][:160]}" for c in cards))
         blank = []
         for c in cards:
             f, k = by_id[c["id"]]
             v = got.get(c["id"]) or ""
             if f["kind"] == "check":
                 v = "yes" if v == "Yes, tick it" else ""
-            if f["kind"] == "file":
+            if f["kind"] == "file" and v == RESUME_AGAIN:
+                v = [str(self.resume)]
+            elif f["kind"] == "file":
                 d = next((d for d in library.listing() if d["title"] == v), None)
                 v = [str(self.named_copy(d))] if d else ""
             if not v:
@@ -921,11 +998,14 @@ class Application:
 
     def next_button(self, fields: list[dict]) -> dict | None:
         real = [f for f in fields if f["kind"] != "search"]
-        bs = [{**b, "does": b["does"] or (doors.meaning(b) if self.filled else ""), "known": bool(b["does"])} for b in forms.buttons(self.page)]     # learned wordings: only once in the form
+        here = self.page.url.split("#")[0]
+        def leaves(b: dict) -> bool:                             # a link to another page; "#" is a button drawn as a link
+            return b["link"] and bool(b["href"]) and not re.match(r"javascript:", b["href"], re.I) and not (b["href"].endswith("#") and b["href"].split("#")[0] == here)
+        bs = [{**b, "does": b["does"] or (doors.meaning(b) if self.filled and not b.get("field") else ""), "known": bool(b["does"])} for b in forms.buttons(self.page)]     # learned wordings: only once in the form
         bs.sort(key=lambda b: b["does"] == "next" and not b["known"])                    # "Save and Continue" before one she only thinks goes on
         bs = [b for b in bs if b["does"] in ("next", "submit", "apply", "sign_in") and not b["disabled"]]
-        for w in ("next", "submit"):
-            hit = [b for b in bs if b["does"] == w and (not b["link"] or not b["href"] or w == "next" and not real)]
+        for w, known in (("next", True), ("submit", True), ("next", False), ("submit", False)):      # a Submit in plain words beats a "Next" she only believes in
+            hit = [b for b in bs if b["does"] == w and b["known"] == known and (not leaves(b) or w == "next" and not real)]
             if hit:
                 return hit[-1] if w == "submit" else hit[0]
         hit = [b for b in bs if b["does"] == "apply"]
@@ -946,7 +1026,7 @@ class Application:
 
     def wake_submit(self) -> dict | None:
         """A grey last button: some sites light it up once the end of the page has been seen. Lac reads down to it."""
-        grey = lambda: next((b for b in forms.buttons(self.page) if (doors.meaning(b) or ("submit" if doors.FINAL.search(b["text"]) else "")) in ("submit", "next") and b["disabled"]), None)
+        grey = lambda: next((b for b in forms.buttons(self.page) if not b.get("field") and (doors.meaning(b) or ("submit" if doors.FINAL.search(b["text"]) else "")) in ("submit", "next") and b["disabled"]), None)
         b = grey()
         if not b:
             return None
@@ -1049,6 +1129,8 @@ class Application:
             self.show("Ready to submit: check it, then decide")
         if not may and not ui.confirm(f"Submit this application to {p.company}?", detail=(found + "\n\n" if found else "") + self.report(), yes="Submit application", no="Don't submit",
                           image=picture, browser=self.pid, tick=self.live.tick):
+            if ui.unanswered():
+                raise Stop("it's filled and ready, and waits for your yes")
             track(p, self.url, f"Not submitted {store.today()} (declined in Lulu)")
             return f"Not submitted: {p.company} - {p.role} (you declined)."
         if had and ui.can_show_browser():                         # after the yes: a solved CAPTCHA expires in two minutes
@@ -1132,11 +1214,11 @@ class Application:
         page.goto(self.url, wait_until="domcontentloaded", timeout=45000)
         self.arrive()
         self.past_guard()
-        self.posting = self.text()[:15000]
+        self.posting = self.read_posting()
         if CLOSED.search(self.posting[:6000]) and not forms.read(page):
             return f"That posting is closed: {self.url}"
         self.show("Reading the posting…", url=self.url)
-        self.plan = p = make_plan(self.posting, self.url)
+        self.plan = p = make_plan(self.posting, self.url, self.title)
         from . import jobs, tailor
         self.walls = tailor.knockouts(self.posting)
         flags, cap = jobs.checks({"role": p.role, "text": self.posting}, p.kind)
@@ -1157,9 +1239,12 @@ class Application:
             return f"Skipped {p.company} - {p.role} before filling anything."
         if self.tailor:
             self.show("Making your resume for this job…", picture=False)
-            if (t := tailor.for_job(self.posting, p.company, p.role, self.url)):
+            short = self.company if self.company and p.company.lower().startswith(self.company.lower()) else p.company      # "Oceaneering", not "Oceaneering International"
+            if (t := tailor.for_job(self.posting, short, p.role, self.url)):
                 self.resume, self.tailored = t.pdf, t
                 tailor.show(t)
+            else:
+                self.resume = tailor.called(self.resume, short)
         try:
             self.cover = _cover_letter_pdf(p.cover_letter, p)
         except Exception as e:
@@ -1167,7 +1252,7 @@ class Application:
         try:
             return self.walk()
         except Stop as e:
-            track(p, self.url, f"Not submitted {store.today()} (needs you: {str(e).splitlines()[0][:90]})")
+            track(p, self.url, f"Not submitted {store.today()} (needs you: {str(e).splitlines()[0][:200]})")
             return (f"Stopped before finishing: {e}\nYou can finish it at {self.page.url if self.page.url.startswith('http') else self.url}, "
                     "or tell Lulu to apply again.")
 
@@ -1251,7 +1336,7 @@ def has_screen() -> bool:
     return os.name == "nt" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-def run(url: str, answers: str = "", resume: str = "", prepare: bool = False) -> str:
+def run(url: str, answers: str = "", resume: str = "", prepare: bool = False, title: str = "", company: str = "") -> str:
     """Returns the outcome for the chat. answers: anything the owner already said about this form.
     resume: a resume attached in the chat (a name in resume.ATTACHED), used if it may be sent.
     prepare: the owner already said yes to preparing this one (a list, lulu/leads.py). Submitting still asks."""
@@ -1260,17 +1345,19 @@ def run(url: str, answers: str = "", resume: str = "", prepare: bool = False) ->
     if not _ONE.acquire(blocking=False):
         return "Stopped: another chat is already filling an application. Finish or stop that one first, then ask again."
     try:
-        return _run(url, answers, resume, prepare)
+        return _run(url, answers, resume, prepare, title, company)
     finally:
         _ONE.release()
 
 
 def posting_url(url: str) -> str:
     """Workday: the job itself, not a page inside its application (that one is only a sign-in form)."""
+    url = re.sub(r"(jobs\.(?:eu\.)?lever\.co/[^/?]+/[\w-]+)/apply/?(?=\?|$)", r"\1", url, flags=re.I)      # the form alone doesn't say what the job is, or whether they sponsor
+    url = re.sub(r"(jobs\.ashbyhq\.com/[^/?]+/[\w-]+)/application/?(?=\?|$)", r"\1", url, flags=re.I)
     return re.sub(r"(myworkdayjobs\.com/.+?)/apply(?:/\w+)?/?(?=\?|$)", r"\1", url, flags=re.I)
 
 
-def _run(url: str, answers: str, attached: str, prepare: bool = False) -> str:
+def _run(url: str, answers: str, attached: str, prepare: bool = False, title: str = "", company: str = "") -> str:
     from playwright.sync_api import sync_playwright
     from . import resume
     url = posting_url(url)
@@ -1299,7 +1386,7 @@ def _run(url: str, answers: str, attached: str, prepare: bool = False) -> str:
             headless, ctx = True, browser(True)                   # no window on the server's own screen: hidden, as before
         a = Application(ctx, url, headless, answers)
         a.resume, a.tailor = pdf, not own
-        a.prepare = prepare
+        a.prepare, a.title, a.company = prepare, title, company
         out = ""
         try:
             a.live.__enter__()

@@ -221,7 +221,11 @@ SCAN_JS = r"""
       const shell = el.closest('[class*=control]') || el.parentElement;
       const wd = el.closest('[data-automation-id*=multiSelect],[data-uxi-widget-type=multiselect],[data-automation-id=formField]');
       const pill = wd && [...wd.querySelectorAll('[data-automation-id=selectedItem],[data-automation-id=selectedItemList] [title]')].map(e => clean(e.getAttribute('title') || e.innerText)).find(Boolean);
-      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) || pill || '' : clean(el.innerText);
+      // the choice shown as a chip beside the box, never in it; only when that box is the only one there
+      const chip = () => { const home = el.parentElement?.querySelectorAll('input:not([type=hidden]),select,textarea').length === 1 ? el.parentElement : null;
+        const c = home && [...home.querySelectorAll('[data-automation-id=selectedItemList],[class*=chip],[class*=token],[class*=selected-item],[class*=selectedItem]')].find(e => !e.contains(el) && !e.closest('[role=listbox],[role=option],label') && shown(e) && clean(e.innerText));
+        return c ? clean(c.innerText).replace(/\s*[×✕✖]\s*$/, '') : ''; };
+      let v = el.tagName === 'INPUT' ? el.value || clean(shell?.querySelector('[class*=single-value],[class*=singleValue],[class*=multi-value],[class*=multiValue]')?.innerText) || pill || chip() || '' : clean(el.innerText);
       if (/^(select|choose|search|start typing|--|please)/i.test(v)) v = '';
       push([el], 'combo', label, { value: v, typing: el.tagName === 'INPUT' }); continue;
     }
@@ -252,7 +256,7 @@ BUTTONS_JS = r"""
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); if (!text || text.length > 60) continue;
     const id = prefix + (n++); el.setAttribute('data-lulu-btn', id);
     let sec = ''; for (let p = el; p && !sec; p = p.parentElement) for (let s = p.previousElementSibling; s && !sec; s = s.previousElementSibling) { const h = s.matches('h1,h2,h3,h4,[role=heading],legend') ? s : [...s.querySelectorAll('h1,h2,h3,h4,[role=heading]')].pop(); if (h) sec = h.innerText.trim().slice(0, 80); }
-    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit' });
+    out.push({ id, text, link: el.tagName === 'A', href: el.href || '', disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true', section: sec, submit: el.type === 'submit', field: el.hasAttribute('data-lulu') });
   } return out; }
 """
 
@@ -460,7 +464,7 @@ def options_of(page, f: dict) -> list[str]:
     if f["options"] or f["kind"] != "combo":
         return f["options"]
     try:
-        _loc(page, f).click(timeout=4000)
+        _click(page, _loc(page, f))
         got = [t for t, _ in _wait_options(page, f, 1.5)]
         page.keyboard.press("Escape")
         return got
@@ -545,15 +549,28 @@ def _short(val: str) -> list[str]:
     return out[:5]
 
 
+def _click(page, loc) -> None:
+    """Click it, also when something lies on top: a list left open, or an invisible box over a real one."""
+    try:
+        loc.click(timeout=2000)
+    except Exception:
+        page.keyboard.press("Escape")
+        try:
+            loc.click(timeout=1500)
+        except Exception:
+            loc.focus(timeout=1500)
+            loc.dispatch_event("click")
+
+
 def _fill_combo(page, f: dict, val: str, choose) -> str:
     loc = _loc(page, f)
     stale = [t for t, _ in _options_open(page, f)]          # another field's list left open: not this one's
-    loc.click(timeout=4000)
+    _click(page, loc)
     opts = _wait_options(page, f, 1.0, unlike=stale or None)
     i = choose(val, [t for t, _ in opts]) if opts else None
     offered = bool(opts)                                    # it has a list of its own: free text won't stick
     if i is None and f.get("typing"):                       # search as you type: full, then shorter
-        for q in dict.fromkeys([val, val.replace("&", "and"), val.split(",")[0], *_short(val), val.split(" (")[0].split()[0] if val.split() else val]):
+        for q in dict.fromkeys([val, *f.get("also", []), val.replace("&", "and"), val.split(",")[0], *_short(val), val.split(" (")[0].split()[0] if val.split() else val]):
             loc.fill("", timeout=2000)
             before = [t for t, _ in opts]                       # the list that was open before typing
             loc.press_sequentially(q, delay=20)
@@ -575,23 +592,33 @@ def _fill_combo(page, f: dict, val: str, choose) -> str:
                 break
     if i is None:
         page.keyboard.press("Escape")
-        if f.get("typing") and not opts and offered:
+        if f.get("typing") and not opts and offered and not f.get("free"):
             loc.fill("", timeout=2000)
-        elif f.get("typing") and not opts:                    # free text allowed (a school not in the list)
+        elif f.get("typing") and (not opts or f.get("free")):                    # free text allowed (a school not in the list)
             loc.fill(val, timeout=2000)
             loc.blur()
             page.wait_for_timeout(300)                          # some lists wipe what isn't theirs a moment later
             return "" if loc.input_value() == val else f"nothing in the list matches '{val}'"
         return f"nothing in the list matches '{val}'"
     text, target = opts[i]
-    target.click(timeout=4000)
+    try:
+        target.click(timeout=2500)
+    except Exception:                                        # covered: no Escape here, that would close the list
+        for ev in ("mousedown", "mouseup", "click"):
+            if target.count():
+                target.dispatch_event(ev, timeout=1500)
     page.wait_for_timeout(120)
     if f.get("typing"):                                      # Workday's pick-several lists stay open after a pick
         try:
             loc.press("Escape", timeout=1500)
         except Exception:
             pass
-    now = next((x for x in read(page) if x["id"] == f["id"]), None)
-    return "" if not now or now["value"] and _bare(now["value"])[:12] in _bare(text) or _bare(text)[:12] in _bare((now or {}).get("value", "")) \
-        else f"the list closed without choosing '{text}'"
+    end = time.time() + 2                                    # Oracle shows the choice a moment after the list closes
+    while True:
+        now = next((x for x in read(page) if x["id"] == f["id"]), None)
+        if not now or now["value"] and _bare(now["value"])[:12] in _bare(text) or _bare(text)[:12] in _bare(now["value"]):
+            return ""
+        if time.time() > end:
+            return f"the list closed without choosing '{text}'"
+        page.wait_for_timeout(150)
 # Cups_Y1106

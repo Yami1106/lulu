@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import html as H
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -323,6 +324,23 @@ class Tailored:
         return "\n".join(rows)
 
 
+def file_name(company: str) -> str:
+    """What the company sees the resume called: Firstname_Company.pdf (owner, 2026-12-26). No spaces, no "Inc."."""
+    from . import persona
+    who = re.sub(r"\W+", "", (persona.owner().get("name") or "").split(" ")[0]) or "Resume"
+    co = re.sub(r"[,\s]+(inc|llc|ltd|corp|corporation|co|gmbh|plc|l\.?p)\.?\s*$", "", (company or "").strip(), flags=re.I)
+    co = "".join(w[:1].upper() + w[1:] for w in re.findall(r"\w+", co.replace("'", "").replace("’", "")))[:60]
+    return f"{who}_{co or 'Company'}.pdf"
+
+
+def called(pdf: Path, company: str) -> Path:
+    """The usual resume, for when none could be made for this job: the same file under this company's name."""
+    out = OUT / "usual" / file_name(company)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(pdf, out)
+    return out
+
+
 def make(posting: str, company: str, role: str, url: str = "") -> Tailored | None:
     """The resume for this posting, or None when there's nothing to go on (the usual one is used then)."""
     want = wanted(posting, role)
@@ -338,7 +356,7 @@ def make(posting: str, company: str, role: str, url: str = "") -> Tailored | Non
     # true words to add, the most asked for first; also the posting's word where the resume only has a synonym
     add = [n for n in want if n in m.can or n in m.on and not any(_covers(w, want[n][2]) for w in want[n][0].found(text))][:MAX_ADDED]
     slug = lambda s, n: re.sub(r"\W+", "_", s).strip("_")[:n] or "job"
-    out = OUT / f"{slug(company, 30)}_{slug(role, 50)}" / f"{resume.STEM}.pdf"
+    out = OUT / f"{slug(company, 30)}_{slug(role, 50)}" / file_name(company)
     out.parent.mkdir(parents=True, exist_ok=True)
     n_proj = len(_PROJ.findall(base))
     tries = [(True, k, add) for k in range(n_proj, min(MIN_PROJECTS, n_proj) - 1, -1)] + [(False, min(MIN_PROJECTS, n_proj), add[:3])]

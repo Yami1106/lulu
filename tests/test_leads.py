@@ -49,7 +49,7 @@ def main():
         with mock.patch.object(ui, "confirm", return_value=True) as ask, mock.patch.object(apply, "run", side_effect=outs) as run, mock.patch.object(ui, "stopped", return_value=False):
             r = leads.apply("1-4")
         assert ask.call_count == 1 and all(x["company"] in ask.call_args.kwargs["detail"] for x in first) and apply.sending_rule() in ask.call_args.kwargs["detail"]
-        assert [c.args[0] for c in run.call_args_list] == [x["url"] for x in first] and all(c.kwargs == {"prepare": True} for c in run.call_args_list)
+        assert [c.args[0] for c in run.call_args_list] == [x["url"] for x in first] and [c.kwargs for c in run.call_args_list] == [{"prepare": True, "title": x["role"], "company": x["company"]} for x in first]
         assert r.startswith("1 of 4 submitted.") and "CAPTCHA" in r and "boom" in r, r
         left = [x["url"] for x in leads.today()["links"]]
         assert first[0]["url"] not in left and first[3]["url"] not in left and first[1]["url"] in left       # done ones leave, unfinished ones stay

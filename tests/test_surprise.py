@@ -1,0 +1,139 @@
+"""What went wrong on 2026-12-26, and the exam of forms she has never seen.
+
+  python -m tests.test_surprise
+"""
+import threading
+import time
+from unittest import mock
+
+from playwright.sync_api import sync_playwright
+
+from lulu import answers, apply, crew, formgen, formgym, forms, leads, server, sitegen, surprise, ui
+
+
+def words():
+    known = {" ".join(w.lower().split()) for ws in formgen.WORDS.values() for w in ws}
+    assert set(surprise.HELD) == set(formgen.WORDS), "every kind of question is in the exam"
+    assert not [w for ws in surprise.HELD.values() for w in ws if w.lower() in known], "the exam's wordings are never practised"
+    seen = {}
+    with mock.patch.object(formgym, "learn_crew", lambda data, test, log: seen.update(rows=data) or {}), mock.patch("lulu.fieldnet.train", side_effect=lambda d: seen.update(net=d) or (_ for _ in ()).throw(StopIteration)):
+        try:
+            formgym.learn([{"field": {"label": w, "kind": "text"}, "key": k, "role": "fact"} for k, w in (("city", surprise.HELD["city"][0]), ("city", "Town / city"))], [], log=lambda *_: None)
+        except (StopIteration, RuntimeError):
+            pass
+    said = {f["label"] for f, _ in seen["net"]}
+    assert "Town / city" in said and surprise.HELD["city"][0] not in said, "a wording of the exam is dropped from the lessons"
+    a = surprise.Form(3)
+    assert a.page() == surprise.Form(3).page() and not any(t["required"] and t["key"] == "marketing" for s in range(200) for t in formgen.Form(s).truth)
+
+
+def street():
+    F = {"zip": "01101", "city": "Springfield", "state": "Massachusetts"}
+    pick = answers.own_street(F)
+    far = ["12 ELM ST, ASHTON, IDAHO", "12 Elm St, Springfield, IL 62701", "12 Elm Street Extension, Springfield, MA 01101", "112 Elm St, Springfield, MA 01101"]
+    assert pick("12 Elm St", far) is None, "the same street somewhere else is not their address"
+    assert pick("12 Elm St", far + ["12 ELM ST, SPRINGFIELD, MASSACHUSETTS"]) == 4 and pick("12 Elm St", ["12 Elm St, Springfield, MA, 01101, USA"]) == 0 and pick("12 Elm St", ["12 Elm St"]) == 0
+    k = lambda s: answers.key_of({"label": s, "kind": "text"})
+    assert k("You are a citizen of which country?") == "citizenship" and k("Country") == "country" and k("Which country do you live in now?") != "citizenship" and k("Country where you were born") not in ("country", "citizenship")
+    assert crew.misfit({"kind": "text", "label": "When will you graduate?"}, "M.S. in Robotics") and not crew.misfit({"kind": "text", "label": "When can you start?"}, "Immediately") \
+        and not crew.misfit({"kind": "text", "label": "When will you graduate?"}, "May 2027")
+
+
+def page():
+    """An answer is never the way on, a "#" link is a button, a choice shown as a chip counts, a covered list still opens."""
+    html = """<form><fieldset><legend>Gender</legend><button type=button class=pill>Male</button><button type=button class=pill>Female</button><button type=button class=pill>Decline to self-identify</button></fieldset>
+      <p>x</p><a href="#">Submit</a></form>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.filled = pg, {"a": 1}
+        with mock.patch("lulu.doors.meaning", side_effect=lambda x: x["does"] or "next"):
+            n = app.next_button(forms.read(pg))
+        assert n and n["text"] == "Submit", n
+        pg.set_content(surprise.Form(1).page())
+        pg.set_content("""<div style="position:relative"><label id=l>State</label><button type=button id=s aria-haspopup=listbox aria-labelledby=l onclick="m.hidden=false">Select One</button>
+          <div style="position:absolute;inset:0;opacity:0"></div><ul id=m role=listbox hidden><li role=option onclick="s.textContent=this.textContent;m.hidden=true">Maine</li></ul></div>""")
+        f = next(x for x in forms.read(pg) if x["label"] == "State")
+        assert forms.fill(pg, f, "Maine", answers.choose) == "" and pg.inner_text("#s") == "Maine"
+        b.close()
+
+
+def waiting():
+    """In a list one unanswered question doesn't hold up the rest; it comes back at the end and waits as long as it takes."""
+    c = server.Conversation.__new__(server.Conversation)
+    c.stop, c.pending, c.events, c.cond, c.busy = threading.Event(), {}, [], threading.Condition(), True
+    ui.use_here(c)
+    links = [{"url": f"https://x.test/{i}", "role": f"Job {i}", "company": "Acme", "location": ""} for i in range(3)]
+    runs = []
+
+    def run(url, prepare, title, company):
+        runs.append(title)
+        if title == "Job 0":
+            got = ui.form("q", [{"id": "a", "label": "Salary", "kind": "text"}])
+            return "Submitted: Acme" if got else "Stopped before finishing: 1 question needs your answer: Salary"
+        return "Submitted: Acme"
+
+    def owner():                                             # says yes to the list, misses the first question, answers when she comes back
+        done = set()
+        while len(done) < 3:
+            for q, s in list(c.pending.items()):
+                if q not in done:
+                    done.add(q)
+                    if s["kind"] == "yesno" or len(done) == 3:
+                        time.sleep(1.5 if len(done) == 3 else 0)
+                        c.answer(q, "yes" if s["kind"] == "yesno" else {"a": "35"})
+            time.sleep(.05)
+    threading.Thread(target=owner, daemon=True).start()
+    try:
+        with mock.patch.object(leads, "today", return_value={"links": links}), mock.patch.object(leads, "_finished"), mock.patch.object(leads, "WAIT_FIRST", 1), mock.patch.object(leads, "WAIT_THEN", 1), \
+             mock.patch.object(apply, "run", side_effect=run):
+            out = leads.apply("all links")
+    finally:
+        ui.use_here(None)
+    assert runs == ["Job 0", "Job 1", "Job 2", "Job 0"] and out.startswith("3 of 3 submitted"), (runs, out)
+    assert not getattr(c, "patience", None)
+
+
+def title():
+    with mock.patch("lulu.llm.ask_json", return_value=apply.Plan(company="A", role="Robotics Software Engineer", kind="Full-time", fit_summary="x", concerns=[], cover_letter="x", should_apply=True)), \
+         mock.patch.object(apply, "_resume_text", return_value=""), mock.patch.object(apply, "_read", return_value=""), mock.patch.object(apply, "find", return_value=None), mock.patch.object(apply.store, "profile_text", return_value=""), \
+         mock.patch.object(apply.store, "profile", return_value={"documents": {"cover_letter_template": ""}}), mock.patch.object(apply.store, "notes_public", return_value=""), mock.patch.object(apply.store, "load", return_value={}):
+        p = apply.make_plan("text", "u", "C++ Robotics Algorithm Developer Intern")
+    assert (p.role, p.kind) == ("C++ Robotics Algorithm Developer Intern", "Internship")
+
+
+def posting():
+    """She waits for the job itself, not the chat box and footer that come first; open "until filled" is open."""
+    assert not apply.CLOSED.search("We review resumes until the position is filled.") and apply.CLOSED.search("This position has been filled.") and apply.CLOSED.search("Sorry, the position is closed")
+    assert apply.posting_url("https://jobs.lever.co/acme/12-ab/apply?x=1") == "https://jobs.lever.co/acme/12-ab?x=1" and apply.posting_url("https://jobs.ashbyhq.com/acme/12-ab/application") == "https://jobs.ashbyhq.com/acme/12-ab"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        app = apply.Application.__new__(apply.Application)
+        app.page, app.title = b.new_page(), "Perception Intern - Mapping"
+        app.page.set_content(sitegen.Site(1, "oracle").job_page)
+        assert "Acme builds robots" in app.read_posting()
+        app.page.set_content("<p>Privacy policy</p><input role=combobox aria-label='Ask me something'>")
+        try:
+            app.read_posting(2)
+            raise AssertionError("made do without the job description")
+        except apply.Stop:
+            pass
+        b.close()
+
+
+def oracle():
+    for seed in (1, 13):                                     # both failed on 2026-12-26's code
+        s = sitegen.Site(seed, "oracle")
+        got, err = formgym.apply_site(s)
+        bad = [(w, h) for w, ok, h in s.check(got or {}) if not ok]
+        assert got and not bad, (seed, err, bad)
+
+
+if __name__ == "__main__":
+    for t in (words, street, page, posting, waiting, title, oracle):
+        t()
+        print("ok", t.__name__)
+    print("surprise: ok")
+# Cups_Y1106

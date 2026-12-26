@@ -52,7 +52,7 @@ def test_batch():
     assert asked[0].startswith("Prepare 3") and sum(q.startswith("Submit") for q in asked) == 2, asked      # one yes for the list, one for each form
     assert [q for q in asked[1:] if not q.startswith("Submit")] == ["Use your job-site login on 127.0.0.1?"], asked             # and one before the login goes to a new site
     for s in sites[:2]:
-        ok, wrong = P.score({k: f"{resume.STEM}.pdf" if k == "resume" else v for k, v in s.key.items()}, s.sent[0])
+        ok, wrong = P.score({k: tailor.file_name("Acme") if k == "resume" else v for k, v in s.key.items()}, s.sent[0])
         assert not wrong, wrong                                                         # the made resume went, and every other box is still right
     final = [c["detail"] for c in log["confirm"] if c["q"].startswith("Submit")]
     assert all("Lac read" in d and "Resume for this job: covers" in d for d in final), final[0][:600]

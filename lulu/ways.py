@@ -38,7 +38,7 @@ def usable(b: dict, url: str = "") -> bool:
     """A button that may move an application on: not risky, not a menu or policy link, not off to another site."""
     t = (b.get("text") or "").strip()
     away = bool(url and b.get("link") and b.get("href", "").startswith("http") and host(b["href"]) != host(url))
-    return bool(t) and len(t) <= 60 and not b.get("disabled") and b.get("does") not in NEVER and not NAV.search(t) and not away
+    return bool(t) and len(t) <= 60 and not b.get("disabled") and not b.get("field") and b.get("does") not in NEVER and not NAV.search(t) and not away
 
 
 def known(url: str) -> list[dict]:
