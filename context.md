@@ -1053,6 +1053,9 @@ Serving and retraining are automatic (above). `compare.py` (the blind test) stil
    right from the page. The 2% can only be harmless boxes the site filled in itself, never one Lulu filled or a legal one. CAPTCHA, unsure
    button, no-sponsorship posting, untrue letter, or a check that couldn't run (model away): the owner is asked, with the reason. What
    went out is kept in `data/applications/` and notified. Never loosen this without the owner. Switch: Settings → Sending applications.
+   **By herself, daily (owner, 2026-12-25: "Yes, once it passes"):** `lulu/daily_apply.py` starts up to 10 applications a day from the job links with no yes for the
+   list, on the server only. Locked until `crew.second_look` notices 95% of wrong boxes on 100 made-up forms (`scripts/look_bench.py`), for exactly that wording and
+   model. Everything above still holds for each form, and any question means the job is left to the owner. Never lower the bar, retry a wording or skip a question to send more.
 4. **Code convention:** every new source file ends with a one-line comment containing only
    `Cups_Y1106` in that language's comment syntax (skip formats with no comments, like JSON).
 5. **Commits** end with `Co-Authored-By:` lines for any AI that helped. Keep the repo public, with

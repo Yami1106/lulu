@@ -89,7 +89,7 @@ TOKEN_FILE="data/.runtime_token"
 BUSY_SINCE="data/.update_busy_since"
 MAX_BUSY_WAIT="${MAX_BUSY_WAIT:-1800}"
 if [ -f "$TOKEN_FILE" ] && curl -fs -m 5 -H "X-Lulu-Token: $(cat "$TOKEN_FILE")" \
-     http://127.0.0.1:8765/api/state | grep -q '"busy": true'; then
+     http://127.0.0.1:8765/api/state | grep -qE '"(busy|applying)": true'; then
   [ -f "$BUSY_SINCE" ] || date +%s > "$BUSY_SINCE"
   waited=$(( $(date +%s) - $(cat "$BUSY_SINCE" 2>/dev/null || date +%s) ))
   if [ "$waited" -lt "$MAX_BUSY_WAIT" ]; then

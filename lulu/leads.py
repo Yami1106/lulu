@@ -182,9 +182,13 @@ def report(d: dict | None = None) -> str:
         return "No job links right now." + (f" Couldn't read: {', '.join(d['failed'])}." if d.get("failed") else "")
     new = sum(bool(x.get("new")) for x in d["links"])
     safe = lambda s: re.sub(r"([\[\]*_`|<>])", r"\\\1", s)
+    from . import daily_apply
+    def note(x: dict) -> str:
+        why = daily_apply.needs(x["url"])
+        return f" · **needs you:** {safe(why)}" if why else ""
     lines = [f"**{len(d['links'])} open jobs for you** ({new} new), best matches first. Say \"apply to links 1-10\" to start.", ""]
     lines += [f"{i}. [{safe(x['role'])}]({x['url'].replace(' ', '%20').replace(')', '%29')}) - {safe(x['company'])} ({safe(x['location'])}"
-              f"{', posted ' + x['posted'] if x['posted'] else ''}){' · new' if x.get('new') else ''}" for i, x in enumerate(d["links"], 1)]
+              f"{', posted ' + x['posted'] if x['posted'] else ''}){' · new' if x.get('new') else ''}{note(x)}" for i, x in enumerate(d["links"], 1)]
     if d.get("failed"):
         lines += ["", f"Couldn't read today: {', '.join(d['failed'])}."]
     return "\n".join(lines) + "\n"

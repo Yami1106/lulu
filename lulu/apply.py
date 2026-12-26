@@ -759,6 +759,8 @@ class Application:
                 return self.go(b)
             return self.person(f"{h} needs an account, and no job-site login is saved (Settings → Job-site login)")
         if not accounts.allowed(url):
+            if ui.is_alone():
+                raise Stop(f"it needs an account on {h}, and you haven't said yet that your job-site login may be used there")
             if not ui.confirm(f"Use your job-site login on {h}?", yes="Use it here", no="Don't",
                               detail=f"{self.plan.company} takes applications on this site. Lulu will sign in there as {login['email']}. "
                                      "If the site has no such account, she creates it with that email and your saved job-site password. She asks once per site."):
@@ -1040,6 +1042,8 @@ class Application:
             if ui.stopped():
                 raise Stop("you stopped it. Nothing was submitted")
             self.keep_record(picture)                             # first the record, then the sending
+        elif ui.is_alone():                                       # nobody to ask (daily_apply.py): left to the owner, not declined
+            raise Stop("it's ready but needs your look. " + " ".join(found.split())[:400])
         else:
             self.show("Ready to submit: check it, then decide")
         if not may and not ui.confirm(f"Submit this application to {p.company}?", detail=(found + "\n\n" if found else "") + self.report(), yes="Submit application", no="Don't submit",

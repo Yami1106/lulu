@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from contextlib import contextmanager
 
 _default = None   # set by the chat window server: has .emit(event) and .ask(event) -> answer
 _mine = threading.local()   # the chat whose task runs on this thread (several can run at once)
@@ -22,15 +23,31 @@ def use_here(bridge) -> None:
     _mine.bridge = bridge
 
 
+@contextmanager
+def alone():
+    """Work on this thread with nobody there: no question reaches a chat, and every one is answered "no"."""
+    _mine.alone = True
+    try:
+        yield
+    finally:
+        _mine.alone = False
+
+
+def is_alone() -> bool:
+    return getattr(_mine, "alone", False)
+
+
 def _window():
-    return getattr(_mine, "bridge", None) or _default
+    return None if is_alone() else getattr(_mine, "bridge", None) or _default
 
 
 def interactive() -> bool:
-    return _window() is not None or bool(sys.stdin and sys.stdin.isatty())
+    return not is_alone() and (_window() is not None or bool(sys.stdin and sys.stdin.isatty()))
 
 
 def say(text: str) -> None:
+    if is_alone():                              # the server's log is no place for the owner's answers
+        return
     if _window():
         _window().emit({"type": "info", "text": text})
     else:
@@ -42,7 +59,7 @@ def preview(update: dict, picture: bytes = b"") -> None:
     (status, page, one answer...), `picture` is the page right now (JPEG, never saved)."""
     if _window():
         _window().preview(update, picture)
-    elif update.get("status"):
+    elif update.get("status") and not is_alone():
         print(update["status"])
 
 
@@ -56,7 +73,7 @@ def document(meta: dict, path) -> None:
     """Hand the owner a file: a card in the chat window, its location in a terminal."""
     if _window():
         _window().emit({"type": "document", "doc": meta})
-    else:
+    elif not is_alone():
         print(f"{meta['name']}: {path}")
 
 

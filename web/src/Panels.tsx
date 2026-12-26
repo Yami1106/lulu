@@ -434,6 +434,7 @@ export function SettingsView({ status, onStatus }: { status: Status | null; onSt
 /** The owner's rule for sending applications without a last look. */
 function AutoSubmitSettings() {
   const { data, reload } = useData<{ on: boolean }>('/api/auto-submit')
+  const daily = useData<{ on: boolean; says: string; per_day: number }>('/api/daily-apply')
   const [busy, setBusy] = useState(false)
   if (!data) return null
   return (
@@ -441,10 +442,20 @@ function AutoSubmitSettings() {
       <h2 className="text-[15px] font-semibold pb-1">Sending applications</h2>
       <label className="flex items-start gap-3 text-[14.5px] leading-relaxed max-md:min-h-11">
         <input type="checkbox" checked={data.on} disabled={busy} className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
-          onChange={async e => { setBusy(true); try { await api('/api/auto-submit', { on: e.target.checked }) } finally { reload(); setBusy(false) } }} />
+          onChange={async e => { setBusy(true); try { await api('/api/auto-submit', { on: e.target.checked }) } finally { reload(); daily.reload(); setBusy(false) } }} />
         <span>Submit without asking when all six of the crew accept and at least 98% checks out against your details</span>
       </label>
       <p className="text-mute text-[14px] pt-1.5 leading-relaxed">Otherwise Lulu shows you the finished form first. You get a notification each time one is sent.</p>
+      {daily.data && (
+        <>
+          <label className="flex items-start gap-3 text-[14.5px] leading-relaxed pt-4 max-md:min-h-11">
+            <input type="checkbox" checked={daily.data.on} disabled={busy} className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+              onChange={async e => { setBusy(true); try { await api('/api/daily-apply', { on: e.target.checked }) } finally { daily.reload(); setBusy(false) } }} />
+            <span>Apply by herself each day, up to {daily.data.per_day} jobs from your links</span>
+          </label>
+          <p role="status" className="text-mute text-[14px] pt-1.5 leading-relaxed">{daily.data.says} Jobs that need you stay on the list with the reason.</p>
+        </>
+      )}
     </section>
   )
 }

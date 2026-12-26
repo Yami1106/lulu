@@ -467,7 +467,8 @@ def state() -> dict:
     pending = [e for e in SESSION.events if e["type"] == "ask" and e["id"] in SESSION.pending]
     steps = [e for e in SESSION.events if e["type"] in ("tool_start", "tool_end")][-40:]
     # busy counts chats working in the background too: the auto-updater must not restart over them
-    return {"busy": SESSION.busy or bool(SESSION.working()), "task": SESSION.task, "pending": pending, "steps": steps,
+    from . import daily_apply
+    return {"busy": SESSION.busy or bool(SESSION.working()), "applying": daily_apply.running(), "task": SESSION.task, "pending": pending, "steps": steps,
             "presence": PRESENCE.state() if PRESENCE else {"state": "off"}}
 
 
@@ -604,6 +605,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/digests": digests, "/api/job-login": lambda: __import__("lulu.accounts", fromlist=["x"]).status(),
             "/api/applications": lambda: {"rows": store.tracker_rows(), "replies": __import__("lulu.replies", fromlist=["x"]).status()},
             "/api/auto-submit": lambda: {"on": __import__("lulu.apply", fromlist=["x"]).auto_submit()},
+            "/api/daily-apply": lambda: __import__("lulu.daily_apply", fromlist=["x"]).status(),
             "/api/google-calendar": lambda: __import__("lulu.gcal", fromlist=["x"]).status(),
             "/api/chats": lambda: {"chats": chats.listing(), "current": SESSION.chat_id, "working": SESSION.working()},
         }
@@ -762,6 +764,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(b.get("on"), bool):
                 return self.send(400, {"error": "on or off?"})
             return self.send(200, {"on": apply.auto_submit(b["on"])})
+        if path == "/api/daily-apply":
+            from . import daily_apply
+            if not isinstance(b.get("on"), bool):
+                return self.send(400, {"error": "on or off?"})
+            daily_apply.switch(b["on"])
+            return self.send(200, daily_apply.status())
         if path == "/api/google-calendar":              # write-only: the key never comes back out
             from . import gcal
             try:
@@ -919,6 +927,8 @@ def main():
     formgym.start(_log_line)
     from . import replies                     # every 15 min: answers to applications, once Outlook is connected
     replies.start(_log_line)
+    from . import daily_apply                 # once a day, when her last check has passed its test: applies by herself
+    daily_apply.start(_log_line, lambda: SESSION.busy or bool(SESSION.working()))
     if "--no-window" not in sys.argv:
         open_window()
     server.serve_forever()
