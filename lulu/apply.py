@@ -25,7 +25,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from . import accounts, answers as facts, confidential, crew, display, doors, forms, llm, printing, store, takeover, ui, ways
-from .config import BROWSER_PROFILE, DATA, PLAYWRIGHT_CHANNEL, RESUMES
+from .config import BROWSER_PROFILE, DATA, PLAYWRIGHT_CHANNEL, RESUMES, find
 
 MAX_PAGES = 25
 DONE = re.compile(r"thank(s| you) for (applying|your (application|interest|submission))|application (has been |was |is )?(successfully )?(received|submitted|sent|complete)|"
@@ -75,7 +75,7 @@ def make_plan(posting: str, url: str) -> Plan:
 {_resume_text()}
 </resume>
 <cover_letter_template>
-{_read(Path(store.profile()['documents']['cover_letter_template']).expanduser())}
+{_read(find(store.profile()['documents']['cover_letter_template']))}
 </cover_letter_template>
 <facts_from_owner>
 {store.notes_public()}

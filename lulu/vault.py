@@ -169,6 +169,14 @@ def collect() -> dict:
     return files
 
 
+def keep_tracker(old: dict, new: dict) -> dict:
+    """The job tracker lives among the owner's own files and may have been moved: that is no reason to drop it."""
+    if "tracker.csv" in old and "tracker.csv" not in new:
+        print(f"The job tracker isn't at {JOB_TRACKER}, so the vault keeps the copy it had.")
+        new["tracker.csv"] = old["tracker.csv"]
+    return new
+
+
 def _api_key_from_this_pc() -> str:
     k = os.environ.get("ANTHROPIC_API_KEY", "")
     if not k and os.name == "nt":
@@ -351,7 +359,7 @@ def push() -> None:
     """Re-lock the vault with the laptop's current memory (keeps secrets and keys)."""
     p = passphrase()
     payload = open_vault(p)
-    payload["files"] = collect()
+    payload["files"] = keep_tracker(payload["files"], collect())
     if not payload["secrets"].get("anthropic_api_key"):
         payload["secrets"]["anthropic_api_key"] = _api_key_from_this_pc()
     from . import library

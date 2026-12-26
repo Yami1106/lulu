@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from pypdf import PdfReader
 
 from . import confidential, llm, persona, printing, store, ui
-from .config import RESUME_DIR, RESUMES
+from .config import RESUME_DIR, RESUMES, find
 
 WORKING = RESUME_DIR / "resume.html"
 STEM = persona.owner()["resume_file_stem"]
@@ -189,7 +189,7 @@ def attached(name: str) -> Path | None:
 def for_applications() -> Path:
     """The resume file that may be uploaded. If the owner's PDF mentions protected work, a version
     without that entry is made and used instead; if that isn't possible, nothing is uploaded."""
-    pdf = Path(store.profile()["documents"]["resume_pdf"]).expanduser()
+    pdf = find(store.profile()["documents"]["resume_pdf"])
     def clean(p: Path) -> bool:
         return not confidential.is_confidential(" ".join((x.extract_text() or "") for x in PdfReader(p).pages))
     if pdf.exists() and clean(pdf):

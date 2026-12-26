@@ -12,10 +12,25 @@ EXPORT = ROOT / "export" / "claude_project"  # files for the Claude iPhone app P
 PROFILE_FILE = DATA / "profile.yaml"
 
 DOWNLOADS = Path.home() / "Downloads"
-RESUMES = DOWNLOADS / "Resumes"
-GRADES_DIR = DOWNLOADS / "Masters grades"
+
+
+def find(p: Path | str, top: Path | None = None) -> Path:
+    """This path, or where it went when the owner tidied Downloads: the same name (and folder) up to two
+    folders deeper. Only names are looked at. Not found, or found twice: the path as it was."""
+    p, top = Path(p).expanduser(), top or DOWNLOADS
+    if p.exists() or not p.is_relative_to(top):
+        return p
+    rel = p.relative_to(top).as_posix()
+    for deep in ("*/", "*/*/"):
+        if hits := list(top.glob(deep + rel)):
+            return hits[0] if len(hits) == 1 else p
+    return p
+
+
+RESUMES = find(DOWNLOADS / "Resumes")
+GRADES_DIR = find(DOWNLOADS / "Masters grades")
 JOB_TRACKER = RESUMES / "Job_Applications_Tracker.csv"
-PHD_TRACKER = DOWNLOADS / "PhD_Applications_Tracker.xlsx"
+PHD_TRACKER = find(DOWNLOADS / "PhD_Applications_Tracker.xlsx")
 
 # Lulu never reads these, even though they are in Downloads.
 BLOCKED_PATTERNS = ("ssn", "passport", "visa", "funds statement", "irs_", "student statement",
